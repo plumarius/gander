@@ -1,5 +1,3 @@
-#!/usr/bin/env -S bun --config=/dev/null --no-env-file --no-install
-// Bun reads bunfig.toml and .env of the current folder, and a bunfig.toml can run code. That folder can have files that nobody trusts.
 import { existsSync, statSync } from "node:fs";
 import { libraryPlaces, NOT_THERE, type Project, shortPath } from "../engine/index.ts";
 import type { Diagnostic } from "../shared/index.ts";

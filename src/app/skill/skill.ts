@@ -6,7 +6,7 @@ import { readGuide, readTopic, TOPICS } from "./guide.ts";
 
 const MARK = `Installed by "gander skill setup"`;
 /** How an agent runs this gander, when it is not installed with its name. */
-const COMMAND = Bun.which("gander") ? "gander" : Bun.env.GANDER_LAUNCHER ?? `${process.execPath} --config=/dev/null --no-env-file ${Bun.main}`;
+const COMMAND = Bun.which("gander") ? "gander" : join(import.meta.dir, "../gander.sh");
 
 const STUB = `---
 name: gander
