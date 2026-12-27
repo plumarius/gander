@@ -47,7 +47,7 @@ gander changes old/tcpip.sys new/tcpip.sys Ipv6pProcessOptions  # how one of the
 ## How much the order helps
 
 We chose these bugs because somebody else published which function had the bug. The fix is always in the first four places, except one of the two possible ones in 004.
-Eleven updates are not many, and in most of them only a few functions changed. 002 and 011 are the ones with many changes. In 011 the flags leave 4 functions of 982.
+Eleven updates are not many, and in most of them only a few functions changed. 002 and 011 are the ones with many changes. In 011 the flags leave 4 functions of 982, but many of the 982 are data that gander takes for functions.
 
 In 001 to 004 we also measured the list without the flags. `New check` alone already put the fix near the start: 1, 2, 3 and 4, and 1. In 002 that was luck, because 98 functions have one and their addresses gave the order.
 The flag says which changes go together, and it puts the 3 functions of that fix before 94 of another change. In 003 and 004 it moves some of them one place or two, up or down.

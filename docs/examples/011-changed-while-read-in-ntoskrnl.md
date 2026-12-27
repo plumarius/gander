@@ -4,7 +4,7 @@
 |---|---|
 | Bug | CVE-2024-30088: a program can make the kernel write to an address that it chooses |
 | Builds | 10.0.22621.3672 (KB5037853, May 2024) -> 10.0.22621.3733 (KB5039212, June 2024) |
-| Changed functions | 982, and 4 have a new flag |
+| Changed functions | 982 in the list, and 4 have a new flag. Many of the 982 are not functions (see below) |
 | The fix is in | `AuthzBasepCopyoutInternalSecurityAttributes`, place 4, and `AuthzBasepCopyoutInternalSecurityAttributeValues`, place 3 |
 
 ## The list
@@ -13,7 +13,7 @@
 gander changes old/ntoskrnl.exe new/ntoskrnl.exe
 ```
 
-This is the kernel, with 12 MB. The command takes more than a minute, and 982 functions changed. In most of them only the place of some data is another one. The flags leave four:
+This is the kernel, with 12 MB. The command takes more than a minute, and the list has 982 changed functions. The flags leave four:
 
 | Place | Function | Flags |
 |---|---|---|
@@ -22,7 +22,10 @@ This is the kernel, with 12 MB. The command takes more than a minute, and 982 fu
 | 3 | `AuthzBasepCopyoutInternalSecurityAttributeValues` | `Feature_3391791421`, `Feature_2516935995` |
 | 4 | `AuthzBasepCopyoutInternalSecurityAttributes` | `Feature_2516935995`, `Feature_3391791421` |
 
-So there are two changes to read, and not 982. The first two functions are another change, about the resources of a file.
+So there are two changes to read. The first two functions are another change, about the resources of a file.
+
+The number 982 is too high, and this is a known problem of gander. The kernel has texts and other data between its code, and gander takes some of them for functions. 691 of the 982 have no name, and
+those that we looked at are of this kind. Of the 291 with a name, 172 only use data that moved.
 
 ## The fix
 
