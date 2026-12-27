@@ -210,6 +210,9 @@ static void describe_operands(const cs_insn *in, Record *r) {
     r->to = r->from = 0;
     r->width = 4;
   }
+  // Capstone leaves out the result, and that the processor uses rcx and r11 to come back.
+  if (in->id == X86_INS_SYSCALL) r->writes |= 1 << 0 | 1 << 1 | 1 << 11;
+  if (in->id == X86_INS_INT) r->writes |= 1 << 0;
   cs_regs read, write;
   uint8_t reads, writes;
   if (cs_regs_access(handle, in, read, &reads, write, &writes)) return;
