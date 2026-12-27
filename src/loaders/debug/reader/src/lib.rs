@@ -1,4 +1,4 @@
-//! Reads DWARF for gander, as WebAssembly. TypeScript gives the bytes of each section, calls `read`,
+//! Reads DWARF and PDB for gander, as WebAssembly. TypeScript gives the bytes of each section, calls `read`,
 //! and copies the tables of the result out of the memory. `../readModule.ts` is the other side.
 mod attributes;
 mod calls;
@@ -7,6 +7,7 @@ mod entities;
 mod functions;
 mod lines;
 mod output;
+mod pdb;
 mod places;
 mod shared;
 mod split;
@@ -32,6 +33,7 @@ struct Input {
     files: Vec<Sections>,
     /// Pairs of the start and the end of each range of code.
     code: Vec<u8>,
+    pdb: Vec<u8>,
 }
 
 thread_local! {
@@ -57,10 +59,27 @@ pub extern "C" fn allocate_code(size: usize) -> *mut u8 {
     })
 }
 
-/// Reads everything. The result is a list of tables, each one with its place and its size in bytes.
+/// Gives the place where the bytes of a PDB go.
+#[unsafe(no_mangle)]
+pub extern "C" fn allocate_pdb(size: usize) -> *mut u8 {
+    INPUT.with_borrow_mut(|input| {
+        input.pdb = vec![0; size];
+        input.pdb.as_mut_ptr()
+    })
+}
+
+/// Reads the PDB. The result is like the one of `read`.
+#[unsafe(no_mangle)]
+pub extern "C" fn read_pdb() -> *const u32 {
+    let mut output = Output::default();
+    if let Err(error) = pdb::read(&INPUT.take().pdb, &mut output) { output.problem(format!("{error:#}")) }
+    output.finish()
+}
+
+/// Reads the DWARF. The result is a list of tables, each one with its place and its size in bytes.
 #[unsafe(no_mangle)]
 pub extern "C" fn read() -> *const u32 {
-    let Input { files, code } = INPUT.take();
+    let Input { files, code, .. } = INPUT.take();
     let mut output = Output::default();
     {
         let code = code.chunks_exact(8).map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap())).collect::<Vec<_>>();

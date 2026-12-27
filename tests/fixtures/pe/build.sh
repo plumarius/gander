@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, and the libraries that it uses in links/. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, and shapes.dll with its PDB. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -23,4 +23,7 @@ for each in store log; do clang --target=x86_64-windows-msvc -O2 -c "$made/$each
 lld-link /dll /nodefaultlib /noentry /Brepro /out:links/store.dll /implib:"$made/store.lib" "$made/links-store.o"
 lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/links.def" /out:"$made/log_release.dll" /implib:"$made/links.lib" "$made/links-log.o"
 cp "$made/log_release.dll" links/Log.dll
+clang --target=x86_64-windows-msvc -O2 -fno-exceptions -fno-rtti -ffreestanding -c shapes.cpp -o "$made/shapes.obj"
+cd "$made"
+lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build\shapes.pdb' /pdbsourcepath:/src /Brepro /out:"$from/shapes.dll" /implib:shapes.lib /pdb:"$from/shapes.pdb" shapes.obj
 rm -r "$made"

@@ -1,5 +1,4 @@
-import { type Author, libraryPlaces, LinkScope, loadDeclarations, type OpenFile, openFile, type Project, readEdits, shortPath, spreadDeclarations, userFolders } from "../engine/index.ts";
-import { loadImage } from "../loaders/index.ts";
+import { type Author, libraryPlaces, LinkScope, loadDeclarations, loadFile, type OpenFile, openFile, type Project, readEdits, shortPath, spreadDeclarations, userFolders } from "../engine/index.ts";
 import type { Diagnostic } from "../shared/index.ts";
 import type { Values } from "./cli/arguments.ts";
 import { type Command, type Problem, USUAL_SECONDS } from "./commands/command.ts";
@@ -29,7 +28,7 @@ export async function ask(command: Command, path: string, args: readonly string[
     return command.run(edits, author);
   }
   if (command.needs === "image" || command.needs === "libraries") {
-    const result = loadImage(await Bun.file(path).bytes());
+    const result = await loadFile(path, await Bun.file(path).bytes());
     if (result.kind === "unsupported") return { problem: result.reason };
     diagnostics.push(...result.image.diagnostics);
     if (command.needs === "image") return command.run(result.image);

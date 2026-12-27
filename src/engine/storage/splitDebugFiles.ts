@@ -1,6 +1,6 @@
-import { stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { type DebugInfo, type Image, readDebugInfo, type SavedTables, type SplitFile } from "../../loaders/index.ts";
+import { readRegularFile } from "./readRegularFile.ts";
 
 /** Reads the debug information of a program, also what is in its .dwp file or in its .dwo files. `saved`: without those files, and with them. */
 export async function readAllDebugInfo(program: string, image: Image, bytes: Uint8Array, saved: { alone: SavedTables; whole: SavedTables } | null = null): Promise<DebugInfo> {
@@ -17,13 +17,13 @@ export async function readAllDebugInfo(program: string, image: Image, bytes: Uin
  */
 async function findSplitFiles(program: string, missing: readonly SplitFile[]): Promise<Uint8Array[]> {
   const folder = resolve(dirname(program));
-  const together = await readFile(`${resolve(program)}.dwp`);
+  const together = await readRegularFile(`${resolve(program)}.dwp`);
   if (together) return [together];
   const found = new Map<string, Uint8Array>();
   for (const { folder: built, name } of missing) {
     const places = [join(folder, basename(name)), ...(isInside(folder, built) ? [resolve(built, name)] : [])];
     for (const place of places) {
-      const bytes = found.get(place) ?? await readFile(place);
+      const bytes = found.get(place) ?? await readRegularFile(place);
       if (bytes) found.set(place, bytes);
     }
   }
@@ -31,9 +31,3 @@ async function findSplitFiles(program: string, missing: readonly SplitFile[]): P
 }
 
 const isInside = (folder: string, outer: string) => outer.startsWith("/") && !relative(outer, folder).startsWith("..");
-
-/** null: it is not there, or it is something else, such as a device. */
-async function readFile(path: string): Promise<Uint8Array | null> {
-  const found = await stat(path).catch(() => null);
-  return found?.isFile() ? Bun.file(path).bytes().catch(() => null) : null;
-}

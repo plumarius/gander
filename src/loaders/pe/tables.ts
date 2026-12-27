@@ -1,3 +1,4 @@
+import { buildIdOf } from "./buildId.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Pointer } from "../image/pointer.ts";
 import { DirectoryIndex } from "./header.ts";
@@ -84,10 +85,8 @@ export function readDebugFile(file: PeFile): { buildId: string | null; path: str
     for (let at = start; at + 28 <= start + size && found.buildId === null; at += 28) {
       const data = file.u32(at + 20);
       if (file.u32(at + 12) !== CODE_VIEW || file.u32(data) !== PDB) continue;
-      const digits = (value: number, count: number) => value.toString(16).toUpperCase().padStart(count, "0");
-      const last = Array.from({ length: 8 }, (_, i) => digits(file.u8(data + 12 + i), 2)).join("");
       found.path = file.text(data + 24);
-      found.buildId = `${digits(file.u32(data + 4), 8)}${digits(file.u16(data + 8), 4)}${digits(file.u16(data + 10), 4)}${last}${file.u32(data + 20).toString(16).toUpperCase()}`;
+      found.buildId = buildIdOf(Uint8Array.from({ length: 20 }, (_, i) => file.u8(data + 4 + i)));
       file.claim(data, file.u32(at + 16), "name of the PDB");
     }
     file.claim(start, size, "debug directory");

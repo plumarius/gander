@@ -1,5 +1,4 @@
 import { openDecoder } from "../../decoder/index.ts";
-import { loadImage } from "../../loaders/index.ts";
 import type { Diagnostic } from "../../shared/index.ts";
 import { analysisOf, type OpenImage, openImage, restoreAnalysis } from "../openImage.ts";
 import { readAnalysis, writeAnalysis } from "./analysisFile.ts";
@@ -12,6 +11,7 @@ import { learnedFolder, BASE, Shelf } from "../known/shelf.ts";
 import { readLibc } from "../signatures/libc.ts";
 import { editsOutside, type Folders } from "./folders.ts";
 import { hashOf } from "./hash.ts";
+import { cacheKey, loadFile } from "./loadFile.ts";
 import { readKnown, writeKnown } from "./knownFile.ts";
 import { readAllDebugInfo } from "./splitDebugFiles.ts";
 import { readTexts, writeTexts } from "./textsFile.ts";
@@ -40,7 +40,7 @@ export interface OpenFile extends Analysis {
 export async function openFile(path: string, folders: Folders, project: Project | null = null): Promise<OpenFile | { problem: string }> {
   const bytes = await Bun.file(path).bytes();
   const hashing = hashOf(bytes);
-  const loaded = loadImage(bytes);
+  const loaded = await loadFile(path, bytes);
   if (loaded.kind === "unsupported") return { problem: loaded.reason };
   const hash = await hashing;
   // An object file has other bytes after gander links it, and its hash does not say which.
@@ -48,11 +48,12 @@ export async function openFile(path: string, folders: Folders, project: Project 
   const debug = await readAllDebugInfo(path, loaded.image, loaded.bytes, saved);
   const decoder = await openDecoder();
   const outside = { edits: openEdits(path, hash, folders, project), libc: await readLibc(), shelves: openShelves(folders) };
-  const open = () => restoreSaved(openImage(decoder, loaded.image, debug, loaded.bytes, outside), outside.shelves, folders.cache, hash);
+  const key = await cacheKey(hash, loaded.pdb);
+  const open = () => restoreSaved(openImage(decoder, loaded.image, debug, loaded.bytes, outside), outside.shelves, folders.cache, key);
   return { hash, diagnostics: [...loaded.image.diagnostics, ...debug.diagnostics], ...open(), openAgain: open };
 }
 
-/** Uses what the cache has for a file with its corrections. */
+/** Uses what the cache has for a file with its corrections. `hash`: also of its PDB. */
 function restoreSaved(image: OpenImage, shelves: readonly Shelf[], cache: string, hash: string): Analysis {
   const corrections = keyOfCorrections(image.edits.corrections);
   const isLarge = image.code.size >= MIN_CODE;

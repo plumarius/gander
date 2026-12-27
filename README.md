@@ -9,7 +9,7 @@ it reads files, emulates one function, and debugs programs on Linux.
 
 ## Try it
 
-`bun src/app/main.ts ./a.out` opens the screen. The rest are commands. It opens x86-64 files for now: ELF and, without debug information, PE. Only programs for Linux can run or be emulated. Types, variables and lines of source come from DWARF. Add `--json` to get JSON.
+`bun src/app/main.ts ./a.out` opens the screen. The rest are commands. It opens x86-64 files for now: ELF and PE. Of the PDB of a PE file it only reads the names, when it is next to the file. Only programs for Linux can run or be emulated. Types, variables and lines of source come from DWARF. Add `--json` to get JSON.
 
 ```sh
 bun src/app/main.ts info ./a.out
@@ -77,7 +77,7 @@ bun src/app/main.ts fuzz ./a.out parse_header input size    # many inputs, to fi
 |---|---|
 | [Capstone](src/decoder/capstone) | [BSD](src/decoder/capstone/LICENSE.TXT) |
 | [The demangler of LLVM](src/loaders/names/demangler) | [Apache 2.0 with LLVM exceptions](src/loaders/names/demangler/LICENSE.TXT) |
-| [The reader of debug information](src/loaders/debug/reader), which has gimli | [See its file](src/loaders/debug/reader/LICENSE.TXT) |
+| [The reader of debug information](src/loaders/debug/reader), which has gimli and ms-pdb | [See its file](src/loaders/debug/reader/LICENSE.TXT) |
 | [The processors of Ghidra](src/emulator/icicle/processors) | [Apache 2.0](src/emulator/icicle/processors/LICENSE) |
 | [musl](src/emulator/libc) | [MIT](src/emulator/libc/COPYRIGHT) |
 | [The patches for QEMU](src/debugger/qemu/patches) | GPL 2 or later, the license of QEMU |

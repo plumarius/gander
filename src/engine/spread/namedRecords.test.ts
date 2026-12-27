@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDecoder } from "../../decoder/index.ts";
-import { loadImage, readDebugInfo, type TypeTable } from "../../loaders/index.ts";
+import { type DebugType, loadImage, readDebugInfo, type TypeId, type TypeTable } from "../../loaders/index.ts";
 import { analyzeImage } from "../openImage.ts";
+import { loadFile } from "../storage/loadFile.ts";
 import { describeIncoming } from "./describeIncoming.ts";
 import { spreadDeclarations } from "./spread.ts";
 
@@ -119,4 +120,24 @@ test("the name of a function that only the compiler knows does not say what it t
 test("the type of a variable on the stack does not go to another call, because two variables can have one place", () => {
   const incoming = incomingOf(methods, ["Text"]);
   expect([incoming("write"), incoming("clear")]).toEqual([["rdi: Text *, from its name"], []]);
+});
+
+test("on Windows the names say all: which methods are static, and which get a place for the result after the object", async () => {
+  const path = join(import.meta.dir, "../../../tests/fixtures/pe/shapes.dll"); // built from shapes.cpp
+  const bytes = await Bun.file(path).bytes();
+  const loaded = await loadFile(path, bytes);
+  if (loaded.kind !== "loaded") throw new Error(loaded.reason);
+  // A file can have names as long as it wants.
+  const symbols = [...loaded.image.symbols, { ...loaded.image.symbols[0]!, name: `?${"a".repeat(1_000_000)}` }];
+  const open = analyzeImage(decoder, { ...loaded.image, symbols }, await readDebugInfo(loaded.image, bytes), bytes);
+  const { types } = methods.debug;
+  const shape = [...types.ids].find((id) => { const type = types.get(id); return type.kind === "struct" && type.name === "gfx::Shape"; })!;
+  const declared: TypeTable = { ids: [0, 1] as TypeId[], get: (id) => id === 0 || id === 1 ? { ...types.get(shape), name: id === 0 ? "Shape" : "Point" } as DebugType : types.get(id) };
+  open.declarations.replace("test", { functions: new Map(), headers: new Map(), types: declared, written: new Set(["Shape", "Point"]) });
+  for (const _ of spreadDeclarations(open));
+  const incoming = (name: string) => describeIncoming(open, open.names.find(name)[0]!).map(({ place, text }) => `${place}: ${text}`);
+  expect(incoming("Shape::copyTo")).toEqual(["rcx: Shape *, from its name", "r8: Point *, from its name"]);
+  expect(incoming("Shape::add")).toEqual(["rcx: Point *, from its name", "rdx: Point *, from its name"]);
+  expect(incoming("Shape::mix")).toEqual(["rdx: Shape *, from its name", "r8: Point *, from its name"]); // the number is in xmm0
+  expect(incoming("Shape::next")).toEqual(["rcx: Shape *, from its name"]);
 });

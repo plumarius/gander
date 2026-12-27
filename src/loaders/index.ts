@@ -7,6 +7,7 @@ export type { Signal } from "./crash/core/coreNotes.ts";
 export { CallFrames } from "./elf/callFrames.ts";
 export type { Frame, Module } from "./crash/frame.ts";
 export { readDebugInfo, type SavedTables } from "./debug/index.ts";
+export { addPublicNames } from "./debug/publicNames.ts";
 export { LineTable, type SourceLine } from "./debug/lineTable.ts";
 export type { DebugType, EnumType, Member, RecordType, TypeId, TypeTable } from "./debug/types.ts";
 export type { CallArgument } from "./debug/callSites.ts";

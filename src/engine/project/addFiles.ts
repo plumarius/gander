@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { loadImage } from "../../loaders/index.ts";
 import type { Diagnostic } from "../../shared/index.ts";
 import { EditFile } from "../edits/editFile.ts";
 import { editsOutside, type Folders } from "../storage/folders.ts";
 import { hashOf } from "../storage/hash.ts";
+import { loadFile } from "../storage/loadFile.ts";
 import { keepVersion } from "./keptVersions.ts";
 import { pathFrom } from "./pathFrom.ts";
 import { changeProject, editsOf, type Project, type ProjectFile, type ProjectOptions, realPath } from "./project.ts";
@@ -65,10 +65,10 @@ function addFile(files: ProjectFile[], given: string, path: string, hash: string
 
 async function readFile(folder: string, path: string): Promise<{ hash: string } | { problem: string }> {
   const bytes = await Bun.file(path).bytes();
-  const loaded = loadImage(bytes);
+  const loaded = await loadFile(path, bytes);
   if (loaded.kind === "unsupported") return { problem: loaded.reason };
   const hash = await hashOf(bytes);
-  await keepVersion(folder, hash, bytes);
+  await keepVersion(folder, hash, bytes, loaded.pdb);
   return { hash };
 }
 
