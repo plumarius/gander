@@ -59,17 +59,17 @@ The same with four updates of Windows 11 22H2. We chose the bugs because somebod
 | Bug | File and builds | Changed functions | With `New check` | With `New flag` | Function | Place |
 |---|---|---|---|---|---|---|
 | CVE-2024-38063 | `tcpip.sys` 3958 -> 4036 | 14 | 1 | 1 | `Ipv6pProcessOptions` | 1 |
-| [CVE-2024-30051](https://www.coresecurity.com/core-labs/articles/windows-dwm-core-library-elevation-privilege-vulnerability-cve-2024-30051) | `dwmcore.dll` 3527 -> 3593 | 177 | 98 | 98 | `CCommandBuffer::Initialize` | 2 |
-| CVE-2024-49138, [first](https://hnsecurity.it/blog/cve-2024-49138-windows-clfs-heap-based-buffer-overflow-analysis-part-1/) and [second](https://hnsecurity.it/blog/cve-2024-49138-windows-clfs-heap-based-buffer-overflow-analysis-part-2/) bug | `clfs.sys` 4541 -> 4601 | 65 | 5 | 4 | `CClfsBaseFilePersisted::LoadContainerQ` and `WriteMetadataBlock` | 2 and 3 |
-| [CVE-2024-38193](https://i.blackhat.com/BH-USA-26/Presentations/USA-26-Angelboy-VulnerabilitiesAssemble-REV-01.pdf) | `afd.sys` 3672 -> 4036 | 20 | 8 | 3 | `AfdConnect` | 1 |
+| [CVE-2024-30051](https://www.coresecurity.com/core-labs/articles/windows-dwm-core-library-elevation-privilege-vulnerability-cve-2024-30051) | `dwmcore.dll` 3527 -> 3593 | 177 | 98 | 98 | `CCommandBuffer::Initialize` | 3 |
+| CVE-2024-49138, [first](https://hnsecurity.it/blog/cve-2024-49138-windows-clfs-heap-based-buffer-overflow-analysis-part-1/) and [second](https://hnsecurity.it/blog/cve-2024-49138-windows-clfs-heap-based-buffer-overflow-analysis-part-2/) bug | `clfs.sys` 4541 -> 4601 | 65 | 5 | 4 | `CClfsBaseFilePersisted::LoadContainerQ` and `WriteMetadataBlock` | 1 and 3 |
+| [CVE-2024-38193](https://i.blackhat.com/BH-USA-26/Presentations/USA-26-Angelboy-VulnerabilitiesAssemble-REV-01.pdf) | `afd.sys` 3672 -> 4036 | 20 | 8 | 3 | `AfdConnect` | 2 |
 
 Two of them are harder than their place says:
 
 - **`dwmcore.dll`: one update has many changes.** 94 functions have `Feature_1849091389`, which is about something else. The fix has `Feature_2986246461`, and only 3 functions have that one.
-  Functions with a flag are in the order of their addresses, so place 2 is luck. Look first at the flags that few functions use.
+  gander puts the flags that few functions have first, so the fix is before the 94. An update with many small flags would have more functions before it.
 - **`afd.sys`: one update can fix several bugs, and a flag can be far from the fix.** [Another analysis](https://blog.exodusintel.com/2024/12/02/windows-sockets-from-registered-i-o-to-system-privileges/)
   gives the same CVE to a race in `AfdRioGetAndCacheBuffer` and `AfdRioDereferenceBuffer`. Both changed too, in places 7 and 5, with a `New check` and without a `New flag`:
   `DriverEntry` reads the flag once and keeps it in the variable `Feature_AfdRioCachedBuffer_IsEnabled`, and they look at that variable. The list does not say which change is the CVE.
 
-In these four, `New check` alone already put the fix in almost the same places. The flag makes the list a little shorter, and says which changes go together.
+In these four, `New check` alone already put the fix near the start: 1, 2, 3 and 4, and 1. In `dwmcore.dll` that was luck, because 98 functions have one and their addresses gave the order. The flag makes the list a little shorter, and says which changes go together.
 A fix can also have no flag and no new comparison. Then it is in the rest of the list.

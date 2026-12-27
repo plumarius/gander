@@ -131,6 +131,17 @@ test("a function with a new feature flag is first, and the functions that read t
   expect(await flagsOf({ Feature_2__private_IsEnabledDeviceUsage: "0x1310" }, "rebuilt-new.so", await open("rebuilt-old.so"))).toEqual([["0x11e0"], ["0x1350"], ["0x1310"], ["0x1110"]]);
 });
 
+test("the flags that few functions have are first", async () => {
+  const old = await open("fixed-old.so", {}, { thing: "0x5000" });
+  // `element` calls `trace` and not `ext`, which all the others call.
+  const next = await open("fixed-new.so", { 0x7ca: [0x42] }, { Feature_1__private_IsEnabled: "0x1830", Feature_2__private_IsEnabled: "0x1810" });
+  const changes = compareVersions(old, next, matchVersions(old, next));
+  expect(changes.flatMap((change) => (change.kind === "function" && "what" in change ? [[old.names.ofFunction(change.from), ...change.flags]] : []))).toEqual([
+    ["element", "Feature_2"],
+    ...["number", "copies", "limits", "edge", "grows", "field_a", "field_b", "field_c"].map((name) => [name, "Feature_1"]),
+  ]);
+});
+
 test("an address that moved is not a new comparison, and one with both opposite jumps is there once", async () => {
   const [old, next] = [await open("fixed-place-old"), await open("fixed-place-new")];
   const changes = compareVersions(old, next, pairAlike(matchVersions(old, next)));

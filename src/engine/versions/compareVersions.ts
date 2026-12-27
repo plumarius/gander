@@ -55,12 +55,18 @@ export function compareVersions(old: OpenImage, next: OpenImage, matches: Matche
 /** A field that moved in the struct changes all the functions that use it. */
 const MANY = 3;
 
-/** First those with a new feature flag, which chooses between the old code and the new one. Then those with a new comparison, which is what most fixes of a bug add. Last those where only the fields moved, as in many other functions. */
+/** First those with a new feature flag, which chooses between the old code and the new one, and of these the flags that few functions have: one that many have is a bigger change and not one fix. Then those with a new comparison, which is what most fixes of a bug add. Last those where only the fields moved, as in many other functions. */
 function inOrder(changed: readonly ChangedFunction[]): ChangedFunction[] {
   const uses = new Map<string, number>();
   const keyOf = ({ from, to }: { from: number; to: number }) => `${from} ${to}`;
   for (const { what } of changed) for (const each of what.offsets ?? []) uses.set(keyOf(each), (uses.get(keyOf(each)) ?? 0) + 1);
-  const placeOf = ({ flags, what: { checks, offsets } }: ChangedFunction) => (flags.length > 0 ? 0 : checks.length > 0 ? 1 : offsets?.every((each) => uses.get(keyOf(each))! >= MANY) ? 3 : 2);
+  const flagCounts = new Map<string, number>();
+  for (const flag of changed.flatMap(({ flags }) => flags)) flagCounts.set(flag, (flagCounts.get(flag) ?? 0) + 1);
+  const flags = [...flagCounts.keys()].toSorted((a, b) => flagCounts.get(a)! - flagCounts.get(b)! || (a < b ? -1 : 1));
+  const placeOf = ({ flags: own, what: { checks, offsets } }: ChangedFunction) => {
+    if (own.length > 0) return Math.min(...own.map((flag) => flags.indexOf(flag)));
+    return flags.length + (checks.length > 0 ? 0 : offsets?.every((each) => uses.get(keyOf(each))! >= MANY) ? 2 : 1);
+  };
   return changed.toSorted((a, b) => placeOf(a) - placeOf(b) || (a.from < b.from ? -1 : 1));
 }
 
