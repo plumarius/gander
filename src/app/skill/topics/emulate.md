@@ -27,9 +27,10 @@ and any argument, which has 8 bytes. `text:`, `zeros:`, a name and another `{...
 stops it at that instruction, and so does memory after `free`. gander does not see one member of a struct written over another: compare
 the offsets that changed with the members. The answer has only the parts of an argument that changed, such as
 `argument 1+0x48`. In a static program, `strlen` and others choose the best code for the processor: `emulate` runs the chosen one.
-The functions of libc that it imports run too, with the code of musl, and `output` has what the program prints.
+The functions of libc that it imports run too, with the code of musl, which gives a program of glibc the results of glibc. A static program runs from its
+start to `main` first, because its libc prepares there what its functions use. `output` has what the program prints.
 gander also does the `malloc`, `calloc`, `realloc` and `free` of the file itself, except when you emulate one of them. The constructors
-of the file and of its libraries run before the function, which can take some seconds in a large program of C++, and `constructors` says which ones could not finish. The clock starts in 2026, and each instruction takes a nanosecond.
+of the file and of its libraries run before the function, which can take some seconds in a large program of C++, and `constructors` says which ones could not finish. The clock starts in 2026, and each instruction takes a nanosecond. The time zone is UTC, `getrandom` gives the same bytes in each run, and there is only one thread: the function stops when it makes another one.
 The answer says why the function stopped:
 
 - `it returned`, with the result and what it changed.

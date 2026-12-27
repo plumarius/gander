@@ -7,7 +7,7 @@ import { importAddress, LIBC } from "./layout.ts";
 import type { OwnLibc } from "./ownLibc.ts";
 
 /** Their real code needs what libc prepares when the program starts, and here nothing starts it. */
-const NEED_START = ["malloc", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
+const NEED_START = ["malloc", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "malloc_usable_size", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
 
 export interface HookQuestion {
   /** The first function that runs, in the file of `open`. */

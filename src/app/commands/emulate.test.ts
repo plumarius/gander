@@ -73,3 +73,14 @@ test.skipIf(!isBuilt)("an exception that goes out of the function has its type, 
 test.skipIf(!isBuilt)("a program can ask which files are in the memory", async () => {
   expect(await emulate("throws", "count_files")).toMatchObject({ stopped: "it returned", result: "0x1" });
 });
+
+// A program of glibc has its structs and expects its results. A static one also needs what its own start prepares.
+test.skipIf(!isBuilt).each(["libc", "libc-static"])("%s gets from its libc the same as on a real system", async (program) => {
+  expect(await emulate(program, "report")).toMatchObject({ stopped: "it returned", output: await Bun.file(join(FILES, "libc.txt")).text(), result: "0x8" });
+});
+
+test.skipIf(!isBuilt)("a language that is not here gives an error, and a thread stops the function", async () => {
+  expect(await emulate("libc", "languages")).toMatchObject({ stopped: "it returned", result: "0x1" });
+  expect(await emulate("libc", "threads")).toMatchObject({ stopped: "it calls the import pthread_create" });
+  expect(await emulate("libc-static", "threads")).toMatchObject({ stopped: expect.stringMatching(/^it calls clone3\(/) });
+});

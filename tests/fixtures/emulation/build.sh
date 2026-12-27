@@ -11,3 +11,7 @@ gcc -g -O1 -fno-pie -no-pie -Wl,--export-dynamic app.c ./libshapes.so ./libbase.
 # The code that finds the `catch` is inside. In "throws-static" the libc is too.
 g++ -O1 -static-libstdc++ -static-libgcc throws.cpp -o throws
 g++ -O1 -static throws.cpp -o throws-static
+# With the libc of the system, and with its own.
+gcc -O1 libc.c -o libc
+gcc -O1 -static libc.c -o libc-static
+./libc >libc.txt

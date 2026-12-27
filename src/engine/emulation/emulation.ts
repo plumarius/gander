@@ -94,7 +94,7 @@ export class Emulation {
       target.close();
       return { problem };
     };
-    const libc = await loadLibc();
+    const libc = await loadLibc(files[0]!.open.image);
     const imports = await loadProgram(files, target, libc);
     if (!imports) return fail("the parts of the file cannot be in memory together");
 

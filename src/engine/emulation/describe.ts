@@ -5,7 +5,7 @@ import type { EmulatedFile } from "./emulatedFile.ts";
 import type { Emulation } from "./emulation.ts";
 import type { Call } from "../discovery/function.ts";
 import { integerOf, readInteger } from "../run/integers.ts";
-import { argumentIndex, GOROUTINE, GOROUTINE_SIZE, HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, THREAD } from "./layout.ts";
+import { argumentIndex, BREAK, BREAK_SIZE, GOROUTINE, GOROUTINE_SIZE, HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, START, START_SIZE, THREAD } from "./layout.ts";
 import { boundsText } from "./bounds.ts";
 import { systemCallOf } from "./systemCall.ts";
 import { readText } from "./programText.ts";
@@ -38,9 +38,11 @@ export function meaningOf(open: OpenImage, emulation: Emulation, value: bigint):
   if (value >= STACK && value < STACK + STACK_SIZE) return "stack";
   const variable = threadVariableAt(emulation.files, value);
   if (variable) return nameIn(open, variable.file, `${variable.name}${offsetText(value - variable.address)}`);
-  const ofThread = threadText(value);
+  const ofThread = threadText(value, emulation.files[0]!.thread);
   if (ofThread !== null) return ofThread;
+  if (value >= BREAK && value < BREAK + BREAK_SIZE) return "brk";
   if (value >= HEAP && value < THREAD) return "malloc";
+  if (value >= START && value < START + START_SIZE) return "what the system gives to main";
   if (value >= GOROUTINE && value < GOROUTINE + GOROUTINE_SIZE) return `goroutine${offsetText(value - GOROUTINE)}`;
   const index = importIndex(address(value));
   return index === null ? null : `import ${emulation.imports[index]?.sourceName ?? "?"}`;
@@ -49,7 +51,7 @@ export function meaningOf(open: OpenImage, emulation: Emulation, value: bigint):
 /** A small number is more often a member of a struct at 0. */
 const SMALLEST_ADDRESS = 0x1000n;
 
-const NEEDS_ADDRESS = new Set(["stack", "malloc", "libc"]);
+const NEEDS_ADDRESS = new Set(["stack", "malloc", "libc", "brk"]);
 
 /** A number, and what it means. The name of something is enough, but a place in the stack, of malloc or of libc needs its address. */
 export function addressText(open: OpenImage, emulation: Emulation, value: bigint): string {

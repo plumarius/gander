@@ -45,6 +45,8 @@ pub struct Call {
 #[derive(Clone, Default)]
 pub struct World {
     pub heap: Heap,
+    /// How much memory the program has from `brk`.
+    pub break_size: u64,
     /// Where the thread variables of the program start.
     pub thread_start: u64,
     /// What the program wrote for the user to read.

@@ -10,6 +10,8 @@ pub const ALIGNMENT: u64 = 16;
 const MAX_SIZE: u64 = 1 << 32;
 /// All the addresses for blocks.
 const SPACE: u64 = 0x60_0000_0000;
+/// All that `brk` can give.
+const BREAK_SPACE: u64 = 0x4000_0000;
 const NOTHING: u8 = perm::MAP | perm::INIT;
 const DATA: u8 = NOTHING | perm::READ | perm::WRITE;
 
@@ -33,7 +35,7 @@ pub struct Heap {
 impl Heap {
     /// false: there is something at these addresses.
     pub fn start(cpu: &mut Cpu, at: u64) -> Option<Self> {
-        let is_new = cpu.mem.map_memory_len(at, SPACE, Mapping { perm: NOTHING, value: 0 });
+        let is_new = cpu.mem.map_memory_len(at, SPACE + BREAK_SPACE, Mapping { perm: NOTHING, value: 0 });
         is_new.then(|| Self { start: at, end: at, blocks: BTreeMap::new() })
     }
 
@@ -69,6 +71,17 @@ impl Heap {
             }
             _ => Err(Fault::Free(at)),
         }
+    }
+
+    /// Moves the end of the memory that `brk` gives, which is after all the blocks, and gives where it is now. `size`: how much there was. When it cannot be at `to`, it does not move.
+    pub fn move_break(&self, cpu: &mut Cpu, size: &mut u64, to: u64) -> u64 {
+        let start = self.start + SPACE;
+        if let Some(new) = to.checked_sub(start).filter(|new| *new <= BREAK_SPACE) {
+            let (low, high) = (new.min(*size), new.max(*size));
+            allow(cpu, start + low, high - low, if new > *size { DATA } else { NOTHING });
+            *size = new;
+        }
+        start + *size
     }
 
     /// The size of a block that is not free.
