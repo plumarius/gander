@@ -31,7 +31,7 @@ function callFrames({ functionHints, codeExtents }: Image, bytes: Uint8Array): u
   const starts = [...new Set([...codeExtents.flatMap(({ start, size }) => [start, start + size / 2n]), ...functionHints.map(({ address }) => address)])];
   const step = Math.max(1, Math.floor(starts.length / STACK_SAMPLES));
   const frames = CallFrames.read(bytes);
-  return starts.filter((_, i) => i % step === 0).map((at) => [at, frames.at(at)]);
+  return starts.filter((_, i) => i % step === 0).map((at) => [at, frames.frameAt(at)]);
 }
 
 /** The line of the first, the middle and the last byte of each function. */

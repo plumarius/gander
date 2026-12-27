@@ -1,5 +1,5 @@
 import type { Decoder } from "../decoder/index.ts";
-import { CallFrames, type DebugFunction, type DebugInfo, type Image } from "../loaders/index.ts";
+import { CallFrames, type DebugFunction, type DebugInfo, type Image, type UnwindInfo } from "../loaders/index.ts";
 import type { Address } from "../shared/index.ts";
 import { Classes } from "./classes/classes.ts";
 import { Code } from "./code/code.ts";
@@ -45,7 +45,7 @@ export interface OpenImage {
   /** The types that they declared, which count after `loadDeclarations`. */
   declarations: Declarations;
   /** How to go up the stack from each instruction, as the file says it for exceptions. */
-  readonly callFrames: CallFrames;
+  readonly unwindInfo: UnwindInfo;
   /** The types of libc, for an image that uses it. */
   libc: DebugInfo | null;
 }
@@ -57,9 +57,9 @@ interface Outside { edits?: Edits; libc?: DebugInfo | null; shelves?: readonly S
 export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, bytes: Uint8Array, { edits = new Edits(), libc = null, shelves = [] }: Outside = {}): OpenImage {
   const memory = new Memory(image, bytes);
   const code = new Code(decoder, image, memory);
-  let callFrames: CallFrames | undefined;
-  const readCallFrames = () => (callFrames ??= CallFrames.read(bytes));
-  const functions = new Functions(code, memory, image, debug.functions, readCallFrames, edits.corrections);
+  let unwindInfo: UnwindInfo | undefined;
+  const readUnwindInfo = () => (unwindInfo ??= CallFrames.read(bytes));
+  const functions = new Functions(code, memory, image, debug.functions, readUnwindInfo, edits.corrections);
   const pointers = new PointerIndex(image, memory);
   const entries = new NamedEntries(memory, code, image, pointers, functions);
   const classes = new Classes(image, memory, pointers, functions);
@@ -68,7 +68,7 @@ export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, byte
   const debugFunctions = new Map(debug.functions.map((entry) => [entry.ranges[0]!.start, entry]));
   const declarations = new Declarations();
   return {
-    get callFrames() { return readCallFrames(); },
+    get unwindInfo() { return readUnwindInfo(); },
     image, debug, declarations, memory, code, functions, names, known, classes, pointers, entries, edits, debugFunctions, libc,
     relocations: new Relocations(image, memory),
     codeTexts: new CodeTexts(code, functions),

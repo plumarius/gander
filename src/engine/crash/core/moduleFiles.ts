@@ -1,5 +1,5 @@
 import { type Decoder, openDecoder } from "../../../decoder/index.ts";
-import { CallFrames, type CoreModule, type Image, type ImageSymbol, loadImage, type Module, readLoadedFile } from "../../../loaders/index.ts";
+import { CallFrames, type CoreModule, type Image, type ImageSymbol, loadImage, type Module, readLoadedFile, type UnwindInfo } from "../../../loaders/index.ts";
 import { type Address, address } from "../../../shared/index.ts";
 import { choicesOf } from "../../choicesOf.ts";
 import { Memory } from "../../memory.ts";
@@ -15,7 +15,7 @@ export class ModuleFile {
   private loaded: Memory | undefined;
   private chosen: ReadonlyMap<Address, string> | undefined;
 
-  private constructor(private readonly decoder: Decoder, readonly path: string, readonly frames: CallFrames, private readonly image: Image, readonly start: Address, private readonly bytes: Uint8Array) {}
+  private constructor(private readonly decoder: Decoder, readonly path: string, readonly unwindInfo: UnwindInfo, private readonly image: Image, readonly start: Address, private readonly bytes: Uint8Array) {}
 
   /** null: gander cannot read the file. */
   static async read(path: string): Promise<ModuleFile | null> {
@@ -62,9 +62,9 @@ export class ModuleFile {
   symbolAt(at: bigint): Pick<ImageSymbol, "sourceName" | "address"> | null {
     const symbol = this.image.symbols.find(({ kind, address, size }) => kind !== "data" && at >= address && at < address + size);
     if (symbol) return symbol;
-    const start = this.frames.startOf(at);
-    const sourceName = start === null ? undefined : (this.chosen ??= this.nameChosen()).get(start);
-    return start === null || sourceName === undefined ? null : { sourceName, address: start };
+    const start = this.unwindInfo.entryAt(at)?.start;
+    const sourceName = start === undefined ? undefined : (this.chosen ??= this.nameChosen()).get(start);
+    return start === undefined || sourceName === undefined ? null : { sourceName, address: start };
   }
 
   /** The names of the functions that only a resolver has, as the fast `memcpy` of a libc without symbols. One can be for many: `memcpy/memmove`. */
@@ -81,7 +81,7 @@ export class ModuleFile {
 export const sharedVariablesOf = ({ symbols }: Image): ImageSymbol[] => symbols.filter(({ kind, table, size }) => kind === "data" && table === "dynamic" && size > 0n);
 
 /** The rules of a module, and the address of its start in them. */
-interface Rules { frames: CallFrames; start: bigint }
+interface Rules { unwindInfo: UnwindInfo; start: bigint }
 
 const PAGE = 0x1000;
 /** Libc has 160 KB of rules, and OpenSSL 600 KB. With more, a slow network would make the user wait for too long. */
@@ -154,5 +154,5 @@ async function readRules(source: MemorySource, { start }: CoreModule): Promise<R
   const place = page && readLoadedFile(page)?.callFrames;
   if (!place || place.size > MAX_RULES) return null;
   const part = await source.read(address(start + place.from), Number(place.size));
-  return part && { frames: CallFrames.readLoaded(page, place.offset, part), start: 0n };
+  return part && { unwindInfo: CallFrames.readLoaded(page, place.offset, part), start: 0n };
 }

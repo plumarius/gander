@@ -1,4 +1,4 @@
-import type { CallFrames, DebugFunction, GuardedCode, Image, Import } from "../../loaders/index.ts";
+import type { DebugFunction, GuardedCode, Image, Import, UnwindInfo } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { Code } from "../code/code.ts";
 import { type Corrections, NO_CORRECTIONS } from "../corrections/corrections.ts";
@@ -23,9 +23,9 @@ export class Functions {
   private knownMain: Address | null | undefined;
   private byPad: ReadonlyMap<Address, GuardedCode[]> | undefined;
 
-  constructor(private readonly code: Code, memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], callFrames: () => CallFrames, corrections: Corrections = NO_CORRECTIONS) {
+  constructor(private readonly code: Code, memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], unwindInfo: () => UnwindInfo, corrections: Corrections = NO_CORRECTIONS) {
     this.finder = new StubFinder(code, image);
-    this.walker = new Walker(code, memory, image, debugFunctions, this.finder, callFrames, corrections);
+    this.walker = new Walker(code, memory, image, debugFunctions, this.finder, unwindInfo, corrections);
   }
 
   /** What `discover` found, for `restore`. null: it did not end. */

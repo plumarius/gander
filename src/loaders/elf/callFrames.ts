@@ -1,5 +1,6 @@
 import type { Address } from "../../shared/index.ts";
 import type { Mapping } from "../image/mapping.ts";
+import type { CallFrame, RegisterRule, UnwindInfo } from "../image/unwindInfo.ts";
 import { BadData, Cursor } from "./cursor.ts";
 import { ElfFile } from "./elfFile.ts";
 import { type Instructions, readUnwindRecord, type SharedRecord } from "./unwindRecord.ts";
@@ -8,32 +9,10 @@ import { readSections } from "./sections.ts";
 import { readMappings, readSegments } from "./segments.ts";
 import { readUnwindTable, type UnwindEntry } from "./unwindTable.ts";
 
-/** Where the value that a register had in the caller is. The offsets are from the frame address. */
-export type RegisterRule =
-  | { kind: "same" }
-  /** The caller does not have it. For the return address: there is no caller. */
-  | { kind: "lost" }
-  | { kind: "stored"; offset: bigint }
-  | { kind: "computed"; offset: bigint }
-  | { kind: "register"; register: number }
-  | { kind: "storedAtExpression"; expression: Uint8Array }
-  | { kind: "expression"; expression: Uint8Array };
-
-/** How to go from a function to its caller at one instruction. The registers have the numbers of DWARF. */
-export interface CallFrame {
-  /** What the stack pointer was before the call. */
-  frameAddress: { register: number; offset: bigint } | { expression: Uint8Array };
-  registers: ReadonlyMap<number, RegisterRule>;
-  returnRegister: number;
-  isSignalReturn: boolean;
-  /** The bytes of arguments on the stack that an exception takes away. */
-  argumentsSize: bigint;
-}
-
 interface State { argumentsSize: bigint; frameAddress: CallFrame["frameAddress"] | null; registers: Map<number, RegisterRule> }
 
-/** The rules of a file to go up the stack, which it has for exceptions. */
-export class CallFrames {
+/** The rules of `.eh_frame`, which has one for each instruction. */
+export class CallFrames implements UnwindInfo {
   private readonly shared = new Map<number, SharedRecord>();
 
   /** `entries` are in order of address. */
@@ -55,31 +34,28 @@ export class CallFrames {
     return CallFrames.read(bytes);
   }
 
-  /** null: the file has no rules for the address, or they cannot be read. */
-  at(address: bigint): CallFrame | null {
-    const entry = this.entries[this.countUpTo(address) - 1];
-    if (!entry) return null;
-    try {
-      const { size, shared, instructions } = readUnwindRecord(this.file, this.mappings, entry.record, this.shared);
-      if (address >= entry.start + size) return null;
+  frameAt(address: bigint): CallFrame | null {
+    return this.readAt(address, (start, { shared, instructions }) => {
       const state: State = { frameAddress: null, registers: new Map(), argumentsSize: 0n };
       this.run(shared.instructions, shared, state, null, 0n);
       const first = new Map(state.registers);
-      this.run(instructions, shared, state, first, address - entry.start);
+      this.run(instructions, shared, state, first, address - start);
       const { returnRegister, isSignalReturn } = shared;
       return state.frameAddress && { frameAddress: state.frameAddress, registers: state.registers, argumentsSize: state.argumentsSize, returnRegister, isSignalReturn };
-    } catch (error) {
-      if (!(error instanceof BadData)) throw error;
-      return null;
-    }
+    });
   }
 
-  /** Where the code that has the same rules as an address starts, which is most times a function. */
-  startOf(address: bigint): Address | null {
+  entryAt(address: bigint): { start: Address; size: bigint } | null {
+    return this.readAt(address, (start, { size }) => ({ start, size }));
+  }
+
+  /** null: the file has no rules for the address, or they cannot be read. */
+  private readAt<Result>(address: bigint, read: (start: Address, record: ReturnType<typeof readUnwindRecord>) => Result): Result | null {
     const entry = this.entries[this.countUpTo(address) - 1];
     if (!entry) return null;
     try {
-      return address < entry.start + readUnwindRecord(this.file, this.mappings, entry.record, this.shared).size ? entry.start : null;
+      const record = readUnwindRecord(this.file, this.mappings, entry.record, this.shared);
+      return address < entry.start + record.size ? read(entry.start, record) : null;
     } catch (error) {
       if (!(error instanceof BadData)) throw error;
       return null;

@@ -1,4 +1,4 @@
-import type { CallFrames, DebugFunction, Image } from "../../loaders/index.ts";
+import type { DebugFunction, Image, UnwindInfo } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { Code } from "../code/code.ts";
 import type { Memory } from "../memory.ts";
@@ -49,7 +49,7 @@ export class Walker {
   private readonly told: Told;
   dataAfter: Surroundings["dataAfter"] = null;
 
-  constructor(private readonly code: Code, private readonly memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], private readonly stubs: StubFinder, callFrames: () => CallFrames, corrections: Corrections) {
+  constructor(private readonly code: Code, private readonly memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], private readonly stubs: StubFinder, unwindInfo: () => UnwindInfo, corrections: Corrections) {
     this.extents = new Extents(code, [...image.codeExtents, ...debugFunctions.flatMap(({ ranges }) => ranges.slice(0, 1))]);
     this.known = new Set(this.code.positionsOf([...image.functionHints.map((hint) => hint.address), ...debugFunctions.map(({ ranges }) => ranges[0]!.start)]));
     this.told = new Told(code, memory, corrections);
@@ -57,7 +57,7 @@ export class Walker {
     this.entries = new Set(this.code.positionsOf(image.guardedCode.map(({ landingPad }) => landingPad)));
     this.starts = SortedPositions.from(this.known);
     this.endless = new Endless(code, memory, stubs, image.symbols, corrections);
-    this.parts = new Parts(code, memory, image, stubs, callFrames, this.told);
+    this.parts = new Parts(code, memory, image, stubs, unwindInfo, this.told);
     this.jumps = new Jumps(code, stubs, this.extents, this.parts);
   }
 

@@ -22,7 +22,7 @@ async function differences(name: string): Promise<{ compared: number; different:
     // The rules of `_start` leave out its `pop rsi`.
     if (entry.kind !== "code" || entry.address === open.image.entry) return [];
     return [...followValues(open, entry).steps].flatMap(([at, { stack, frame }]) => {
-      const rule = stackRuleAt(open.callFrames, at);
+      const rule = stackRuleAt(open.unwindInfo, at);
       if (!rule) return [];
       compared++;
       const found = offsetOf(rule.register === RSP ? stack : frame);

@@ -82,7 +82,7 @@ export class Follower {
     const { address } = this.entry;
     const state = this.withoutPast(address);
     // The linker describes its stubs with an expression, and they start as any function.
-    if (!stackRuleAt(this.open.callFrames, address)) state.registers[RSP] = this.stackAddress(0);
+    if (!stackRuleAt(this.open.unwindInfo, address)) state.registers[RSP] = this.stackAddress(0);
     this.start = [...state.registers];
     const signature = this.open.signatures.at(this.entry.address);
     for (const { place, name, type } of signature ? argumentsOf(this.convention, signature) : []) {
@@ -96,14 +96,14 @@ export class Follower {
   /** The state where nothing comes from other code, such as after an exception. The file still says where the stack is. */
   private withoutPast(at: Address): State {
     const registers = Array.from({ length: REGISTERS }, (_, register) => this.node(`${at} start ${register}`));
-    const rule = stackRuleAt(this.open.callFrames, at);
+    const rule = stackRuleAt(this.open.unwindInfo, at);
     if (rule) registers[rule.register] = this.stackAddress(rule.offset);
     return { registers, writtenBy: Array.from({ length: REGISTERS }, () => null), stack: new Map() };
   }
 
   /** A function with a large frame can move `rsp` in a loop, one page each time. The code does not say where it ends, and the file can. */
   private findStack(state: State, at: Address): void {
-    const rule = stackRuleAt(this.open.callFrames, at);
+    const rule = stackRuleAt(this.open.unwindInfo, at);
     // In the parts of old versions of glibc the rules are not true, and `rsp` would be above the return address.
     if (rule?.register === RSP && rule.offset <= 0) state.registers[RSP] = this.stackAddress(rule.offset);
   }
@@ -112,7 +112,7 @@ export class Follower {
   private atLandingPad(pad: Address, call: Address, after: State): State {
     const { registers, writtenBy } = this.withoutPast(pad);
     const top = offsetOf(after.registers[RSP]!);
-    const taken = Number(this.open.callFrames.at(call)?.argumentsSize ?? 0n);
+    const taken = Number(this.open.unwindInfo.frameAt(call)?.argumentsSize ?? 0n);
     for (let register = 0; register < REGISTERS; register++) {
       if (this.convention.changedByCalls.includes(register) || offsetOf(registers[register]!) !== null) continue;
       registers[register] = register === RSP && top !== null ? this.stackAddress(top + taken) : after.registers[register]!;

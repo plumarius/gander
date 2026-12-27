@@ -1,4 +1,4 @@
-import type { CallFrames, Image } from "../../loaders/index.ts";
+import type { Image, UnwindInfo } from "../../loaders/index.ts";
 import type { Code } from "../code/code.ts";
 import type { Memory } from "../memory.ts";
 import { SortedPositions } from "./sorted.ts";
@@ -33,7 +33,7 @@ export class Parts {
   private last: { starts: SortedPositions; functions: SortedPositions } | null = null;
   private readonly named: ReadonlySet<number | null>;
 
-  constructor(private readonly code: Code, private readonly memory: Memory, { symbols }: Image, private readonly stubs: StubFinder, private readonly callFrames: () => CallFrames, { starts }: Told) {
+  constructor(private readonly code: Code, private readonly memory: Memory, { symbols }: Image, private readonly stubs: StubFinder, private readonly unwindInfo: () => UnwindInfo, { starts }: Told) {
     for (const [start, isStart] of starts) if (isStart) this.known.set(start, false);
     this.named = new Set(symbols.filter(({ name }) => PART_NAME.test(name)).map(({ address }) => code.positionOf(address)));
   }
@@ -114,7 +114,7 @@ export class Parts {
   private startsInFrame(start: number): boolean {
     const at = this.code.addressOf(start);
     const isInFrame = (at: bigint) => {
-      const frame = this.callFrames().at(at)?.frameAddress;
+      const frame = this.unwindInfo().frameAt(at)?.frameAddress;
       return frame !== undefined && "register" in frame && !(frame.register === RSP && frame.offset === RETURN_ADDRESS);
     };
     const { size, writes, flow } = this.code.block(start)[0]!;
