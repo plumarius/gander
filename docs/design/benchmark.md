@@ -172,11 +172,14 @@ Fixed after round 3:
 - **`run --libraries` needed a folder with libc.** In `dialtone`, `run program --libraries libs` said that `libpulse.so.0` was not there, and it was in `libs`. Now `run` gives the program
   the libraries that `libraries` finds, and `notes` names them. libc and its parts still come from one system, because they only work with their own loader.
 
+- **The version text of a program hid the fix in `changes`.** In `update-windows`, 83 functions only have another version text, and now they are one row. The list has 21 rows
+  of functions and not 103, and the right one is row 19 and not row 100. This does not help `versions`, where the compiler changed the functions.
+
 From rounds 2 and 3, not fixed yet. The first ones cost most:
 
 | What | Seen in | Example |
 |---|---|---|
-| Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4, and `update-windows`, 4 of 4 | 80 to 95 rows where only the text of the version is new. Ideas: put rows with the same change together, use the names from tables, and run both functions of a pair with the same inputs |
+| Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4 | 558 rows, and most of them only show another compiler option. Ideas: use the names from tables, and run both functions of a pair with the same inputs |
 | `emulate` does not take programs for Windows | both Windows exercises, 8 of 8 | the agents wanted to call one function of the `.exe` |
 | `bytes` does not write a file | `rabbithole`, `sprint`, `database` | the agents turned JSON into a file with Python |
 | Code of the C++ library fills a function | `ledger`, both groups, both rounds | one line for each `std::string::push_back` |

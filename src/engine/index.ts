@@ -13,7 +13,7 @@ export type { UpdateAnswer } from "./project/updateWorker.ts";
 export { countWaiting, fileStates, type FileState, type ListedFile, listFiles } from "./project/fileStates.ts";
 export { filesNamed, findProject, libraryPlaces, makeProject, NO_OPTIONS, NOT_THERE, openProject, type Project, type ProjectFile, type ProjectOptions, realPath, removeFile } from "./project/project.ts";
 export { shortPath } from "./project/pathFrom.ts";
-export { type ChangedFunction, compareVersions, type VersionChange } from "./versions/compareVersions.ts";
+export { type ChangedFunction, compareVersions, type OtherTextChange, type VersionChange } from "./versions/compareVersions.ts";
 export { type DiffLine, diffFunction, type FunctionDiff } from "./versions/diffFunction.ts";
 export { matchVersions } from "./versions/matchVersions.ts";
 export { pairVersions } from "./versions/pairVersions.ts";

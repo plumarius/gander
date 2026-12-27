@@ -39,6 +39,8 @@ Diaphora answer the same question. A security update of a library then has few r
 The functions are paired as `project update` does it: by name, by equal code, and by what equal code uses. Here gander also pairs those that are by far the most
 similar to each other, and says that it is only probable. `project update` does not, because a name of the user in a wrong place is worse than none.
 What the linker moves is not a change. A call that goes to another function is one, also when the bytes around it are equal.
+When three functions or more only have the same text in the place of another one, they are one row: SQLite writes its version in the errors of 83 functions, and
+these rows hid the fix. A number that goes to the same call can change too, because it is often the line of the source, and the row says it. With `--json`, the row has all the functions.
 In a diff, a place of the stack that moved in the whole function is not a change either, and the answer lists these places.
 
 ## The screen
