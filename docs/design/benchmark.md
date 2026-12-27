@@ -179,7 +179,7 @@ From rounds 2 and 3, not fixed yet. The first ones cost most:
 
 | What | Seen in | Example |
 |---|---|---|
-| Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4 | 558 rows, and most of them only show another compiler option. Ideas: use the names from tables, and run both functions of a pair with the same inputs |
+| Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4 | 558 rows, and most of them only show another compiler option. Idea: use the names from tables. To run both functions of a pair was measured, and it is not worth it as an order: see below |
 | `emulate` does not take programs for Windows | both Windows exercises, 8 of 8 | the agents wanted to call one function of the `.exe` |
 | `bytes` does not write a file | `rabbithole`, `sprint`, `database` | the agents turned JSON into a file with Python |
 | Code of the C++ library fills a function | `ledger`, both groups, both rounds | one line for each `std::string::push_back` |
@@ -189,6 +189,24 @@ From rounds 2 and 3, not fixed yet. The first ones cost most:
 | `bad-write` says little about the block | `engine`, `database`, `firmware-page` | who allocated and freed it, with all the callers, and the nearest block |
 | A table of virtual functions looks like a text | `ledger` | `lea rcx, [rip + 0x1ae783] ; "Pd@"`, and it is the one of `NewFormat` |
 | `functions --own` starts with pieces of the stubs | `ledger` | about 30 rows such as `sub_40101e`, of 2 bytes |
+
+### Measured and not done: run both functions of a pair
+
+The idea: `changes` runs the two functions of each pair in the emulator with the same inputs, and the pairs with another result go first. A prototype gave 40 random inputs to
+each pair: texts of a few letters, small numbers and structs of pointers. It compared the result, the arguments and the memory of `malloc`.
+
+| | `versions` | 17 security updates of Ubuntu |
+|---|---|---|
+| Pairs | 558 | 2123 |
+| Pairs where both functions return, or one of them, at least once | 142 | 774 |
+| Pairs with a difference | 15, and 14 of them are noise | 280 |
+| The function that was fixed | from row 28 to row 1 | 5 of 31 show a difference: 3 go up and 18 go down |
+| In the first 20 rows | 1 of 1 | from 23 of 31 to 18 of 31 |
+
+- **It works in `versions` because of its function.** It is small, it takes texts and numbers, and it calls almost nothing. The inputs were also chosen by someone who knew the answer, so this row is not a fair test. The updates are.
+- **It does not work in general.** Most fixes are in functions that need real objects, so both versions stop at the same bad pointer. Others run, but the new check needs an input that random bytes do not give.
+- **The same result in all inputs says nothing.** `inflate`, `XML_GetBuffer` and `FT_Request_Size` were fixed, and gave the same each time. So it cannot hide rows either.
+- **The noise is low.** With the same source and two sets of compiler options, 15 of 558 pairs had a difference. So a difference is worth a look, when the two functions can run.
 
 ## What others do, and what we took
 
