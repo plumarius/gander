@@ -52,7 +52,7 @@ export async function measure(path: string): Promise<Measure> {
   const named = new Set(symbols.map(({ address }) => address)); // assembly has more names inside a function
 
   const all = { kind: "analyzed", functions: functions.count, switches: count("switches"), computedJumps: count("computedJumps"), invalid: count("invalid") } as const;
-  if (image.details.elf.type === "object") return { ...all, hidden: null };
+  if (image.type === "object") return { ...all, hidden: null };
 
   const reached = reachedBy(opened);
   const parts = new Set(code.flatMap((entry) => entry.parts.map(({ address }) => address)));

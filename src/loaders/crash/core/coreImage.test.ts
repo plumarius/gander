@@ -13,8 +13,8 @@ function load(bytes: Uint8Array) {
 
 test("a core dump is an image with the memory that it has, and not zeros for what Linux left out", async () => {
   const bytes = await open("threads");
-  const { mappings, details } = load(bytes);
-  expect(details.elf.type).toBe("core");
+  const { mappings, type } = load(bytes);
+  expect(type).toBe("core");
   expect(mappings.filter(({ size, source }) => source === null || source.size !== size)).toEqual([]);
   const core = CoreDump.read(bytes) as CoreDump;
   for (const { address, source } of mappings) expect(core.read(address, 16)).toEqual(bytes.subarray(Number(source!.offset), Number(source!.offset) + 16));
@@ -45,6 +45,6 @@ test("a note of the signal without all its bytes does not stop the reader", asyn
   while (view.getUint32(at + 8, true) !== SIGNAL) at += 12 + paddedAt(at) + paddedAt(at + 4);
   view.setUint32(at + 4, 4, true);
   // The thread says the signal too.
-  expect(load(bytes).details.elf.type).toBe("core");
+  expect(load(bytes).type).toBe("core");
   expect((CoreDump.read(bytes) as CoreDump).signal).toMatchObject({ code: 0, address: null });
 });

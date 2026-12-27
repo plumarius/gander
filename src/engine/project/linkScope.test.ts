@@ -85,7 +85,7 @@ test("a file of a crash log is one of the libraries, or another file of the fold
   expect(await find("libgreet.so.1")).toEqual({ kind: "found", path: join(folder, "lib/libgreet.so.1") });
   const plugin = join(folder, "lib/plugin.so"); // the program does not name it
   const loaded = loadImage(await Bun.file(plugin).bytes());
-  const buildId = loaded.kind === "loaded" ? loaded.image.details.elf.buildId : null;
+  const buildId = loaded.kind === "loaded" ? loaded.image.buildId : null;
   expect(await find("plugin.so", buildId)).toEqual({ kind: "found", path: plugin });
   expect(await find("plugin.so", "00")).toEqual({ kind: "otherVersion", path: plugin });
   expect(await find("nothing.so")).toEqual({ kind: "libraryNotFound", libraries: ["nothing.so"] });

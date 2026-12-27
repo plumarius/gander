@@ -54,7 +54,7 @@ export class LibraryFiles {
 
   /** The files that can be a library. A file that the user chose goes before those in the folders. */
   async find(name: string): Promise<readonly LibraryFile[]> {
-    const chosen = this.chosen.filter(({ path, image }) => basename(path) === name || image.details.elf.soname === name);
+    const chosen = this.chosen.filter(({ path, image }) => basename(path) === name || image.ownName === name);
     if (chosen.length > 0) return chosen;
     const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(name) ?? []).map((path) => resolveInside(root, path))));
     const found = new Map<string, LibraryFile>();

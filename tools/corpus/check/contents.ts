@@ -8,11 +8,11 @@ const PAGE = 4096;
 /** Everything that gander reads in a file, in parts. */
 export function contentsOf(image: Image, info: DebugInfo | null, bytes: Uint8Array): Record<string, readonly unknown[]> {
   const { elf } = image.details;
-  const { architecture, entry, fixedAddress, conventions, threadData, details: _, ...lists } = image;
+  const { platform, type, ownName, libraries, buildId, entry, fixedAddress, conventions, threadData, details: _, ...lists } = image;
   // The symbols of the relocations are those of `symbols`, `imports` and `otherSymbols` again.
-  const { relocations, relocationSymbols: _again, otherSymbols, needed, ...header } = elf;
+  const { relocations, relocationSymbols: _again, otherSymbols, interpreter } = elf;
   return {
-    header: [{ architecture, entry, fixedAddress, needed, ...header, loaded: readLoadedFile(bytes.subarray(0, PAGE)) }],
+    header: [{ architecture: platform.processor, entry, fixedAddress, needed: libraries, type, interpreter, soname: ownName, buildId, loaded: readLoadedFile(bytes.subarray(0, PAGE)) }],
     ...lists,
     relocations, otherSymbols, conventions: [...conventions], threadData: threadData ? [threadData] : [],
     callFrames: callFrames(image, bytes),

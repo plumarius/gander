@@ -35,7 +35,7 @@ export async function readFile(bytes: Uint8Array, splitFiles: readonly Uint8Arra
     image, bytes: result.bytes, contents, functions: info?.functions ?? [], globals: info?.globals ?? [],
     summary: {
       relocations: elf.relocations.length,
-      needed: elf.needed.length,
+      needed: image.libraries.length,
       sections: image.sections.length,
       imports: image.imports.length,
       functionSymbols: { static: functions("static"), dynamic: functions("dynamic") },

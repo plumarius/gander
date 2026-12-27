@@ -21,7 +21,7 @@ const CHANGED = new Set([".note.gnu.property", ".note.gnu.build-id"]);
 
 /** gander gives addresses to an object file in the way of a linker. lld does it here with the same addresses, and each section must have the same bytes. */
 export async function compareLinked(path: string, { image, bytes }: Reading): Promise<string[]> {
-  if (image.details.elf.type !== "object") return [];
+  if (image.type !== "object") return [];
   const seen = new Set<string>();
   const sections = image.sections.filter(({ name, address: at }) => at !== null && !name.startsWith("("))
     .sort((a, b) => (a.address! < b.address! ? -1 : 1)).filter(({ name }) => !seen.has(name) && seen.add(name)); // a script cannot tell two with one name

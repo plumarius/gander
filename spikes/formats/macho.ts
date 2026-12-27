@@ -1,4 +1,5 @@
 // PROTOTYPE. Reads a thin Mach-O file (x86-64, or ARM64 without its code) into the `Image` of today.
+// @ts-nocheck: it is for the engine of e5e5506, as the README says.
 import type { Image } from "../../src/loaders/index.ts";
 import type { Address } from "../../src/shared/index.ts";
 import { at, lastBefore, type Loaded, type Misfits, NO_ELF, note, off, type StackRule, type Unwind } from "./common.ts";

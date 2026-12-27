@@ -26,11 +26,11 @@ export class FrameFinder {
   }
 
   private isThis({ path, buildId }: Module): boolean {
-    const { elf } = this.open.image.details;
+    const own = this.open.image;
     // The log has the name that the program asks for, and the file can have a longer one, such as libasan.so.8.0.0.
-    if (buildId !== null && elf.buildId !== null) return buildId === elf.buildId;
+    if (buildId !== null && own.buildId !== null) return buildId === own.buildId;
     // The kernel writes crc_ccitt for crc-ccitt.ko.
-    return [this.fileName, elf.soname, this.fileName.replaceAll("-", "_")].includes(basename(path));
+    return [this.fileName, own.ownName, this.fileName.replaceAll("-", "_")].includes(basename(path));
   }
 
   private fromModule({ module, name, nameOffset }: Frame): Address | null {

@@ -8,7 +8,7 @@ const NO_NAME = /^<\?>$|<corrupt>/;
 
 /** What gander and LLVM say differently about a file. `llvm`: the folder of its programs. LLVM does not read the other files of a split one, and it gives no addresses to an object. */
 export async function compareWithLlvm(path: string, reading: Reading, llvm: string, isSplit: boolean): Promise<string[]> {
-  return (await Promise.all([compareTables(path, reading, llvm), compareUnwindRecords(path, reading, llvm), isSplit || reading.image.details.elf.type === "object" ? [] : compareDebugInfo(path, reading, llvm), compareLinked(path, reading)])).flat();
+  return (await Promise.all([compareTables(path, reading, llvm), compareUnwindRecords(path, reading, llvm), isSplit || reading.image.type === "object" ? [] : compareDebugInfo(path, reading, llvm), compareLinked(path, reading)])).flat();
 }
 
 async function compareTables(path: string, { image, summary }: Reading, llvm: string): Promise<string[]> {
@@ -25,7 +25,7 @@ async function compareTables(path: string, { image, summary }: Reading, llvm: st
   };
   const sections: any[] = (file.Sections ?? []).map((entry: any) => entry.Section);
   // In an object file each number counts from the start of its section, and gander gives the sections an address.
-  const isObject = image.details.elf.type === "object";
+  const isObject = image.type === "object";
   const start = (index: number) => (isObject ? image.sections[index - 1]?.address ?? 0n : 0n);
   // Relocations of sections that are not in memory are only for the linker. prelink adds the ones in .gnu.conflict, for a faster start.
   const inMemory = new Set(sections.filter(({ Flags, Name }) => Flags.Value & 2 && Name.Name !== ".gnu.conflict").map(({ Index }) => Index));

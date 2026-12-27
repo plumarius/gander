@@ -50,7 +50,7 @@ export class Relocations {
 
   /** Those of `in` that the loader does when the program starts. An object has none: gander did the work of the linker, and its bytes are the result. */
   ofLoader(at: Address, size: number): Relocation[] {
-    return this.image.details.elf.type === "object" ? [] : this.in(at, size);
+    return this.image.type === "object" ? [] : this.in(at, size);
   }
 
   private describe(relocation: ElfRelocation): Relocation {
@@ -59,7 +59,7 @@ export class Relocations {
     const named = nameRelocation(elf, relocation);
     return {
       ...named, address: at, addend, to: type === RELATIVE || type === CHOSEN ? address(BigInt.asUintN(64, addend)) : null,
-      isDone: elf.type === "object" || (WRITES_POINTER.has(type) && this.memory.hasPointer(at)),
+      isDone: this.image.type === "object" || (WRITES_POINTER.has(type) && this.memory.hasPointer(at)),
     };
   }
 

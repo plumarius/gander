@@ -44,12 +44,12 @@ export class LinkScope {
     if ("problem" in files) return files;
     const read = await reader.read(program);
     if ("problem" in read) return read;
-    const { elf } = read.image.details;
-    const libraries: Library[] = [{ kind: "found", name: elf.soname ?? "", path: program, buildId: elf.buildId, exports: new Exports(read.image) }];
+    const { ownName, buildId } = read.image;
+    const libraries: Library[] = [{ kind: "found", name: ownName ?? "", path: program, buildId, exports: new Exports(read.image) }];
     const names = new Set(libraries.map(({ name }) => name));
     const waiting: Image[] = [read.image];
     for (const image of waiting) { // each library that is found adds itself at the end
-      for (const name of image.details.elf.needed) {
+      for (const name of image.libraries) {
         if (names.has(name)) continue;
         names.add(name);
         const [library, ...others] = await files.find(name);
@@ -58,7 +58,7 @@ export class LinkScope {
         } else if (others.length > 0) {
           libraries.push({ kind: "ambiguous", name, candidates: [library, ...others].map(({ path }) => path) });
         } else {
-          libraries.push({ kind: "found", name, path: library.path, buildId: library.image.details.elf.buildId, exports: new Exports(library.image) });
+          libraries.push({ kind: "found", name, path: library.path, buildId: library.image.buildId, exports: new Exports(library.image) });
           waiting.push(library.image);
         }
       }
@@ -94,7 +94,7 @@ export class LinkScope {
     // The system writes the last name of a file, such as liblzma.so.5.4.5, and the program asks for liblzma.so.5.
     const isIt = (library: Library & { kind: "found" }) => (buildId !== null && library.buildId === buildId) || [library.name, basename(library.path)].includes(name);
     const known = this.libraries.flatMap((library) => (library.kind === "found" && isIt(library) ? [library] : []));
-    const files = known.length > 0 ? known : (await this.files.find(name)).map((file) => ({ path: file.path, buildId: file.image.details.elf.buildId }));
+    const files = known.length > 0 ? known : (await this.files.find(name)).map((file) => ({ path: file.path, buildId: file.image.buildId }));
     const [first, ...others] = files.filter((file) => buildId === null || file.buildId === null || file.buildId === buildId);
     if (first) return others.length > 0 ? { kind: "ambiguous", library: name, candidates: [first, ...others].map((file) => file.path) } : { kind: "found", path: first.path };
     return files[0] ? { kind: "otherVersion", path: files[0].path } : { kind: "libraryNotFound", libraries: [name] };

@@ -73,7 +73,7 @@ test("the build ID is found when only a section has it", () => {
   const bytes = hello.slice();
   const lastSegment = 0x40 + 10 * 56;
   bytes[lastSegment] = 0; // it had type 4, notes
-  expect(load(bytes).details.elf.buildId).toBe("1234567890abcdef");
+  expect(load(bytes).buildId).toBe("1234567890abcdef");
 });
 
 test("a cut file gives what is left, and says what is missing", () => {
