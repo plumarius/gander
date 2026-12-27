@@ -2,7 +2,7 @@ import type { DebugFunction, Image, UnwindInfo } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { Code } from "../code/code.ts";
 import type { Memory } from "../memory.ts";
-import { behavesLikeFunction, continuesFunction, isWholeFunction } from "./behavior.ts";
+import { behavesLikeFunction, continuesFunction, goesToFunction, isWholeFunction } from "./behavior.ts";
 import { findNext, isInRanges, sortAddresses } from "./closest.ts";
 import type { Corrections } from "../corrections/corrections.ts";
 import { Endless } from "./endless.ts";
@@ -163,7 +163,7 @@ export class Walker {
 
   /** The walk of a place that nothing reached. null: it cannot be a function. */
   private walkUnused(position: number, entries: SortedPositions): Walk | null {
-    if (this.isReached(position) || this.extents.hasInside(position) || this.extents.isData(position) || this.stubs.isLazyPart(position) || this.told.starts.get(position) === false) return null;
+    if (this.isReached(position) || this.extents.hasInside(position) || this.extents.isUnlisted(position) || this.stubs.isLazyPart(position) || this.told.starts.get(position) === false) return null;
     const walk = this.walk(position, entries);
     return isWholeFunction(walk, this.code, this.known, (place) => this.isReached(place)) ? walk : null;
   }
@@ -265,10 +265,10 @@ export class Walker {
     });
   }
 
-  /** Adds the places that are new, and gives the functions to walk because of them. */
+  /** Adds the places that are new, and gives the functions to walk because of them. A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one, or data. */
   private add(places: readonly number[], from: "call" | "pointer"): number[] {
-    // A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one, or data.
-    return this.addNew(from === "call" ? places : places.filter((position) => this.told.starts.get(position) !== false && this.extents.canPointTo(position)), (position) => from === "call" || !this.extents.hasInside(position));
+    const canRun = (position: number) => this.told.starts.get(position) !== false && (this.extents.canPointTo(position) || goesToFunction(this.walk(position, SortedPositions.from([])), this.code, this.known));
+    return this.addNew(from === "call" ? places : places.filter(canRun), (position) => from === "call" || !this.extents.hasInside(position));
   }
 
   private addNew(places: readonly number[], isFunction: (position: number) => boolean): number[] {

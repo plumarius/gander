@@ -8,7 +8,7 @@ export class Extents {
   private readonly starts: SortedPositions;
   /** The functions that a pointer can reach. null: the file does not say it. */
   private readonly reachable: ReadonlySet<number> | null;
-  private readonly data = new Set<number>();
+  private readonly unlisted = new Set<number>();
 
   constructor(code: Code, image: Image, debugFunctions: readonly DebugFunction[]) {
     this.reachable = reachableByPointers(code, image);
@@ -24,22 +24,22 @@ export class Extents {
     const start = this.starts.atOrBefore(position);
     return start !== undefined && start !== position && position < this.ends.get(start)!;
   }
-  /** Notes that a pointer goes to a position. false: it goes to data between the functions, such as a text. */
+  /** Notes that a pointer goes to a position. false: the file does not list it, so it is most times data between the functions, such as a text. */
   canPointTo(position: number): boolean {
     if (!this.reachable || this.reachable.has(position) || this.hasInside(position)) return true;
-    this.data.add(position);
+    this.unlisted.add(position);
     return false;
   }
 
-  /** A pointer goes to the position, and it is not a function. */
-  isData(position: number): boolean {
-    return this.data.has(position);
+  /** A pointer goes to the position, and the file does not list it. */
+  isUnlisted(position: number): boolean {
+    return this.unlisted.has(position);
   }
 }
 
 /**
- * A file with Control Flow Guard lists every function that a pointer can reach. The only other code that one goes to is what loads
- * a library when the program needs it: the slot of each import goes there first.
+ * A file with Control Flow Guard lists every function that a call of a pointer can reach. The slot of an import can also go first to the code
+ * that loads its library. What the processor runs by itself is not here, such as the interrupts of a kernel.
  */
 function reachableByPointers(code: Code, { functionHints, imports, pointers }: Image): Set<number> | null {
   if (!functionHints.some(({ origin }) => origin === "pointerCheck")) return null;

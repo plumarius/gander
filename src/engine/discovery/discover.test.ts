@@ -279,13 +279,13 @@ test("a stub that only a pointer uses is a function, also without padding before
   expect(found.map(({ address, kind }) => [address, kind])).toEqual([[at(0), "code"], [at(16), "stub"], [at(22), "code"]]);
 });
 
-test("a file that lists what pointers can reach has data at the other places where they go", () => {
-  // 0: lea rax, [32]; 7: ret. Nothing goes to 80. The slot of the import first goes to 16, which loads the library.
-  const hex = `488d0519000000 c3 ${"cc".repeat(8)} ${`c3 ${"cc".repeat(15)}`.repeat(4)} c3`;
-  const pointers = [[0x2000n, 16], [0x2008n, 48], [0x2010n, 64]].map(([from, to]) => ({ at: address(BigInt(from!)), to: at(Number(to)), slot: false }));
+test("a file that lists what pointers can reach has data at the other places where they go, except code that goes to a function", () => {
+  // 0: lea rax, [32]; 7: ret; 81: jmp 48. Nothing goes to 80. The slot of the import first goes to 16, which loads the library.
+  const hex = `488d0519000000 c3 ${"cc".repeat(8)} ${`c3 ${"cc".repeat(15)}`.repeat(4)} c3 ebdd`;
+  const pointers = [[0x2000n, 16], [0x2008n, 48], [0x2010n, 64], [0x2018n, 81]].map(([from, to]) => ({ at: address(BigInt(from!)), to: at(Number(to)), slot: false }));
   const imports: Image["imports"] = [{ name: "late", sourceName: "late", kind: "function", optional: false, from: { kind: "any" }, slots: [address(0x2000n)] }];
   const starts = (origin: "pointerCheck" | "symbol") =>
-    discover(hex, { pointers, imports, functionHints: [{ address: at(0), origin: "entry" }, { address: at(48), origin }] }, new BigUint64Array(3)).map(({ address }) => address);
-  expect(starts("pointerCheck")).toEqual([at(0), at(16), at(48), at(80)]);
-  expect(starts("symbol")).toEqual([at(0), at(16), at(32), at(48), at(64), at(80)]);
+    discover(hex, { pointers, imports, functionHints: [{ address: at(0), origin: "entry" }, { address: at(48), origin }] }, new BigUint64Array(4)).map(({ address }) => address);
+  expect(starts("pointerCheck")).toEqual([at(0), at(16), at(48), at(80), at(81)]);
+  expect(starts("symbol")).toEqual([at(0), at(16), at(32), at(48), at(64), at(80), at(81)]);
 });

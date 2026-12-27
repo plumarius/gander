@@ -22,6 +22,11 @@ export function isWholeFunction({ ranges, exits, invalid }: Walk, code: Code, st
   });
 }
 
+/** It calls a known function or jumps to its start, which data does not do by chance. `starts`: where the known functions start. */
+export function goesToFunction({ exits }: Walk, code: Code, starts: ReadonlySet<number>): boolean {
+  return exits.some(({ to }) => to !== null && starts.has(code.positionOf(to) ?? -1));
+}
+
 /**
  * The walk of a place behaves like a whole function, and not like the middle of one: it does not use a register that nobody gave a
  * value to, and when it ends, the stack is as it was at the start. A case of a switch rarely does both.

@@ -132,5 +132,5 @@ says so. To declare what a struct has inside is worth more than a comment: see `
 
 ## What gander does not do yet
 
-It does not read PE or Mach-O. Calls through a
+It does not read Mach-O. Calls through a
 register have no target. With optimized code, a function can be missing because the compiler copied it into another one.
