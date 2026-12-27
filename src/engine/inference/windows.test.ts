@@ -2,24 +2,45 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDecoder } from "../../decoder/index.ts";
 import { loadImage, readDebugInfo } from "../../loaders/index.ts";
-import { analyzeImage } from "../openImage.ts";
+import { analyzeImage, type OpenImage } from "../openImage.ts";
+import { describeValues } from "./describeValues.ts";
 import { followValues } from "./followValues.ts";
+import { ParametersReader } from "./parametersRead.ts";
 
 const RCX = 1;
-const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe/library.dll")).bytes();
-const loaded = loadImage(bytes);
-if (loaded.kind !== "loaded") throw new Error(loaded.reason);
-const open = analyzeImage(await openDecoder(), loaded.image, await readDebugInfo(loaded.image, bytes), bytes);
+const decoder = await openDecoder();
+const library = await open("library.dll");
+const shapes = await open("shapes.dll");
 
-function flowOf(name: string) {
-  const entry = open.functions.at(open.names.find(name)[0]!);
-  if (entry?.kind !== "code") throw new Error(`${name} has no code`);
-  return followValues(open, entry);
+async function open(name: string): Promise<OpenImage> {
+  const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe", name)).bytes();
+  const loaded = loadImage(bytes);
+  if (loaded.kind !== "loaded") throw new Error(loaded.reason);
+  return analyzeImage(decoder, loaded.image, await readDebugInfo(loaded.image, bytes), bytes);
 }
+
+function codeOf({ functions, names }: OpenImage, name: string) {
+  const entry = functions.at(names.find(name)[0]!);
+  if (entry?.kind !== "code") throw new Error(`${name} has no code`);
+  return entry;
+}
+
+const flowOf = (name: string) => followValues(library, codeOf(library, name));
+const callsIn = (open: OpenImage, name: string) => [...describeValues(open, codeOf(open, name)).arguments.values()].map((texts) => texts.join(", "));
 
 test("the call that touches the pages of a large frame keeps the arguments, and other calls do not", () => {
   const large = flowOf("large"); // after the call: mov rbx, rcx; mov eax, [rbx + 8]
   expect([...large.steps.values()].find(({ instruction }) => instruction.operation.kind === "load")!.base).toBe(large.start[RCX]!);
   const again = flowOf("again");
   expect([...again.calls.values()].map(({ registers }) => registers[RCX] === again.start[RCX])).toEqual([true, false]);
+});
+
+test("a call gives its arguments by position, and a number with a fraction takes one", () => {
+  // copyTo(this, result, to), mix(2.5f, shape, point), hidden(shape) and add(point, *point)
+  expect(callsIn(shapes, "useAll")).toEqual(["&var_48, &var_38, arg1", "?, &var_48, arg1", "&var_48", "arg1, arg1"]);
+});
+
+test("the size of a large frame in rax is not an argument, and the arguments are still there after the call that gets it", () => {
+  expect(callsIn(library, "again")).toEqual(["", ""]);
+  expect(new ParametersReader(library).of(codeOf(library, "large").address)).toEqual({ registers: [RCX], isVariadic: false });
 });

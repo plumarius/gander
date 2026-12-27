@@ -1,12 +1,17 @@
 import { type Address, address as toAddress } from "../../shared/index.ts";
 import type { CodeFunction } from "../discovery/function.ts";
 import type { OpenImage } from "../openImage.ts";
+import { findArguments, targetsOf } from "./callArguments.ts";
 import { type Called, calledText } from "./called.ts";
+import { findConditions, type JumpCondition } from "./conditions.ts";
+import { conventionAt } from "./convention.ts";
 import { elementText } from "./element.ts";
-import { followValues } from "./followValues.ts";
+import { Expressions } from "./expressions.ts";
+import { followHistory, followValues } from "./followValues.ts";
 import { describeFrame, type FramePlace, nameOfPlace, operandsOf, type UsedOperand } from "./frame.ts";
+import { readGraph } from "./graph.ts";
 import { type Node, offsetOf } from "./node.ts";
-import { globalPart, pointedPart, solveTypes, stackPart } from "./solveTypes.ts";
+import { globalPart, nameValues, pointedPart, solveTypes, stackPart } from "./solveTypes.ts";
 import { isRecord, nameOfType, shapeOfTyped, type Field, type Width } from "./typed.ts";
 import { hasTooMuchCode } from "./tooMuchCode.ts";
 import type { ValueFlow } from "./valueFlow.ts";
@@ -32,6 +37,10 @@ export interface MeantMember { record: string; offset: number; name: string | nu
 export interface FunctionValues {
   /** What the instructions mean, by address. The ones that say nothing are left out. */
   meanings: ReadonlyMap<Address, Meaning>;
+  /** What must be true for each conditional jump to happen. The ones that gander has no words for are left out. */
+  conditions: ReadonlyMap<Address, JumpCondition>;
+  /** What each call gives to the function. The ones where nothing says what that one takes are left out. */
+  arguments: ReadonlyMap<Address, readonly string[]>;
   /** How many bytes the function has on the stack before each instruction. Left out where it is not known. */
   depths: ReadonlyMap<Address, number>;
   /** The places of the stack that it uses, in order of address. null: it has too much code. */
@@ -40,7 +49,7 @@ export interface FunctionValues {
 
 export function describeValues(open: OpenImage, entry: CodeFunction): FunctionValues {
   const meanings = new Map<Address, Meaning>();
-  if (hasTooMuchCode(entry)) return { meanings, depths: new Map(), frame: null };
+  if (hasTooMuchCode(entry)) return { meanings, conditions: new Map(), arguments: new Map(), depths: new Map(), frame: null };
   const flow = followValues(open, entry);
   const variables = new LocalVariables(open.debugFunctions.get(entry.address), open.debug.types, flow);
   solveTypes(open, flow, variables, open.declarations.spread?.hints(entry, flow));
@@ -51,9 +60,11 @@ export function describeValues(open: OpenImage, entry: CodeFunction): FunctionVa
     if (depth !== null) depths.set(at, -depth);
   }
   const operands = operandsOf(flow);
+  const texts = new Map<Address, string>();
   for (const [at, place] of operands) {
     const operand = describeOperand(open, place, at, flow, variables);
     if (operand === null) continue;
+    if (place.index === null) texts.set(at, operand.text);
     const { origin } = operand.provenance ?? {};
     meanings.set(at, { operand: operand.text, argument: null, from: origin && "at" in origin && origin.at !== entry.address ? origin.at : null, member: operand.member, called: null });
   }
@@ -70,7 +81,24 @@ export function describeValues(open: OpenImage, entry: CodeFunction): FunctionVa
       if (name !== null && writtenBy !== null) meanings.set(writtenBy, { operand: null, from: null, member: null, called: null, ...meanings.get(writtenBy), argument: name });
     }
   }
-  return { meanings, depths, frame: describeFrame(flow, operands, variables) };
+  return { meanings, ...describeInWords(open, entry, flow, texts), depths, frame: describeFrame(flow, operands, variables) };
+}
+
+/** `operands`: what the operand of an instruction means. */
+function describeInWords(open: OpenImage, entry: CodeFunction, known: ValueFlow, operands: ReadonlyMap<Address, string>): Pick<FunctionValues, "conditions" | "arguments"> {
+  const { flow, history } = followHistory(open, entry, known);
+  nameValues(open, flow, new LocalVariables(open.debugFunctions.get(entry.address), open.debug.types, flow));
+  const expressions = new Expressions(open, flow, history, operands, namesOfCalls(open, entry, flow), conventionAt(open, entry.address).arguments);
+  const conditions = findConditions(readGraph(open.code, open.functions, entry), entry.address, expressions, flow);
+  return { conditions, arguments: findArguments(open, entry, flow, expressions) };
+}
+
+/** Of what each call goes to, when it can only be one function. */
+function namesOfCalls(open: OpenImage, entry: CodeFunction, flow: ValueFlow): Map<Address, string> {
+  return new Map([...targetsOf(entry, flow)].flatMap(([at, to]) => {
+    const imported = to.kind === "function" ? open.functions.importAt(open.functions.realStart(to.address)) : to.kind === "import" ? to.import : null;
+    return imported ? [[at, imported.sourceName]] : to.kind === "function" ? [[at, open.names.ofFunction(to.address)]] : [];
+  }));
 }
 
 interface OperandText extends Pick<Node, "provenance"> { text: string; member: MeantMember | null }

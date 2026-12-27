@@ -66,7 +66,7 @@ test("an instruction that stores a function in a variable shows both, and a clic
 test("the title and the last call say that a function never returns", async () => {
   screen = await openScreen("crash", { width: 130, height: 20 });
   const text = await screen.until((text) => title(text).includes("never returns"));
-  expect(text.split("\n").filter((line) => line.includes("never returns")).slice(1)).toEqual([expect.stringContaining("import __libc_start_main  never returns")]);
+  expect(text.split("\n").filter((line) => line.includes("never returns")).slice(1)).toEqual([expect.stringMatching(/import __libc_start_main\(.* {2}never returns/)]);
 });
 
 test("a click on a register highlights it in all the instructions", async () => {

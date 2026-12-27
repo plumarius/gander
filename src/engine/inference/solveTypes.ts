@@ -76,7 +76,7 @@ export function neededBy({ claims }: Node, hints: readonly Hint[]): (Evidence & 
 }
 
 /** Takes the names and types of the variables that the debug information puts where the values are. */
-function nameValues({ debug: { types } }: OpenImage, { nodes, steps }: ValueFlow, variables: LocalVariables): void {
+export function nameValues({ debug: { types } }: OpenImage, { nodes, steps }: ValueFlow, variables: LocalVariables): void {
   const name = (node: Node, variable: DebugVariable | null) => {
     if (!variable || node.name !== null) return;
     node.name = variable.name;

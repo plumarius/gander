@@ -1,15 +1,16 @@
 import { address } from "../shared/index.ts";
-import type { Condition, Flow, Instruction, Operand, Operation } from "./instruction.ts";
+import type { Arithmetic, Condition, Flow, Instruction, Operand, Operation, Operator, Side } from "./instruction.ts";
 
 /** Must match `Record` and the enums in capstone/decode.c. */
-export const RECORD_SIZE = 56;
+export const RECORD_SIZE = 72;
 const HAS_TARGET = 1;
 const HAS_MEMORY = 2;
 const WRITES_MEMORY = 4;
 const WRITES_FLAGS = 8;
 const HAS_ACCESS = 16;
 const ASKS_EQUAL = 32;
-const CONDITIONS: readonly Condition[] = ["other", "below", "belowOrEqual", "aboveOrEqual", "above", "equal", "notEqual"];
+const CONDITIONS: readonly Condition[] = ["other", "below", "belowOrEqual", "aboveOrEqual", "above", "equal", "notEqual", "less", "lessOrEqual", "greaterOrEqual", "greater", "negative", "notNegative"];
+const OPERATORS: readonly Operator[] = ["add", "subtract", "multiply", "and", "or", "xor", "shiftLeft", "shiftRight", "compare", "test"];
 const OTHER: Operation = { kind: "other" };
 
 export function readRecord(view: DataView, at: number, base: number): Instruction {
@@ -23,6 +24,8 @@ export function readRecord(view: DataView, at: number, base: number): Instructio
     memory,
     operation: (flow.kind === "jump" || flow.kind === "call") && flow.to === null ? readJump(view, at) : readOperation(view, at),
     access: has & HAS_ACCESS ? { ...readOperand(view, at), width: view.getUint8(at + 43) } : null,
+    arithmetic: readArithmetic(view, at),
+    reads: view.getUint16(at + 64, true),
     writes: view.getUint16(at + 36, true),
     writesMemory: (has & WRITES_MEMORY) !== 0,
     writesFlags: (has & WRITES_FLAGS) !== 0,
@@ -61,6 +64,16 @@ function readOperand(view: DataView, at: number): Operand {
   };
 }
 
+function readArithmetic(view: DataView, at: number): Arithmetic | null {
+  const operator = view.getUint8(at + 50);
+  if (operator === 0) return null;
+  const readSide = (side: number): Side => {
+    const register = view.getUint8(side);
+    return register === 0xfe ? { kind: "memory" } : register === 0xfd ? { kind: "number", value: view.getBigInt64(at + 56, true) } : { kind: "register", register };
+  };
+  return { operator: OPERATORS[operator - 1]!, left: readSide(at + 51), right: readSide(at + 52), width: view.getUint8(at + 53), to: readRegister(view, at + 54) };
+}
+
 function readJump(view: DataView, at: number): Operation {
   const register = readRegister(view, at + 45);
   if (register !== null) return { kind: "jumpToRegister", register };
@@ -73,9 +86,10 @@ function readOperation(view: DataView, at: number): Operation {
   const to = view.getUint8(at + 44);
   const from = view.getUint8(at + 45);
   const immediate = view.getBigInt64(at + 24, true);
+  const signTo = view.getUint8(at + 49) || null;
   switch (operation) {
-    case 1: return { kind: "copy", to, from, width: view.getUint8(at + 43) };
-    case 2: return { kind: "load", to, from: readOperand(view, at), width: view.getUint8(at + 43) };
+    case 1: return { kind: "copy", to, from, width: view.getUint8(at + 43), signTo };
+    case 2: return { kind: "load", to, from: readOperand(view, at), width: view.getUint8(at + 43), signTo };
     case 3: return { kind: "address", to, of: readOperand(view, at) };
     case 4: return { kind: "add", to, from };
     case 5: return { kind: "compareRegister", register: to, with: immediate, width: view.getUint8(at + 43) };

@@ -31,9 +31,9 @@ test("the instructions of a switch say what they do with the registers", () => {
   expect(code.block(0).map(({ operation }) => operation)).toEqual([
     { kind: "compareRegister", register: 6, with: 0xf0n, width: 1 },
     { kind: "other" },
-    { kind: "copy", to: 0, from: 6, width: 1 },
+    { kind: "copy", to: 0, from: 6, width: 1, signTo: null },
     { kind: "address", to: 1, of: { base: null, index: null, scale: 1, displacement: start + 0x21n } },
-    { kind: "load", to: 0, from: { base: 1, index: 0, scale: 4, displacement: 0n }, width: 4 },
+    { kind: "load", to: 0, from: { base: 1, index: 0, scale: 4, displacement: 0n }, width: 4, signTo: 8 },
     { kind: "add", to: 0, from: 1 },
     { kind: "jumpToRegister", register: 0 },
   ]);
@@ -47,7 +47,7 @@ test("the instructions of a switch say what they do with the registers", () => {
   // sub ecx, 0x1f compares before it changes the register.
   expect(load("83e91f").block(0).map(({ operation, writes }) => [operation, writes])).toEqual([[{ kind: "compareRegister", register: 1, with: 0x1fn, width: 4 }, 2]]);
   // cdqe is movsxd rax, eax.
-  expect(load("4898").block(0).map(({ operation, writes }) => [operation, writes])).toEqual([[{ kind: "copy", to: 0, from: 0, width: 4 }, 1]]);
+  expect(load("4898").block(0).map(({ operation, writes }) => [operation, writes])).toEqual([[{ kind: "copy", to: 0, from: 0, width: 4, signTo: 8 }, 1]]);
   // mov eax, ds; mov cr0, rax: these registers are not general. mov ecx, 0x2000 is a fixed address.
   expect(load("8cd8 0f22c0 b900200000").block(0).map(({ operation }) => operation)).toEqual([
     { kind: "other" }, { kind: "other" }, { kind: "address", to: 1, of: { base: null, index: null, scale: 0, displacement: 0x2000n } },
@@ -57,6 +57,28 @@ test("the instructions of a switch say what they do with the registers", () => {
 test("a system call changes the register of its result, and the two that the processor uses", () => {
   // syscall; int 0x80
   expect(load("0f05 cd80").block(0).map(({ writes }) => writes)).toEqual([0b1000_0000_0011, 1]);
+});
+
+test("an instruction that computes says from which two values", () => {
+  const register = (number: number) => ({ kind: "register", register: number });
+  const number = (value: bigint) => ({ kind: "number", value });
+  // cmp dword [rdi], -1; test al, al; imul eax, ecx, 0x64; shl rax, 5; neg edx; dec dword [rdi]; lea eax, [rdi+rsi]
+  expect(load("833fff 84c0 6bc164 48c1e005 f7da ff0f 8d0437").block(0).map(({ arithmetic }) => arithmetic as unknown)).toEqual([
+    { operator: "compare", left: { kind: "memory" }, right: number(-1n), width: 4, to: null },
+    { operator: "test", left: register(0), right: register(0), width: 1, to: null },
+    { operator: "multiply", left: register(1), right: number(0x64n), width: 4, to: 0 },
+    { operator: "shiftLeft", left: register(0), right: number(5n), width: 8, to: 0 },
+    { operator: "subtract", left: number(0n), right: register(2), width: 4, to: 2 },
+    { operator: "add", left: { kind: "memory" }, right: number(-1n), width: 4, to: null },
+    { operator: "add", left: register(7), right: register(6), width: 4, to: 0 },
+  ]);
+  // cmp ah, 1; shl eax, cl; lea eax, [rdi+rsi+1]; imul ecx: gander cannot follow a side, or there are three values
+  expect(load("80fc01 d3e0 8d443701 f7e9").block(0).map(({ arithmetic }) => arithmetic)).toEqual(Array(4).fill(null));
+});
+
+test("an instruction says which registers it needs", () => {
+  // mov [rdi+rcx*8], esi; add eax, edx; xor eax, eax; sub edx, edx; nop [rax+rax]; xor eax, ecx; xor al, al
+  expect(load("8934cf 01d0 31c0 29d2 0f1f0400 31c8 30c0").block(0).map(({ reads }) => reads)).toEqual([0b1100_0010, 0b101, 0, 0, 0, 0b11, 1]);
 });
 
 test("each instruction that changes memory says so", () => {
