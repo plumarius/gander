@@ -17,7 +17,8 @@ new      string    -                   0x8f02              chunk of %d bytes is 
 ```
 
 What only moved is the same: addresses, distances, and names that gander made from them. So is the line of the source that `assert` and others get.
-The functions with a `New check` are first, because most fixes add a comparison or change one. In brackets is the jump that uses it. This is only a hint: a fix can also be below. `Other number: cmp rbx, 0x20 -> 0x30` is a comparison that was there, with another limit.
+In files of Microsoft that both have their PDB, the functions with a `New flag` are first. An update often leaves the old code next to the fix, and a flag such as `Feature_116888888` chooses one: start there. A flag can also be for something new that is not a fix. No flag does not mean no fix, so look at the rest too. A new function with a flag has `Uses the flag`.
+Then come the functions with a `New check`, because most fixes add a comparison or change one. In brackets is the jump that uses it. This is only a hint: a fix can also be below. `Other number: cmp rbx, 0x20 -> 0x30` is a comparison that was there, with another limit.
 A line that only uses another register for the same value is the same too. gander follows the value through the jumps, and when it is not sure, the line is a change.
 `Only other offsets` in many functions is a field that moved in a struct, and these functions are last. In one function alone it can be the fix.
 `It is probably this function` means that nothing but its similar code says it. A function that is `gone` can also be there with other code: give both addresses to see them together.

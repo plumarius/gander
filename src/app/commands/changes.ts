@@ -48,8 +48,9 @@ function describeChange(old: OpenImage, next: OpenImage, change: VersionChange):
 
 function noteOf(old: OpenImage, next: OpenImage, change: VersionChange): string | null {
   if (change.kind === "string") return change.text;
-  if (change.from === null || change.to === null) return null;
-  if (change.kind === "function") return [...signsOf(change.what), `${change.same} of ${change.count} instructions are the same${change.added === 0 ? "" : `, and ${change.added} new`}${change.isSure ? "" : ". It is probably this function"}`].join(". ");
+  if (change.from === null) return listOf("Uses the flag", change.flags)[0] ?? null;
+  if (change.to === null) return null;
+  if (change.kind === "function") return [...listOf("New flag", change.flags), ...signsOf(change.what), `${change.same} of ${change.count} instructions are the same${change.added === 0 ? "" : `, and ${change.added} new`}${change.isSure ? "" : ". It is probably this function"}`].join(". ");
   const textOf = (open: OpenImage, value: Uint8Array | Address) => (value instanceof Uint8Array ? value.toHex() || "nothing" : open.names.at(open.functions.realStart(value)) ?? hex(value));
   const [before, after] = [textOf(old, change.before), textOf(next, change.after)];
   return `at +${hex(BigInt(change.offset))}: ${before} -> ${after}${before === after ? ", where the new file has something else" : ""}`;
@@ -59,14 +60,15 @@ function noteOf(old: OpenImage, next: OpenImage, change: VersionChange): string 
 const MAX_SIGNS = 3;
 const MAX_TEXT = 40;
 
+const listOf = (title: string, all: readonly string[]) => (all.length === 0 ? [] : [`${title}: ${all.slice(0, MAX_SIGNS).join(", ")}${all.length > MAX_SIGNS ? `, and ${all.length - MAX_SIGNS} more` : ""}`]);
+
 function signsOf({ checks, limits, uses, offsets }: ChangedFunction["what"]): string[] {
-  const list = (title: string, all: readonly string[]) => (all.length === 0 ? [] : [`${title}: ${all.slice(0, MAX_SIGNS).join(", ")}${all.length > MAX_SIGNS ? `, and ${all.length - MAX_SIGNS} more` : ""}`]);
   const textOf = ({ kind, text }: (typeof uses)[number]) => (kind === "import" ? text : JSON.stringify(text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}...` : text));
   return [
-    ...list("New check", checks),
-    ...list("Other number", limits),
-    ...list("Now uses", uses.map(textOf)),
-    ...list("Only other offsets", (offsets ?? []).map(({ from, to }) => `${signedHex(from)} -> ${signedHex(to)}`)),
+    ...listOf("New check", checks),
+    ...listOf("Other number", limits),
+    ...listOf("Now uses", uses.map(textOf)),
+    ...listOf("Only other offsets", (offsets ?? []).map(({ from, to }) => `${signedHex(from)} -> ${signedHex(to)}`)),
   ];
 }
 
