@@ -127,8 +127,7 @@ CI checks the subjects, and so does the pre-push hook (see below).
 ## How to work
 
 Never push, open a pull request, or merge into main without the user's
-approval. Until the repo is on GitHub there is no `origin`: branches start from
-the local main and merge into it.
+approval.
 
 Every change starts in its own git worktree, made from the latest main. The
 main checkout stays on main with no edits of its own, so no agent sees another

@@ -146,7 +146,7 @@ function start(command: string, onOutput: QemuProgram["onOutput"]): Connected {
 }
 
 /** Another one when a file of it changes. */
-async function imageName(): Promise<string> {
+export async function imageName(): Promise<string> {
   const hash = new Bun.CryptoHasher("sha256");
   const patches = [...new Bun.Glob("patches/*.patch").scanSync(import.meta.dir)].sort();
   for (const file of ["Dockerfile", ...patches, "relay.c", "start.sh", "talk.c"]) hash.update(await Bun.file(join(import.meta.dir, file)).bytes());
