@@ -1,5 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
-import { constants, copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, constants, copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type Connected, runCommand } from "../connect.ts";
@@ -118,6 +118,9 @@ export async function copyGiven(temporary: string, input: string | null, peers: 
     if ((await stat(file)).isFile()) await copyFile(file, join(given, name), constants.COPYFILE_FICLONE); // most disks do not copy the data
     else await writeFile(join(given, name), await readFile(file)); // such as /dev/null, or what `<(...)` of a shell gives
   }));
+  if (libraries.size > 0) { // a program of root can change its user, and it still has to read them
+    await Promise.all([chmod(given, 0o711), chmod(join(given, "libraries"), 0o755), ...[...libraries.keys()].map((name) => chmod(join(given, "libraries", name), 0o644))]);
+  }
   return given;
 }
 

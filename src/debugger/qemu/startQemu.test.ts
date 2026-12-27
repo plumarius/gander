@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyGiven, findImage, inContainer } from "./startQemu.ts";
@@ -36,6 +36,15 @@ test("the container gets new copies of the input and of what the peers say, beca
   const { options, command } = inContainer({ path: "/bin/sh", input, peers, system: null }, given, folder);
   expect(options).toContain(`--mount=type=bind,source=${given},target=/given,readonly`);
   expect(command.slice(0, 3)).toEqual(["/usr/x86_64-linux-gnu", "/given/input", "serve any 80 /given/peer0-0\nsend udp 8080 /given/peer1-0 /given/peer1-1"]);
+});
+
+test("another user can read the libraries, and cannot see what else there is", async () => {
+  const library = join(folder, "private.so");
+  await Bun.write(library, "");
+  await chmod(library, 0o600);
+  const given = await copyGiven(join(folder, "running"), null, [], new Map([["private.so", library]]));
+  const modes = await Promise.all(["", "libraries", "libraries/private.so"].map(async (name) => (await stat(join(given, name))).mode & 0o777));
+  expect(modes).toEqual([0o711, 0o755, 0o644]);
 });
 
 test("the input can be /dev/null, or what `<(...)` of a shell gives", async () => {
