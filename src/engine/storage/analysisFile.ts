@@ -6,7 +6,7 @@ import { readFlatFile, writeFlatFile } from "./flatFile.ts";
  * The analysis finds something else for the same file. Change it together with the analysis: a test
  * fails when the result of the fixtures changes and this does not.
  */
-export const ANALYSIS_VERSION = 28;
+export const ANALYSIS_VERSION = 29;
 
 const PARTS = {
   starts: Int32Array, moved: Int32Array, entries: Int32Array, stubs: Int32Array, endless: Int32Array, ranges: Int32Array, data: BigUint64Array, references: Uint32Array, pointers: Uint32Array,

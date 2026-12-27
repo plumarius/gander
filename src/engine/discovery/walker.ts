@@ -50,7 +50,7 @@ export class Walker {
   dataAfter: Surroundings["dataAfter"] = null;
 
   constructor(private readonly code: Code, private readonly memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], private readonly stubs: StubFinder, unwindInfo: () => UnwindInfo, corrections: Corrections) {
-    this.extents = new Extents(code, [...image.codeExtents, ...debugFunctions.flatMap(({ ranges }) => ranges.slice(0, 1))]);
+    this.extents = new Extents(code, image, debugFunctions);
     this.known = new Set(this.code.positionsOf([...image.functionHints.map((hint) => hint.address), ...debugFunctions.map(({ ranges }) => ranges[0]!.start)]));
     this.told = new Told(code, memory, corrections);
     for (const [position, isStart] of this.told.starts) this.known[isStart ? "add" : "delete"](position);
@@ -162,7 +162,7 @@ export class Walker {
 
   /** The walk of a place that nothing reached. null: it cannot be a function. */
   private walkUnused(position: number, entries: SortedPositions): Walk | null {
-    if (this.isReached(position) || this.extents.hasInside(position) || this.stubs.isLazyPart(position) || this.told.starts.get(position) === false) return null;
+    if (this.isReached(position) || this.extents.hasInside(position) || this.extents.isData(position) || this.stubs.isLazyPart(position) || this.told.starts.get(position) === false) return null;
     const walk = this.walk(position, entries);
     return isWholeFunction(walk, this.code, this.known, (place) => this.isReached(place)) ? walk : null;
   }
@@ -267,8 +267,8 @@ export class Walker {
 
   /** Adds the places that are new, and gives the functions to walk because of them. */
   private add(places: readonly number[], from: "call" | "pointer"): number[] {
-    // A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one.
-    return this.addNew(from === "call" ? places : places.filter((position) => this.told.starts.get(position) !== false), (position) => from === "call" || !this.extents.hasInside(position));
+    // A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one, or data.
+    return this.addNew(from === "call" ? places : places.filter((position) => this.told.starts.get(position) !== false && this.extents.canPointTo(position)), (position) => from === "call" || !this.extents.hasInside(position));
   }
 
   private addNew(places: readonly number[], isFunction: (position: number) => boolean): number[] {

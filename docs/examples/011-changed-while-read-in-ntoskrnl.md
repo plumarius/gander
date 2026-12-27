@@ -4,7 +4,7 @@
 |---|---|
 | Bug | CVE-2024-30088: a program can make the kernel write to an address that it chooses |
 | Builds | 10.0.22621.3672 (KB5037853, May 2024) -> 10.0.22621.3733 (KB5039212, June 2024) |
-| Changed functions | 982 in the list, and 4 have a new flag. Many of the 982 are not functions (see below) |
+| Changed functions | 283, and 4 have a new flag |
 | The fix is in | `AuthzBasepCopyoutInternalSecurityAttributes`, place 4, and `AuthzBasepCopyoutInternalSecurityAttributeValues`, place 3 |
 
 ## The list
@@ -13,7 +13,7 @@
 gander changes old/ntoskrnl.exe new/ntoskrnl.exe
 ```
 
-This is the kernel, with 12 MB. The command takes more than a minute, and the list has 982 changed functions. The flags leave four:
+This is the kernel, with 12 MB. The command takes about a minute, and the list has 283 changed functions. The flags leave four:
 
 | Place | Function | Flags |
 |---|---|---|
@@ -24,8 +24,10 @@ This is the kernel, with 12 MB. The command takes more than a minute, and the li
 
 So there are two changes to read. The first two functions are another change, about the resources of a file.
 
-The number 982 is too high, and this is a known problem of gander. The kernel has texts and other data between its code, and gander takes some of them for functions. 691 of the 982 have no name, and
-those that we looked at are of this kind. Of the 291 with a name, 172 only use data that moved.
+Of the others, 177 only use data that moved.
+
+The kernel has texts and other data between its code, and code that points to them. Its table of Control Flow Guard lists the functions that a pointer can reach, so gander knows that the
+other places are not functions.
 
 ## The fix
 
