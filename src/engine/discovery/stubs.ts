@@ -22,7 +22,7 @@ export class StubFinder {
   private readonly variables: ReadonlySet<Address>;
   private readonly slots = new Map<Address, Address[]>();
   private readonly stubs = new Map<number, FoundStub | null>();
-  private readonly ofImports = new Map<string, number[]>();
+  private readonly ofImports = new Map<Import, number[]>();
   private readonly ofFunctions = new Map<Address, number[]>();
 
   constructor(private readonly code: Code, { imports, variableSlots, pointers, choices }: Image) {
@@ -59,7 +59,7 @@ export class StubFinder {
     let stub = this.stubs.get(position);
     if (stub === undefined) {
       this.stubs.set(position, stub = this.readStub(position));
-      if (stub?.to.kind === "import") add(this.ofImports, stub.to.import.name, position);
+      if (stub?.to.kind === "import") add(this.ofImports, stub.to.import, position);
       else if (stub) add(this.ofFunctions, stub.to.address, position);
     }
     return stub;
@@ -82,8 +82,8 @@ export class StubFinder {
     return found;
   }
 
-  /** The stubs of imports found so far, by the name of the import. */
-  get byImport(): ReadonlyMap<string, readonly number[]> {
+  /** The stubs of imports found so far. Two libraries can have something with the same name, so a name does not say which import it is. */
+  get byImport(): ReadonlyMap<Import, readonly number[]> {
     return this.ofImports;
   }
 

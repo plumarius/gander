@@ -42,8 +42,7 @@ function rangesOf({ functions, variables }: OpenImage, place: Place): AddressRan
   const own = functions.functionInSlot(place.at) ?? (place.kind === "code" ? functions.realStart(place.function) : null);
   const imported = functions.importInSlot(place.at) ?? (place.kind === "code" ? functions.importAt(place.function) : null);
   if (imported) {
-    const stubs = functions.stubs().find(([name]) => name === imported.name)?.[1] ?? [];
-    return [...stubs, ...imported.slots].map((start) => ({ start, size: 1 }));
+    return [...functions.stubsOfImport(imported), ...imported.slots].map((start) => ({ start, size: 1 }));
   }
   const entry = own === null ? null : functions.at(own);
   if (entry?.kind === "code") {

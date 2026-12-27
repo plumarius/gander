@@ -19,8 +19,8 @@ export class Endless {
   private readonly all: Set<number>;
   /** Whether functions and calls return, when their name or the user says it. Their code does not count then. */
   private readonly told: ReadonlyMap<number, boolean>;
-  /** The same for imports, by name. */
-  private readonly imports = new Map<string, boolean>();
+  /** The same for imports. */
+  private readonly imports = new Map<Import, boolean>();
   /** The ones that were here once. They cannot come back, so this always ends. */
   private readonly removed = new Set<number>();
 
@@ -28,7 +28,7 @@ export class Endless {
     const told = new Map(symbols.filter(nameNeverReturns).map(({ address }) => [code.positionOf(address), false]));
     for (const [at, does] of returns) {
       const target = stubs.inSlot(at);
-      if (target?.kind === "import") this.imports.set(target.import.name, does);
+      if (target?.kind === "import") this.imports.set(target.import, does);
       else told.set(code.positionOf(at), does);
     }
     told.delete(null); // an address without code
@@ -58,7 +58,7 @@ export class Endless {
   }
 
   importNeverReturns(imported: Import): boolean {
-    const does = this.imports.get(imported.name);
+    const does = this.imports.get(imported);
     return does === undefined ? importNeverReturns(imported) : !does;
   }
 

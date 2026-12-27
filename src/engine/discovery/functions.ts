@@ -133,9 +133,13 @@ export class Functions {
     return this.walker.dataAfter?.(at) ?? null;
   }
 
-  /** The names of the imports that have stubs, with the addresses of the stubs. */
-  *stubs(): Generator<[name: string, addresses: Address[]], void> {
-    for (const [name, positions] of this.finder.byImport) yield [name, positions.map((position) => this.code.addressOf(position))];
+  /** The imports that have stubs, with the addresses of the stubs. */
+  *stubs(): Generator<[imported: Import, addresses: Address[]], void> {
+    for (const imported of this.finder.byImport.keys()) yield [imported, this.stubsOfImport(imported)];
+  }
+
+  stubsOfImport(imported: Import): Address[] {
+    return (this.finder.byImport.get(imported) ?? []).map((position) => this.code.addressOf(position));
   }
 
   /** The stubs that jump to a function of this image. */

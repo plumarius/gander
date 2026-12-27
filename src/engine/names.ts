@@ -1,4 +1,4 @@
-import type { DebugInfo, Image } from "../loaders/index.ts";
+import type { DebugInfo, Image, Import } from "../loaders/index.ts";
 import { type Address, address } from "../shared/index.ts";
 import type { Classes } from "./classes/classes.ts";
 import type { Edits } from "./edits/edits.ts";
@@ -20,14 +20,12 @@ export class Names {
   /** The names of symbols that are not like the ones in the source. Only somebody who copies one looks for it. */
   private readonly byEncodedName = new Map<string, Address[]>();
 
-  /** The places of the addresses of imports. */
-  private readonly slots = new Map<string, readonly Address[]>();
-  /** Those of the imports, by the name in the file. */
-  private readonly sourceNames = new Map<string, string>();
+  private readonly imports: Image["imports"];
   private readonly sections: Image["sections"];
 
   constructor(debug: DebugInfo, { symbols, imports, sections }: Pick<Image, "symbols" | "imports" | "sections">, private readonly functions: Functions, private readonly edits: Edits, private readonly known: KnownParts, private readonly classes: Classes) {
     this.sections = sections;
+    this.imports = imports;
     for (const { name, ranges } of debug.functions) if (name !== null) this.add(name, ranges[0]!.start);
     for (const { name, places: [first] } of debug.globals) if (name !== null && first?.place.kind === "address") this.add(name, first.place.address);
     for (const [address, same] of Map.groupBy(symbols, ({ address }) => address)) if (!this.byAddress.has(address)) this.byAddress.set(address, same.reduce((a, b) => (compareNames(a, b) <= 0 ? a : b)).sourceName);
@@ -36,10 +34,6 @@ export class Names {
       if (name !== sourceName) addTo(this.byEncodedName, name, address);
     }
     for (const { address, size } of symbols) if (size > 0n) this.sizes.set(address, Number(size));
-    for (const { name, sourceName, slots } of imports) {
-      this.sourceNames.set(name, sourceName);
-      if (slots.length > 0) this.slots.set(name, slots);
-    }
   }
 
   /**
@@ -97,10 +91,10 @@ export class Names {
    */
   find(text: string): Address[] {
     const named = [...this.givenTo(text), ...(this.byName.get(text) ?? this.byEncodedName.get(text) ?? this.known.byName.get(text) ?? this.classes.byName.get(text) ?? (text === "main" && this.unnamedMain !== null ? [this.unnamedMain] : []))];
-    const isMeant = ([name]: [string, unknown]) => name === text || this.sourceNames.get(name) === text;
-    let stubs = [...this.functions.stubs()].filter(isMeant).flatMap(([, addresses]) => addresses);
+    const imports = this.imports.filter(({ name, sourceName }) => name === text || sourceName === text);
+    let stubs = imports.flatMap((imported) => this.functions.stubsOfImport(imported));
     // The code can call an import without a stub, and then only the place of its address is known.
-    if (named.length + stubs.length === 0) stubs = [...this.slots].filter(isMeant).flatMap(([, slots]) => slots.slice(0, 1));
+    if (named.length + stubs.length === 0) stubs = imports.flatMap(({ slots }) => slots.slice(0, 1));
     if (named.length + stubs.length > 0) return [...new Set([...named, ...stubs])];
     const number = /^(?:0x|sub_|.*\.cold_)([0-9a-f]+)$/i.exec(text);
     if (number) return [address(BigInt(`0x${number[1]}`))];
@@ -115,8 +109,7 @@ export class Names {
   /** The names of symbols that are not like the ones in the source, such as `_ZNK5Shape4areaEv`. */
   *encoded(): Generator<[name: string, addresses: readonly Address[]], void> {
     yield* this.byEncodedName;
-    const stubs = new Map(this.functions.stubs());
-    for (const [name, sourceName] of this.sourceNames) if (name !== sourceName) yield [name, stubs.get(name) ?? this.slots.get(name)?.slice(0, 1) ?? []];
+    for (const imported of this.imports) if (imported.name !== imported.sourceName) yield [imported.name, this.placesOf(imported)];
   }
 
   /** All names as the source has them, with the addresses of each one. */
@@ -130,8 +123,14 @@ export class Names {
     }
     if (this.unnamedMain !== null) yield ["main", [this.unnamedMain]];
     const stubs = new Map(this.functions.stubs());
-    for (const [name, addresses] of stubs) yield [this.sourceNames.get(name)!, addresses];
-    for (const [name, slots] of this.slots) if (!stubs.has(name) && !this.byName.has(this.sourceNames.get(name)!)) yield [this.sourceNames.get(name)!, slots.slice(0, 1)];
+    for (const [{ sourceName }, addresses] of stubs) yield [sourceName, addresses];
+    for (const imported of this.imports) if (imported.slots.length > 0 && !stubs.has(imported) && !this.byName.has(imported.sourceName)) yield [imported.sourceName, imported.slots.slice(0, 1)];
+  }
+
+  /** Its stubs, or the place of its address when it has none. */
+  placesOf(imported: Import): readonly Address[] {
+    const stubs = this.functions.stubsOfImport(imported);
+    return stubs.length > 0 ? stubs : imported.slots.slice(0, 1);
   }
 
   private givenTo(name: string): Address[] {
