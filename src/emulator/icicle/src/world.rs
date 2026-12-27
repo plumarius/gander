@@ -45,7 +45,7 @@ pub struct Call {
 #[derive(Clone, Default)]
 pub struct World {
     pub heap: Heap,
-    /// Where the variables of the thread start.
+    /// Where the thread variables of the program start.
     pub thread_start: u64,
     /// What the program wrote for the user to read.
     pub output: Rc<Vec<u8>>,

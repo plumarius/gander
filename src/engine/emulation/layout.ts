@@ -1,4 +1,3 @@
-import type { Image } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 
 /**
@@ -8,6 +7,9 @@ import { type Address, address } from "../../shared/index.ts";
 
 /** Where an image goes when it can move. At its own addresses, a null pointer would point to it. */
 export const IMAGE = 0x5555_5555_0000n;
+
+/** The libraries that come with the program, one after the other. */
+export const libraryAddress = (index: number): bigint => 0x7d00_0000_0000n + BigInt(index) * 0x1_0000_0000n;
 
 /** The memory that the user gives as arguments. Each one is alone, and the program can use only its bytes. */
 export const ARGUMENTS = 0x7e00_0000_0000n;
@@ -27,11 +29,6 @@ export const THREAD = 0x7ff0_0000_0000n;
 export const THREAD_SIZE = 0x2000n;
 /** More is a damaged file. */
 export const MAX_THREAD_DATA = 0x400_0000n;
-
-/** Where the copy of the thread variables starts. null: there are none. */
-export const startOfThreadData = ({ threadData }: Pick<Image, "threadData">): Address | null => (
-  threadData && threadData.distance > 0n && threadData.distance <= MAX_THREAD_DATA ? address(THREAD - threadData.distance) : null
-);
 
 /** The functions of libc that run for the ones that the program imports. */
 export const LIBC = 0x7ff4_0000_0000n;

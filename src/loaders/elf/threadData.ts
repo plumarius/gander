@@ -5,9 +5,7 @@ import { type Segment, SegmentType } from "./segments.ts";
 import { type ElfSymbol, isUndefined } from "./symbols.ts";
 
 /** The relocations of x86-64 for thread variables: the number of the image, the offset in it, and the distance from `fs`. */
-const MODULE = 16, OFFSET = 17, DISTANCE = 18;
-/** The number that this image gets when it is alone. */
-const ALONE = 1n;
+const KINDS: ReadonlyMap<number, ThreadSlot["kind"]> = new Map([[16, "image"], [17, "offset"], [18, "distance"]]);
 
 export function readThreadData(segments: readonly Segment[]): ThreadData | null {
   const segment = segments.find(({ type }) => type === SegmentType.threadData);
@@ -18,13 +16,12 @@ export function readThreadData(segments: readonly Segment[]): ThreadData | null 
   return { start: address(start), initialized: fileSize < size ? fileSize : size, size, distance };
 }
 
-export function describeThreadSlots(data: ThreadData | null, symbols: readonly ElfSymbol[], relocations: readonly ElfRelocation[]): ThreadSlot[] {
+export function describeThreadSlots(symbols: readonly ElfSymbol[], relocations: readonly ElfRelocation[]): ThreadSlot[] {
   return relocations.flatMap(({ address: slot, type, symbol: index, addend }): ThreadSlot[] => {
-    if (type !== MODULE && type !== OFFSET && type !== DISTANCE) return [];
-    const symbol = symbols[index];
-    if (index !== 0 && symbol && isUndefined(symbol)) return type === DISTANCE ? [{ slot, importName: symbol.name }] : [];
-    if (type === MODULE) return [{ slot, value: ALONE }];
-    const offset = (index === 0 ? 0n : (symbol?.value ?? 0n)) + addend;
-    return [{ slot, value: type === OFFSET ? offset : offset - (data?.distance ?? 0n) }];
+    const kind = KINDS.get(type);
+    if (!kind) return [];
+    const symbol = index === 0 ? undefined : symbols[index];
+    const isImport = symbol !== undefined && isUndefined(symbol);
+    return [{ slot, kind, offset: (isImport ? 0n : (symbol?.value ?? 0n)) + addend, importName: isImport ? symbol.name : null }];
   });
 }

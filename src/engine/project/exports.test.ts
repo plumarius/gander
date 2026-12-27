@@ -8,6 +8,6 @@ const LIBRARY = join(import.meta.dir, "../../../tests/fixtures/elf/project/libgr
 test("an import without a version gets the first one, as in glibc", async () => {
   const loaded = loadImage(await Bun.file(LIBRARY).bytes());
   if (loaded.kind === "unsupported") throw new Error(loaded.reason);
-  const found = new Exports(loaded.image).find({ name: "greet", sourceName: "greet", kind: "function", optional: false, from: { kind: "any" }, slots: [] });
+  const found = new Exports(loaded.image).find({ name: "greet", from: { kind: "any" } });
   expect(found).toMatchObject({ address: 0x1400n, version: { name: "GREET_1", isDefault: false } });
 });

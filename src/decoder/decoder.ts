@@ -26,8 +26,11 @@ export interface LoadedCode {
 
 export interface Decoder { load(start: Address, bytes: Uint8Array): LoadedCode }
 
+let compiled: Promise<WebAssembly.Module> | undefined;
+const compile = async () => WebAssembly.compile(await Bun.file(join(import.meta.dir, "capstone/capstone.wasm")).arrayBuffer());
+
 export async function openDecoder(): Promise<Decoder> {
-  const module = await WebAssembly.compile(await Bun.file(join(import.meta.dir, "capstone/capstone.wasm")).arrayBuffer());
+  const module = await (compiled ??= compile());
   // The C library asks for functions to write files. Capstone only uses them to report its own bugs.
   const imports: Record<string, Record<string, () => number>> = {};
   for (const { module: from, name } of WebAssembly.Module.imports(module)) (imports[from] ??= {})[name] = () => 0;

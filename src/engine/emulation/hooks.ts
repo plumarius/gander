@@ -2,6 +2,7 @@ import type { Target } from "../../debugger/index.ts";
 import type { Import } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { OpenImage } from "../openImage.ts";
+import type { EmulatedFile } from "./emulatedFile.ts";
 import { importAddress, LIBC } from "./layout.ts";
 import type { OwnLibc } from "./ownLibc.ts";
 
@@ -9,11 +10,9 @@ import type { OwnLibc } from "./ownLibc.ts";
 const NEED_START = ["malloc", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "__tls_get_addr"];
 
 export interface HookQuestion {
+  /** The first function that runs, in the file of `open`. */
   start: Address;
-  /** The distance from the addresses of the file to those of the program. */
-  base: bigint;
-  /** What each function that chooses gives back. */
-  chosen: ReadonlyMap<Address, Address>;
+  files: readonly EmulatedFile[];
   /** What the program can ask for, in the order of `importAddress`. */
   imports: readonly Import[];
   libc: OwnLibc;
@@ -21,17 +20,25 @@ export interface HookQuestion {
   results: ReadonlyMap<string, bigint>;
 }
 
-/** Says what happens at each function that does not run its own code. Gives those that are in the file, as if they were imports. */
-export async function placeHooks(open: OpenImage, target: Target, { start, base, chosen, imports, libc, results }: HookQuestion): Promise<ReadonlyMap<Address, Import>> {
+/** Says what happens at each function that does not run its own code. Gives those that are in a file, as if they were imports, by their address in the program. */
+export async function placeHooks(open: OpenImage, target: Target, { start, files, imports, libc, results }: HookQuestion): Promise<ReadonlyMap<Address, Import>> {
   const add = (at: Address, name: string, isInside: boolean) => {
     const own = libc.functions.get(name);
     return target.emulator.addHook(at, { name, result: results.get(name), otherwise: own && address(own + LIBC), isInside });
   };
-  const replaced = new Map([...findOwn(open, start, chosen), ...functionsNamed(open, results.keys())]);
-  const inFile = [...replaced].map(async ([at, { name }]) => (await add(address(at + base), name, true)) || replaced.delete(at));
-  await Promise.all([...inFile, ...imports.map(({ name, kind }, i) => kind !== "data" && add(importAddress(i), name, false))]);
+  const replaced = new Map(files.flatMap((file) => {
+    // A name that only one library sees is not the one that the user means.
+    const found = file.open === open ? [...findOwn(open, start, file.chosen), ...functionsNamed(open, results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
+    return found.map(([at, entry]) => [file.toProgram(at), entry] as const);
+  }));
+  const inFiles = [...replaced].map(async ([at, { name }]) => (await add(at, name, true)) || replaced.delete(at));
+  await Promise.all([...inFiles, ...imports.map(({ name, kind }, i) => kind !== "data" && add(importAddress(i), name, false))]);
   return replaced;
 }
+
+/** The functions with these names that a file gives to the others. */
+export const functionsGiven = ({ image }: OpenImage, names: ReadonlySet<string>): [Address, Import][] =>
+  image.symbols.filter(({ name, kind, table }) => kind === "function" && table === "dynamic" && names.has(name)).map(({ name, address }) => [address, asImport(name)]);
 
 /**
  * The functions of a static program that are of its libc. Without `start` and the ones that work with it, because then the user wants to see the real ones.

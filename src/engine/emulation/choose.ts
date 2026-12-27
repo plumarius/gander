@@ -3,6 +3,7 @@ import { startEmulator } from "../../emulator/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { OpenImage } from "../openImage.ts";
 import { integerBytes, integerOf } from "../run/integers.ts";
+import { EmulatedFile } from "./emulatedFile.ts";
 import { RETURN, STACK_TOP } from "./layout.ts";
 import { loadProgram } from "./loadProgram.ts";
 
@@ -23,13 +24,15 @@ export function chooseFunctions(open: OpenImage, base: bigint): Promise<Readonly
 
 async function runResolvers(open: OpenImage, base: bigint): Promise<ReadonlyMap<Address, Address>> {
   const chosen = new Map<Address, Address>();
-  const resolvers = new Set(open.image.choices.map(({ resolver }) => resolver));
+  // The other files can use the ones that the system does not call for this file.
+  const given = open.image.symbols.filter(({ kind, table }) => kind === "resolver" && table === "dynamic");
+  const resolvers = new Set([...open.image.choices.map(({ resolver }) => resolver), ...given.map(({ address }) => address)]);
   if (resolvers.size === 0) return chosen;
   const channel = startEmulator();
   if ("problem" in channel) return chosen; // the caller needs one too, and says it
   const target = await Target.connect(channel);
   try {
-    if (!(await loadProgram(open, target, base, chosen, null))) return chosen;
+    if (!(await loadProgram([new EmulatedFile(open, "", base, null, chosen)], target, null))) return chosen;
     const top = address(STACK_TOP - 8n);
     for (const resolver of resolvers) {
       await target.write(top, integerBytes(RETURN));

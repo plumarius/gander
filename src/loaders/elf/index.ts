@@ -91,7 +91,7 @@ export function loadElf(bytes: Uint8Array): LoadResult {
     constructors: readConstructors(file, dynamic, elfSections, mappings, pointers),
     copies: describeCopies(dynamicSymbols, relocations),
     threadData,
-    threadSlots: describeThreadSlots(threadData, dynamicSymbols, relocations),
+    threadSlots: describeThreadSlots(dynamicSymbols, relocations),
     debugSections: describeDebugSections(file, elfSections),
     details: { format: "elf", elf: {
       type,

@@ -18,14 +18,19 @@ export const CONFIRMATION = Uint8Array.of(0x2b); // +
 /** `data`: bytes to add after the text. */
 export function encodePacket(text: string, data: Uint8Array = new Uint8Array()): Uint8Array {
   const start = new TextEncoder().encode(text);
-  const escaped = data.reduce((count, byte) => count + (needsEscape(byte) ? 1 : 0), 0);
+  // A loader sends whole files, so these loops do not make an iterator or call a function for each byte.
+  let escaped = 0;
+  for (let i = 0; i < data.length; i++) escaped += NEEDS_ESCAPE[data[i]!]!;
   const packet = new Uint8Array(start.length + data.length + escaped + 4);
   packet[0] = START;
   packet.set(start, 1);
   let at = start.length + 1;
-  for (const byte of data) {
-    if (needsEscape(byte)) packet[at++] = ESCAPE;
-    packet[at++] = needsEscape(byte) ? byte ^ ESCAPED : byte;
+  for (let i = 0; i < data.length; i++) {
+    const byte = data[i]!;
+    if (NEEDS_ESCAPE[byte] === 1) {
+      packet[at++] = ESCAPE;
+      packet[at++] = byte ^ ESCAPED;
+    } else packet[at++] = byte;
   }
   let sum = 0;
   for (let i = 1; i < at; i++) sum = (sum + packet[i]!) & 0xff;
@@ -34,7 +39,9 @@ export function encodePacket(text: string, data: Uint8Array = new Uint8Array()):
   return packet;
 }
 
-const needsEscape = (byte: number) => byte === START || byte === END || byte === ESCAPE || byte === REPEAT;
+/** 1 for the bytes that mean something else in a packet. */
+const NEEDS_ESCAPE = new Uint8Array(256);
+for (const byte of [START, END, ESCAPE, REPEAT]) NEEDS_ESCAPE[byte] = 1;
 
 /** Puts together the packets that arrive in pieces, and gives the text of each one. */
 export class PacketReader {

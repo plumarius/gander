@@ -1,0 +1,10 @@
+ready 43
+area 420
+wrong -1
+errors 8
+next 8
+third 100
+count 4 4
+twice 42
+level 2
+turns 12

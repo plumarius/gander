@@ -72,8 +72,12 @@ const SIMULATIONS: [(&str, Simulation); 38] = [
     ("_ZdaPv", free),
     ("_ZdlPvm", free),
     ("_ZdaPvm", free),
-    // It gets where to find the number of the image, which is the only one here, and the offset in its variables.
-    ("__tls_get_addr", |world, cpu, [at, ..]| Ok(world.thread_start.wrapping_add(memory::read_word(cpu, at + 8)?))),
+    // It gets where to find the image of the variable, and the offset in its variables. gander writes where the variables of an image start, and a linker writes 1 for the program.
+    ("__tls_get_addr", |world, cpu, [at, ..]| {
+        let image = memory::read_word(cpu, at)?;
+        let start = if image == 1 { world.thread_start } else { image };
+        Ok(start.wrapping_add(memory::read_word(cpu, at + 8)?))
+    }),
     // There is only one thread.
     ("pthread_mutex_lock", |_, _, _| Ok(0)),
     ("pthread_mutex_unlock", |_, _, _| Ok(0)),

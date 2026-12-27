@@ -1,0 +1,10 @@
+#!/bin/sh
+# Builds a program and its libraries on Linux, and keeps what the real one prints:
+#   docker run --rm --platform linux/amd64 -v "$PWD:/w" -w /w gcc:13 sh build.sh
+set -eu
+cd "$(dirname "$0")"
+gcc -g -O1 -fPIC -shared -Wl,-soname,libbase.so.1 base.c -o libbase.so.1
+gcc -g -O1 -fPIC -shared -Wl,-soname,libshapes.so shapes.c ./libbase.so.1 -o libshapes.so
+# At a fixed address, the program copies the variables of its libraries.
+gcc -g -O1 -fno-pie -no-pie -Wl,--export-dynamic app.c ./libshapes.so ./libbase.so.1 -Wl,-rpath,'$ORIGIN' -o app
+./app >app.txt

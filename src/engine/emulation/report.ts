@@ -5,7 +5,7 @@ import { shapeOfTyped, sizeOfTyped } from "../inference/typed.ts";
 import type { OpenImage } from "../openImage.ts";
 import { type Shape, shapeOf } from "../values/shape.ts";
 import { numberText } from "../values/simpleValue.ts";
-import { addressText, findPlace, meaningOf, offsetText, stopText } from "./describe.ts";
+import { addressText, findPlace, meaningOf, nameIn, offsetText, stopText } from "./describe.ts";
 import type { Emulation } from "./emulation.ts";
 import { integerOf } from "../run/integers.ts";
 import { registerValue, textIn } from "../run/liveValues.ts";
@@ -49,7 +49,7 @@ export async function outputText({ target }: Emulation): Promise<string | null> 
 export async function describeEmulation(open: OpenImage, start: Address, emulation: Emulation): Promise<EmulationReport> {
   const registers = await emulation.registers();
   const changes: Change[] = [];
-  const at = await findPlace(open, emulation, registerValue(registers, "rip"), registerValue(registers, "rsp"));
+  const at = await findPlace(emulation, registerValue(registers, "rip"), registerValue(registers, "rsp"));
   const result = emulation.stop.kind === "returned" ? await resultText(open, start, emulation, registers) : null;
   const parameters = open.signatures.at(start)?.function.parameters;
   for (const { argument, name: nameOf, at, bytes } of emulation.memory) {
@@ -58,15 +58,15 @@ export async function describeEmulation(open: OpenImage, start: Address, emulati
   }
   changes.push(...(await findChanges(open, emulation)));
   return {
-    stopped: await stopText(open, emulation, at), where: at && addressText(open, emulation, emulation.toProgram(at)),
+    stopped: await stopText(open, emulation, at), where: at && addressText(open, emulation, at),
     output: await outputText(emulation), result, instructions: emulation.steps, changes,
     constructors: failedText(open, emulation),
   };
 }
 
 /** A large C++ program has hundreds that stop for the same reason. */
-const failedText = ({ names }: OpenImage, { failedConstructors }: Emulation): string[] =>
-  [...Map.groupBy(failedConstructors, ({ why }) => why)].map(([why, all]) => `${all.slice(0, MAX_FAILED).map(({ at }) => names.ofFunction(at)).join(", ")}${all.length > MAX_FAILED ? ` and ${all.length - MAX_FAILED} more` : ""} did not finish: ${why}`);
+const failedText = (open: OpenImage, emulation: Emulation): string[] =>
+  [...Map.groupBy(emulation.failedConstructors, ({ why }) => why)].map(([why, all]) => `${all.slice(0, MAX_FAILED).map(({ at }) => meaningOf(open, emulation, at)).join(", ")}${all.length > MAX_FAILED ? ` and ${all.length - MAX_FAILED} more` : ""} did not finish: ${why}`);
 
 /** All of it when it is text, and only the words that changed when it is not. */
 function changesOf(open: OpenImage, emulation: Emulation, name: string, before: Uint8Array, now: Uint8Array): Change[] {
@@ -146,7 +146,7 @@ async function pointerText(open: OpenImage, emulation: Emulation, value: bigint)
   return `${address} ${JSON.stringify(text.slice(0, MAX_TEXT))}${text.length > MAX_TEXT ? "..." : ""}`;
 }
 
-/** The variables of the image that have another value than when it was loaded. */
+/** The variables of the program and its libraries that have another value than when it was loaded. */
 async function findChanges(open: OpenImage, emulation: Emulation): Promise<Change[]> {
   const changes: Change[] = [];
   for (const { at: first, bytes: before } of emulation.writable) {
@@ -171,19 +171,22 @@ async function findChanges(open: OpenImage, emulation: Emulation): Promise<Chang
   return changes;
 }
 
-/** A variable of the image or of the thread, at an address of the emulated program. null: nobody knows which one. */
+/** A variable of a file or of the thread, at an address of the emulated program. null: nobody knows which one. */
 function variableAt(open: OpenImage, emulation: Emulation, at: bigint): { name: string | null; address: bigint; size: number; shape: Shape | null } | null {
-  const inImage = emulation.toImage(at);
-  if (inImage === null) {
-    const found = threadVariableAt(open.image, at);
-    return found && { ...found, shape: null };
+  const place = emulation.fileAt(at);
+  if (!place) {
+    const found = threadVariableAt(emulation.files, at);
+    return found && { ...found, name: nameIn(open, found.file, found.name), shape: null };
   }
-  const found = open.variables.at(inImage);
+  const { file } = place;
+  const { variables, names, debug } = file.open;
+  const full = (name: string | null) => name && nameIn(open, file, name);
+  const found = variables.at(place.at);
   if (!found) {
-    const symbol = open.names.sizedAt(inImage);
-    return symbol && { name: open.names.at(symbol.address), address: emulation.toProgram(symbol.address), size: symbol.size, shape: null };
+    const symbol = names.sizedAt(place.at);
+    return symbol && { name: full(names.at(symbol.address)), address: file.toProgram(symbol.address), size: symbol.size, shape: null };
   }
-  return { name: found.name, address: emulation.toProgram(found.address), size: found.size, shape: shapeOf(open.debug.types, found.type) };
+  return { name: full(found.name), address: file.toProgram(found.address), size: found.size, shape: shapeOf(debug.types, found.type) };
 }
 
 /** A number or an address, and its letters when it looks like a text: `0x3030313131303130 "01011100"`. */

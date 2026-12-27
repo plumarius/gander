@@ -187,7 +187,7 @@ impl Machine {
     fn prepare(&mut self) {
         let steps = self.program.vm.cpu.icount();
         self.history.forget_after(steps);
-        if self.history.needs_snapshot() {
+        if self.history.needs_snapshot(steps) {
             self.history.add_snapshot(steps, self.program.snapshot());
         }
     }
