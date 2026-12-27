@@ -103,8 +103,13 @@ We have no second real case for these, so a common form would be a guess:
 
 ## Order
 
-1. In ELF, without a change of any result: the import as its own key, then `Convention.layout`, then `UnwindInfo`, then `Platform` and what leaves `details.elf`.
-   `tools/corpus` has to give the same numbers after each one.
-2. PE: the loader, the convention, `.pdata`, and the switches of MSVC with a table of bytes. Then PDB.
-3. Mach-O for x86-64, which has no new processor.
-4. ARM64, with the decoder. The facts of the processor are in about 30 files of the engine, and we look at them then.
+The first goal is to compare two builds of `uDWM.dll` with `gander changes` and see what a patch fixed. Its public PDB has names and no types.
+
+1. In ELF, without a change of any result: the import as its own key, then `Convention.layout`, then `UnwindInfo`. `tools/corpus` has to give the same numbers after each one.
+2. PE: the loader, the convention, `.pdata`, and the switches of MSVC with a table of bytes. `Platform` comes here, because with only ELF it has one real value and nothing
+   shows if its form is good. What leaves `details.elf` comes here too.
+3. The names of a public PDB, and the names of MSVC: `?push_back@heap_buffer@@QEAA_NPEBX_K@Z` also says the types of the arguments.
+4. `changes` puts first the functions that use a new feature flag. Microsoft often leaves the old code next to the fix, and a flag such as `Feature_116888888` chooses one.
+   A fix without a flag stays in the rest of the list.
+5. Classes of MSVC with their virtual functions, and then the types and lines of a full PDB.
+6. Mach-O for x86-64, which has no new processor, and then ARM64 with the decoder. The facts of the processor are in about 30 files of the engine, and we look at them then.
