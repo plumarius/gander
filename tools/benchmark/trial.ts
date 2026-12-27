@@ -51,6 +51,7 @@ VM_CONFIG=${needed("VM_CONFIG")}
 GHIDRA=${needed("GHIDRA")}
 PYTHON=${needed("TRIAL_PYTHON")}
 export JAVA_HOME=${needed("JAVA_HOME")}
+export DOCKER_CONTEXT=${needed("DOCKER_CONTEXT")}
 note() { printf '%s\\t%s\\t%s\\t%s\\n' "$(date +%s)" "$(basename "$PWD")" "$1" "$(printf %s "$2" | tr '\\n\\t' '  ' | cut -c1-500)" >> "$STATE/commands.tsv"; }
 `);
   const one = findCase(trial.case);
