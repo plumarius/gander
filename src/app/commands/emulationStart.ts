@@ -13,7 +13,8 @@ export async function readStart(program: OpenImage, name: string, { path, librar
   if (inLibrary && "problem" in inLibrary) return inLibrary;
   const opened = inLibrary && inLibrary.path !== path ? await openOther(inLibrary.path) : program;
   if ("problem" in opened) return opened;
-  const entry = inLibrary ? opened.functions.at(inLibrary.address)! : findFunctionByText(opened, name);
+  // A library can also have a variable with the name.
+  const entry = (inLibrary && opened.functions.at(inLibrary.address)) ?? findFunctionByText(program, name);
   if ("problem" in entry) return entry;
   const files = inLibrary ? all.with(inLibrary.path, opened) : all.files;
   const given = readAll(results, (text) => parseResult(opened, text, files));

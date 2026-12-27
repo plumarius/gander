@@ -17,11 +17,11 @@ afterAll(() => rm(folder, { recursive: true }));
 // A recording has the words of one process. This needs the real QEMU, which `gander run` builds the first time.
 const hasQemu = await hasImage();
 
-/** What each write did to a variable, and how the program ended. */
+/** What each write did to a variable, and how the program ended. On a busy computer, the threads need more than a minute. */
 async function writesTo(name: string, size: number, server: string | QemuProgram, condition: Condition | null = null, path = WRITES) {
   const open = await openProgram(path);
   const writes = [{ name, at: { path, address: open.names.find(name)[0]! }, size }];
-  const stops = await runProgram(open, path, server, async () => null, new LibraryStore(folder), { places: [], writes, condition, reads: [], stops: 300, seconds: 40 }, () => {});
+  const stops = await runProgram(open, path, server, async () => null, new LibraryStore(folder), { places: [], writes, condition, reads: [], stops: 300, seconds: 170 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   return { stops, writes: stops.flatMap(({ written }) => (written ? [[written.before!, written.after!] as const] : [])), last: stops.at(-1)! };
 }
@@ -36,25 +36,25 @@ test.skipIf(!hasQemu)("run stops at each write to a variable, also in the child,
   expect(new Set(stops.map(({ process }) => process)).size).toBe(2);
   expect(stops[0]!.stopped).toBe("it writes counter");
   expect(last).toMatchObject({ stopped: "it ended with 0", notes: [] });
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a write of 16 bytes, one that repeats, and one of the system are writes too", async () => {
   const { stops, writes } = await writesTo("name", 16, await inQemu("n"));
   expect(texts(writes)).toEqual(["hello, world 12", "aello, world 12", "abllo, world 12", "abllxyzworld 12"]);
   expect(stops.map(({ stopped }) => stopped)).toContain("the call read of the system wrote name");
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("threads that write at the same moment stop one time for each write, also with signals", async () => {
   const { writes, last } = await writesTo("counter", 8, await inQemu("t"));
   expect(numbers(writes)).toEqual(Array.from({ length: 200 }, (_, number) => [number, number + 1]));
   expect(last.stopped).toBe("it ended with 0");
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("the condition also chooses the writes, and the last stop says what it left out", async () => {
   const [none, never] = await Promise.all([writesTo("counter", 8, await inQemu("t"), async () => false), writesTo("name", 16, await inQemu("o"))]);
   expect(none.last).toMatchObject({ stopped: "it ended with 0", notes: ["--if left out 200 stops at the places of --at"] });
   expect(never.last.notes).toEqual(["it did not write to name"]);
-}, 60_000);
+}, 180_000);
 
 test("a processor stops after the write, and gander knows what was there before", async () => {
   const { stops, writes, last } = await writesTo("counter", 8, serverCommand("stores", join(folder, "log"), "env -i gdbserver - ./stores"), null, STORES);

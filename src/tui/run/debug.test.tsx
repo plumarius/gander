@@ -40,7 +40,7 @@ test("the program starts with the file, stops at a breakpoint, and ends with gan
   isOpen = false;
   while (!(await Bun.file(log).exists())) await Bun.sleep(20);
   expect((await Bun.file(log).text()).split("\n").at(-1)).toBe("k");
-}, 30_000);
+}, 180_000);
 
 test("a server that cannot be used is asked for again, with the problem", async () => {
   folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -51,7 +51,7 @@ test("a server that cannot be used is asked for again, with the problem", async 
   await screen.until((text) => !text.includes("no such machine"));
   await screen.control("d");
   await screen.until("Debug with qemu");
-}, 30_000);
+}, 180_000);
 
 test("the process goes on from the file of a library, and stops there too", async () => {
   folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -75,7 +75,7 @@ test("the process goes on from the file of a library, and stops there too", asyn
   await screen.until("1035<");
   await screen.type("c");
   await screen.until((text) => title(text).includes("sub_1040") && text.includes("1040<"));
-}, 30_000);
+}, 180_000);
 
 test("a click on another thread shows its calls", async () => {
   folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -91,7 +91,7 @@ test("a click on another thread shows its calls", async () => {
   expect(await screen.until("1246<")).toMatch(/Calls of threads \d+[\s\S]*worker\+0x16[\s\S]*Other threads[\s\S]*a<sleeper>/);
   await screen.click("a<sleeper>", "main");
   await screen.until((text) => /another thread stopped, in\s+libc.so.6[\s\S]*Calls of a<sleeper> \d+[\s\S]*sleeper\+0x/.test(text));
-}, 30_000);
+}, 180_000);
 
 test("a library that is not here comes from the computer of the process", async () => {
   folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -106,7 +106,7 @@ test("a library that is not here comes from the computer of the process", async 
   await screen.click("call     walk");
   await screen.enter();
   await screen.until((text) => title(text).includes("walk") && text.includes("libwalk.so"));
-}, 30_000);
+}, 180_000);
 
 test("a value of the stack goes to the memory of the process, and a pointer in it to the next one", async () => {
   folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -123,4 +123,4 @@ test("a value of the stack goes to the memory of the process, and a pointer in i
   await screen.until((text) => !text.includes("Memory  "));
   await screen.alt("m"); // it answers after the questions that the step made
   await screen.until("Memory  [stack]");
-}, 30_000);
+}, 180_000);

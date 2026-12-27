@@ -20,7 +20,7 @@ pub struct Places {
 }
 
 impl Places {
-    pub fn add(&mut self, program: &mut Program, code: &Range<u64>, reason: Reason, input: &[u8]) {
+    pub fn add(&mut self, program: &mut Program, code: &[Range<u64>], reason: Reason, input: &[u8]) {
         // An input that does not end can be anywhere when its time ends.
         let at = if reason == Reason::Step { 0 } else { program.place(code) };
         let fault = if let Reason::Fault(fault) = reason { Some(std::mem::discriminant(&fault)) } else { None };

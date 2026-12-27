@@ -273,7 +273,7 @@ test.skipIf(!(await hasImage()))("a place in a library is after its name, and a 
   const [number, outside] = await Promise.all([stopAt(`libc:${placeOf(later)}`), stopAt("libc:0xfffffff0")]);
   expect(placeOf(number)).toBe(placeOf(later));
   expect(outside.error).toContain("libc.so.6 has nothing at 0xfffffff0");
-}, 120_000);
+}, 180_000);
 
 test("two functions with the same name in the source have the one of the file too", async () => {
   const methods = join(FIXTURES, "elf/methods.so");

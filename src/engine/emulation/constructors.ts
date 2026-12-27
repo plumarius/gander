@@ -4,6 +4,7 @@ import { integerBytes } from "../run/integers.ts";
 import { stopText } from "./describe.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import type { Emulation } from "./emulation.ts";
+import { runStart } from "./systemStart.ts";
 
 /** One that could not finish, such as one that needs another library. The program is as if it never ran. `at`: in the memory of the program. */
 export interface FailedConstructor { at: Address; why: string }
@@ -15,6 +16,8 @@ const ARGUMENTS = ["rdi", "rsi", "rdx"];
 
 /** Runs what the system would run before `start`, because the functions of the program can need the variables that it fills. */
 export async function runConstructors(open: OpenImage, emulation: Emulation, start: Address): Promise<FailedConstructor[]> {
+  const [program] = emulation.files;
+  if (start !== program!.open.image.entry && (await runStart(emulation, program!))) return [];
   const failed: FailedConstructor[] = [];
   const end = performance.now() + ALL_SECONDS * 1000;
   for (const file of afterTheirLibraries(emulation.files)) {

@@ -15,6 +15,7 @@ import { placeHooks } from "./hooks.ts";
 import { HEAP, importIndex, isInLibc, RETURN, STACK_TOP } from "./layout.ts";
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
+import { placesOf } from "./linker.ts";
 import { loadLibc } from "./ownLibc.ts";
 import { placeFiles } from "./placeFiles.ts";
 import type { Setting } from "./setting.ts";
@@ -22,6 +23,8 @@ import type { Setting } from "./setting.ts";
 /** Why an emulated function does not run now. */
 export type EmulationStop =
   | { kind: "returned" }
+  /** An exception goes out of the function, to the code that called it. */
+  | { kind: "threw" }
   /** It needs something from another library, which is not here. */
   | { kind: "import"; import: Import; how: "call" | "data"; by?: string }
   /** `by`: the function of libc that the program called, and that did it. */
@@ -77,12 +80,13 @@ export class Emulation {
   static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null, files: all = [{ open, name: "" }] }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
     const files = await placeFiles(all);
     const own = files.find((file) => file.open === open)!;
-    const { base, chosen } = own;
-    const memory = placeMemory(given, base);
+    const { chosen } = own;
+    const placeOfOwn = placesOf(files, own);
+    const memory = placeMemory(given, placeOfOwn);
     const convention = conventionAt(open, start);
     const call = prepareCall(open.signatures.at(start), given, convention, (i) => {
       const argument = given[i]!;
-      return argument.kind === "address" ? argument.at + base : placeOf(i);
+      return argument.kind === "address" ? placeOfOwn(argument.at) : placeOf(i);
     });
     if ("problem" in call) return call;
     const channel = startEmulator();
@@ -92,7 +96,7 @@ export class Emulation {
       target.close();
       return { problem };
     };
-    const libc = await loadLibc();
+    const libc = await loadLibc(files[0]!.open.image);
     const imports = await loadProgram(files, target, libc);
     if (!imports) return fail("the parts of the file cannot be in memory together");
 
@@ -116,15 +120,11 @@ export class Emulation {
     }
     if (convention.language === "Go") await addGoroutine(target);
     for (const setting of settings) {
-      const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(setting.to + base);
-      if (!(await target.write(emulation.toProgram(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
+      const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(placeOfOwn(setting.to));
+      if (!(await target.write(placeOfOwn(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
     }
     await emulation.prepare(own.toProgram(chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
-    const ranges = files.flatMap((file) => {
-      const { mappings, threadData } = file.open.image;
-      const written = mappings.filter(({ permissions }) => permissions.write).map(({ address: at, size }) => ({ at: file.toProgram(at), size }));
-      return file.threadStart === null ? written : [...written, { at: file.threadStart, size: threadData!.distance }];
-    });
+    const ranges = files.flatMap((file) => file.writable);
     emulation.writable = await Promise.all(ranges.map(async ({ at, size }) => ({ at, bytes: (await target.read(at, Number(size)))! })));
     await emulator.begin();
     [emulation.steps, emulation.stop] = [0, { kind: "step" }];
@@ -150,13 +150,13 @@ export class Emulation {
   }
 
   /** What an address is of, among the program and its libraries. */
-  fileAt(at: bigint): { file: EmulatedFile; at: Address } | null {
+  readonly fileAt = (at: bigint): { file: EmulatedFile; at: Address } | null => {
     for (const file of this.files) {
       const inFile = file.toImage(at);
       if (inFile !== null) return { file, at: inFile };
     }
     return null;
-  }
+  };
 
   /** Runs until something stops it. */
   async run(seconds: number): Promise<void> {
@@ -291,6 +291,8 @@ export class Emulation {
   private describe(reason: StopReason): EmulationStop {
     if (reason.kind !== "badAccess") return reason;
     if (reason.how === "execute" && reason.address === RETURN) return { kind: "returned" };
+    // What looks for the `catch` reads the code of each caller.
+    if (reason.how === "read" && reason.address === RETURN) return { kind: "threw" };
     const found = importIndex(reason.address) === null ? undefined : this.importAt(reason.address);
     return found ? { kind: "import", import: found, how: reason.how === "execute" ? "call" : "data" } : reason;
   }

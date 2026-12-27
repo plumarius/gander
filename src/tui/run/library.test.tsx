@@ -23,4 +23,4 @@ test("the variables of a library have the values of the process, also those of i
   await screen.type("g");
   await screen.typeAndEnter("counts");
   await screen.until((text) => text.includes("int counts[3]  in memory now") && text.includes("[2] = 42"));
-}, 30_000);
+}, 180_000);

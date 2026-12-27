@@ -1,5 +1,5 @@
 import { address } from "../../shared/index.ts";
-import { chooseFunctions } from "./choose.ts";
+import { chooseFunctions, chooseTheRest } from "./choose.ts";
 import { EmulatedFile, type ProgramFile } from "./emulatedFile.ts";
 import { IMAGE, libraryAddress, MAX_THREAD_DATA, THREAD } from "./layout.ts";
 
@@ -15,8 +15,10 @@ export async function placeFiles(files: readonly ProgramFile[]): Promise<Emulate
     used = distance + (-distance & (PAGE - 1n)); // the next ones keep their place inside of their alignment
     return { base, threadStart: address(THREAD - distance) };
   });
-  return Promise.all(files.map(async ({ open, name }, i) => {
+  const placed = await Promise.all(files.map(async ({ open, name }, i) => {
     const { base, threadStart } = places[i]!;
     return new EmulatedFile(open, name, base, threadStart, await chooseFunctions(open, base));
   }));
+  await chooseTheRest(placed);
+  return placed;
 }

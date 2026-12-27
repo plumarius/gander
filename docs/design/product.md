@@ -241,14 +241,15 @@ clients       0x7f8000000020 (malloc)
 
 The answer has only the words of an argument that changed, such as `argument 1+0x48`. The function can use exactly the
 bytes of an argument or of memory of malloc. One byte more stops it: `it reads argument 1+0x3, and argument 1 has 3 bytes`.
-The constructors of the file run before the function, and the answer says which ones could not finish.
+The program and its libraries, those next to it or in `--libraries ./lib`, are in the memory together, except the libc of the system.
+`libfoo.so.1:name` is a function that only a library has. The constructors of the files run before the function, and the answer says which ones could not finish.
 `--set count=3` or `--set 0x4020=bytes:00ff` gives a global variable a value before the function runs.
 
 An argument is a number, `text:bob`, `bytes:00ff`, `zeros:64`, `file:in.bin` or a name in the file. A negative number goes after `--`.
-gander does what the common functions of libc do, such as `malloc` and `strcpy`. Any other import stops the
+gander does what the functions of libc do, such as `malloc` and `strcpy`. An import that no file has stops the
 function, unless `--returns getpid=5` says what it gives back. An import that is optional does not exist. A function of Go
 since 1.17 also runs, with a goroutine that is all zeros, and gives all its results: `half: 3, odd: true`. Still missing: structs that
-are not behind a pointer (also the strings and slices of Go), arguments of Go on the stack, closures of Go that use variables from outside, variables of a thread, C++ exceptions, and most AVX-512 instructions.
+are not behind a pointer (also the strings and slices of Go), arguments of Go on the stack, closures of Go that use variables from outside, and most AVX-512 instructions.
 
 `gander fuzz <file> <function> <arguments>` runs a function with many inputs, to find the ones that break it. `input` is where the
 bytes go that change, and `size` is how many there are:

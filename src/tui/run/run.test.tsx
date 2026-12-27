@@ -37,7 +37,7 @@ emulatorTest("a function runs step by step, forward and back, with its registers
   await screen.until(" 0 instructions");
   await screen.type("c");
   expect(await screen.until("it returned")).not.toContain("result"); // it gives nothing back
-}, 20_000);
+}, 180_000);
 
 emulatorTest("a step over runs what the function calls, and an import asks for its result", async () => {
   await openFunction("process", "int process");
@@ -55,7 +55,7 @@ emulatorTest("a step over runs what the function calls, and an import asks for i
   await screen.until("result 42");
   await screen.type("d");
   await screen.until((text) => !text.includes("Registers"));
-}, 20_000);
+}, 180_000);
 
 emulatorTest("a function that never ends stops when the user says so", async () => {
   await openFunction("spin", "void spin");
@@ -65,7 +65,7 @@ emulatorTest("a function that never ends stops when the user says so", async () 
   await screen.until("it runs");
   await screen.type("d");
   await screen.until("it was stopped while it ran");
-}, 20_000);
+}, 180_000);
 
 emulatorTest("a step out runs until the caller, and from the first function until the end", async () => {
   await openFunction("depth", "int depth");
@@ -79,7 +79,7 @@ emulatorTest("a step out runs until the caller, and from the first function unti
   expect(valueOf(await screen.until((text) => !/ 0 instructions/.test(text) && valueOf(text, "rax") === "0x1"), "rax")).toBe("0x1");
   await screen.type("w");
   await screen.until("result 2");
-}, 20_000);
+}, 180_000);
 
 emulatorTest("a click on a register shows its memory, which stays there while the function runs", async () => {
   await openFunction("upper", "void upper");
@@ -102,4 +102,4 @@ emulatorTest("a click on a register shows its memory, which stays there while th
   await screen.until("Memory  emulate.so");
   await screen.type("c");
   await screen.until((text) => text.includes("it returned") && !text.includes("Memory"));
-}, 20_000);
+}, 180_000);

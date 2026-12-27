@@ -64,6 +64,8 @@ bun tools/corpus/main.ts check            # rare files of many systems. The firs
 - `spikes/` holds throwaway prototypes. `src/` never imports them.
 - When a bug outside your change blocks a test, tell the user before you change
   the test.
+- The time limit of a test is only for one that hangs. Other agents use the same
+  computer, so give it 180 seconds, also when the test takes one.
 
 ## Commit messages
 
@@ -127,8 +129,7 @@ CI checks the subjects, and so does the pre-push hook (see below).
 ## How to work
 
 Never push, open a pull request, or merge into main without the user's
-approval. Until the repo is on GitHub there is no `origin`: branches start from
-the local main and merge into it.
+approval.
 
 Every change starts in its own git worktree, made from the latest main. The
 main checkout stays on main with no edits of its own, so no agent sees another

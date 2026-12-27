@@ -2,7 +2,7 @@ import { address } from "../../shared/index.ts";
 import type { ThreadData, ThreadSlot } from "../image/threadData.ts";
 import type { ElfRelocation } from "./details.ts";
 import { type Segment, SegmentType } from "./segments.ts";
-import { type ElfSymbol, isUndefined } from "./symbols.ts";
+import { type ElfSymbol, isShareable, isUndefined } from "./symbols.ts";
 
 /** The relocations of x86-64 for thread variables: the number of the image, the offset in it, and the distance from `fs`. */
 const KINDS: ReadonlyMap<number, ThreadSlot["kind"]> = new Map([[16, "image"], [17, "offset"], [18, "distance"]]);
@@ -21,7 +21,7 @@ export function describeThreadSlots(symbols: readonly ElfSymbol[], relocations: 
     const kind = KINDS.get(type);
     if (!kind) return [];
     const symbol = index === 0 ? undefined : symbols[index];
-    const isImport = symbol !== undefined && isUndefined(symbol);
-    return [{ slot, kind, offset: (isImport ? 0n : (symbol?.value ?? 0n)) + addend, importName: isImport ? symbol.name : null }];
+    const isShared = symbol !== undefined && (isUndefined(symbol) || isShareable(symbol));
+    return [{ slot, kind, offset: (isShared ? 0n : (symbol?.value ?? 0n)) + addend, name: isShared ? symbol.name : null }];
   });
 }

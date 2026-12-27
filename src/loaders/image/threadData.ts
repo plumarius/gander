@@ -15,8 +15,8 @@ export interface ThreadSlot {
   slot: Address;
   /** "image": which image has the variable. "offset": from the start of the variables of that image. "distance": from the address that the thread register has. */
   kind: "image" | "offset" | "distance";
-  /** From the start of the variables of the image, or from the variable of `importName`. */
+  /** From the start of the variables of the image, or from the variable of `name`. */
   offset: bigint;
-  /** The variable, when another library has it. null: this image has it. */
-  importName: string | null;
+  /** The variable, when another file can have it. The first file with that name gives it to all. null: only this image has it. */
+  name: string | null;
 }

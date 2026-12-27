@@ -24,7 +24,11 @@ export const IMPORT_SPACING = 0x1_0000n;
 /** The memory that malloc gives. */
 export const HEAP = address(0x7f80_0000_0000n);
 
-/** What `fs` points to. The variables of the thread are before it, and what libc knows about the thread is after it. */
+/** The memory that a program gets from `brk`. */
+export const BREAK = HEAP + 0x60_0000_0000n;
+export const BREAK_SIZE = 0x4000_0000n;
+
+/** What `fs` points to, until the program makes its own thread. The variables of the thread are before it, and what libc knows about the thread is after it. */
 export const THREAD = 0x7ff0_0000_0000n;
 export const THREAD_SIZE = 0x2000n;
 /** More is a damaged file. */
@@ -34,9 +38,16 @@ export const MAX_THREAD_DATA = 0x400_0000n;
 export const LIBC = 0x7ff4_0000_0000n;
 export const isInLibc = (at: bigint): boolean => at >= LIBC && at < GOROUTINE;
 
+/** The list of the files in the memory, which only our libc reads. */
+export const FILES = LIBC + 0x1000_0000n;
+
 /** The goroutine of a function of Go. It is all zeros, so the function thinks that its stack never ends. */
 export const GOROUTINE = 0x7ff8_0000_0000n;
 export const GOROUTINE_SIZE = 0x1000n;
+
+/** The stack of a program from its first instruction to `main`, with its name and what the system tells it. */
+export const START = 0x7ffc_0000_0000n;
+export const START_SIZE = 0x8_0000n;
 
 export const STACK = 0x7fff_0000_0000n;
 export const STACK_SIZE = 0x80_0000n;

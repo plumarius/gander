@@ -133,7 +133,7 @@ async function describe(open: OpenImage, start: Address, given: readonly FuzzArg
     await emulation.run(SECONDS);
     const { stop } = emulation;
     const name = stop.kind === "import" && stop.how === "call" ? stop.import.sourceName : null;
-    if (stop.kind === "returned" || (name !== null && ENDS_WELL.has(name))) return null;
+    if (stop.kind === "returned" || stop.kind === "threw" || (name !== null && ENDS_WELL.has(name))) return null;
     const { stopped, where } = await describeEmulation(open, start, emulation);
     const isUnfinished = stop.kind === "import" ? !ENDS_ITSELF.has(name ?? "") : UNFINISHED.has(stop.kind);
     return { stopped: stop.kind === "interrupted" ? `it does not end in ${SECONDS} seconds` : stopped, where, how: stop.kind === "badAccess" ? stop.how : stop.kind, inputs: count, shortest, isUnfinished };

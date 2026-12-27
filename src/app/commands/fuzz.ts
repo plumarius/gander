@@ -49,16 +49,17 @@ export const fuzzCommands: Record<string, RunCommand> = {
           inputs: new Item({ count: inputs, folder: folder.inputs }, `${inputs} that run new code, in ${folder.inputs}. The next fuzz here starts from them`),
           again: first ? againText(name!, texts, given, options, first) : null,
           constructors: failedConstructors.map(({ why }) => why),
-          note: noteOf(places.length, unfinished.length, result.notSeen),
+          note: noteOf(places.length, unfinished.length, result.notSeen, start.program.missing),
         }),
       };
     },
   },
 };
 
-function noteOf(places: number, unfinished: number, notSeen: number): string {
+function noteOf(places: number, unfinished: number, notSeen: number, missing: readonly string[]): string {
   const stops = unfinished > 0 ? ". What is unfinished hides the code after it. --returns gives a result to a function or a system call that is not here, such as --returns getpid=5" : "";
-  return `${places > 0 ? "one bug can have many places" : "nothing found. That does not say that there is no bug: look at how many blocks ran"}${notSeen > 0 ? `. There are ${notSeen} more, with fewer inputs` : ""}${stops}`;
+  const libraries = unfinished > 0 && missing.length > 0 ? `. ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not here: give the folder with --libraries` : "";
+  return `${places > 0 ? "one bug can have many places" : "nothing found. That does not say that there is no bug: look at how many blocks ran"}${notSeen > 0 ? `. There are ${notSeen} more, with fewer inputs` : ""}${stops}${libraries}`;
 }
 
 /** The command that runs one of the inputs alone. */

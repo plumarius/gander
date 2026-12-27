@@ -1,6 +1,7 @@
 import type { FuzzPlace } from "../../debugger/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { FuzzArgument } from "../emulation/argument.ts";
+import type { EmulatedFile } from "../emulation/emulatedFile.ts";
 import { Emulation, type EmulationOptions } from "../emulation/emulation.ts";
 import { placeOf } from "../emulation/givenMemory.ts";
 import { RETURN } from "../emulation/layout.ts";
@@ -27,12 +28,10 @@ export class FuzzJob {
     const input = given[index] as Extract<FuzzArgument, { kind: "input" }>;
     const { target } = emulation;
     const top = registerValue(await target.registers(), "rsp");
-    const { mappings } = open.image;
-    const [first, last] = [mappings[0]!, mappings.at(-1)!];
     const isStarted = await target.emulator.startFuzzer({
       at: placeOf(index), longest, isText: input.isText, end: RETURN, random,
       sizes: emulation.sizes.map((place) => ("register" in place ? place.register : address(top + WORD + BigInt(place.entry) * WORD))),
-      code: { start: emulation.toProgram(first.address), size: last.address + last.size - first.address },
+      files: [...emulation.files].sort((a, b) => Number(b.open === open) - Number(a.open === open)).map(rangeOf),
     });
     if (!isStarted) {
       target.close();
@@ -75,4 +74,10 @@ export class FuzzJob {
   close(): void {
     this.emulation.target.close();
   }
+}
+
+function rangeOf(file: EmulatedFile): { start: Address; size: bigint } {
+  const { mappings } = file.open.image;
+  const [first, last] = [mappings[0]!, mappings.at(-1)!];
+  return { start: file.toProgram(first.address), size: last.address + last.size - first.address };
 }

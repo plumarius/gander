@@ -39,7 +39,7 @@ test.skipIf(!hasQemu)("a server of UDP gets the file as one packet, and its answ
   expect(user).toMatchObject({ count: 2, output: [], answers: [[expect.any(String), "20000 bytes, user the same\n"]], notes: [WAITS] });
   expect(root).toMatchObject({ count: 2, output: [], answers: [[expect.any(String), "20000 bytes, user changed\n"]], notes: [WAITS] });
   expect(empty).toMatchObject({ output: [], answers: [[expect.any(String), "0 bytes, user the same\n"]], notes: [WAITS] });
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("several files are one conversation: each one goes after the answer to the one before, to the port that answered", async () => {
   const files = ["first", "second"].map((name) => join(folder, name));
@@ -48,25 +48,25 @@ test.skipIf(!hasQemu)("several files are one conversation: each one goes after t
   for (const { stopped, notes } of [udp, tcp]) expect({ stopped, notes }).toEqual({ stopped: "it ended with 0", notes: [] });
   expect(udp).toMatchObject({ output: ["then second"], answers: [["first", "next"], ["second", "done"]] });
   expect(tcp).toMatchObject({ output: ["got first", "got second"], answers: [["first", "password?"]] });
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a client of UDP gets the file for each packet", async () => {
   const twice = ["20000 bytes: answer", "20000 bytes: answer"];
   for (const protocol of ["any", "udp"] as const) expect(await run("client", [{ kind: "serve", port: 5353, protocol }])).toEqual({ count: 1, stopped: "it ended with 0", output: twice, answers: [], notes: [] });
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a port with UDP and TCP gets the one that the user says, also when it only takes IPv6", async () => {
   const [udp, tcp] = await Promise.all((["udp", "tcp"] as const).map((protocol) => run("both", [{ kind: "send", port: 5353, protocol }], { seconds: 1 })));
   expect(udp).toMatchObject({ output: ["UDP"], notes: [LATE] });
   expect(tcp).toMatchObject({ output: ["TCP"], notes: [LATE] });
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("the last stop says which files nobody got, and why", async () => {
   const [nobody, large] = await Promise.all([run("nothing", [...TO_SERVER, { kind: "serve", port: 80 }], { seconds: 1 }), run("server", TO_SERVER, { size: 66000, seconds: 1 })]);
   expect(nobody.notes).toEqual([LATE, "nobody got the file of --send: nothing listened at the port 6969, or the run ended right then", "nobody got the file of --serve: nothing connected to 127.0.0.1:80"]);
   expect(large.notes).toEqual([LATE, "nobody got the file of --send for the port 6969: Message too long"]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("gander follows a process that has another root and another user", async () => {
   expect(await run("jail", [], { at: "in_jail", isRoot: true })).toMatchObject({ count: 2, stopped: "it ended with 0", output: ["in the jail"] });
-}, 30_000);
+}, 180_000);

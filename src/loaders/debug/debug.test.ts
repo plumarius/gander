@@ -74,7 +74,7 @@ test("damaged debug information gives a result or a problem, and never throws", 
   const [out, error] = await Promise.all([text(run.stdout), text(run.stderr)]);
   expect(error).toBe("");
   expect(Number(out)).toBeGreaterThan(0);
-}, 30_000);
+}, 180_000);
 
 test("a variable has its block, and its place when the optimizer moved it", async () => {
   const locals = async (level: number) => (await read(await Bun.file(join(import.meta.dir, `../../../tests/fixtures/core/locals-o${level}`)).bytes()))!;

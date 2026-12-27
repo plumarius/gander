@@ -73,4 +73,4 @@ jobs:
       # shellcheck is installed on GitHub's Ubuntu runners. The scripts that
       # build the files of the tests are not here: each one ran once, and its
       # result is in the repo.
-      - run: git ls-files -z 'src/*.sh' 'tools/qemu/*.sh' scripts/hooks/pre-push | xargs -0 shellcheck -s sh
+      - run: git ls-files -z 'src/*.sh' 'tools/qemu/*.sh' 'tools/release/*.sh' scripts/install.sh scripts/hooks/pre-push | xargs -0 shellcheck -s sh

@@ -1,0 +1,63 @@
+# Makes the package of each system: gander, Bun and the emulator. scripts/install.sh downloads them.
+# A pull request that changes how they are made tries them, and a release attaches them.
+name: package
+on:
+  pull_request:
+    paths:
+      - tools/release/**
+      - scripts/install.sh
+      - src/app/gander.sh
+      - .github/workflows/package.yml
+  workflow_call:
+    inputs:
+      tag:
+        description: The release that gets the packages
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  package:
+    name: Package for ${{ matrix.package }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # An older Ubuntu, because the emulator needs a glibc as new as the one that builds it.
+        include:
+          - { package: linux-x64, system: ubuntu-22.04, baseline: dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463 }
+          - { package: linux-arm64, system: ubuntu-22.04-arm }
+          - { package: darwin-x64, system: macos-15-intel, baseline: fb0121739a7e80e7511b6bfe4d2116422b48ba18a013acadef0c425348e95891 }
+          - { package: darwin-arm64, system: macos-15 }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 40
+    permissions:
+      contents: write # attach the files to the release. A pull request from a fork cannot get it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }} # nothing: the commit of the pull request
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      # The usual Bun for x64 needs AVX2, which older processors and some virtual machines do not have.
+      - if: matrix.baseline
+        env:
+          NAME: bun-${{ matrix.package }}-baseline
+          HASH: ${{ matrix.baseline }}
+        run: |
+          curl -fsSLO "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/$NAME.zip"
+          echo "$HASH  $NAME.zip" | shasum -a 256 -c
+          unzip -q "$NAME.zip" -d "$RUNNER_TEMP"
+          echo "GANDER_BUN=$RUNNER_TEMP/$NAME/bun" >> "$GITHUB_ENV"
+      - run: bun run build
+      - run: bun tools/release/pack.ts
+      - run: tools/release/try.sh dist/gander-*.tar.gz tests/fixtures/elf/shapes.so
+      - run: GANDER_FROM="file://$PWD/dist" sh scripts/install.sh && ~/.local/bin/gander help
+      # --clobber: a second try, after an upload that stopped in the middle
+      - if: inputs.tag
+        run: gh release upload "$TAG" dist/gander-*.tar.gz dist/gander-*.tar.gz.sha256 --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}

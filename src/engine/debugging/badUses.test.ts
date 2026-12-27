@@ -33,31 +33,31 @@ test.skipIf(!hasQemu)("a loop that writes after its block stops once, with who g
   expect(texts(stops)).toEqual(["it writes 1 byte, right after the 24 bytes that malloc gave", END]);
   expect(stops[0]!.calls[0]!.where).toStartWith("fill+");
   expect(stops[0]!.block).toMatchObject({ size: 24n, givenTo: expect.stringMatching(/^make\+/), freedBy: null });
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a write to a block that is free says who freed it", async () => {
   const stops = await run("f");
   expect(texts(stops)).toEqual(["it writes 1 byte, in 100 bytes that are free already", END]);
   expect(stops[0]!.block!.freedBy).toStartWith("drop+");
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a write before the block, one of libc and one of the system count too", async () => {
   expect(texts(await run("b"))).toEqual(["it writes 1 byte, 1 byte before the 64 bytes that malloc gave", END]);
   expect(texts(await run("l hello"))).toEqual(["it writes 1 byte, right after the 5 bytes that malloc gave", END]);
   expect(texts(await run("s"))).toEqual(["the call read of the system wrote 3 bytes, right after the 16 bytes that malloc gave", END]);
-}, 90_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a process that fork made knows the blocks from before", async () => {
   const stops = await run("p");
   expect(texts(stops)).toEqual(["it writes 1 byte, right after the 24 bytes that malloc gave", END]);
   expect(stops[0]!.process).not.toBe(stops[1]!.process);
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a program without mistakes does not stop, also with threads and all the functions of the heap", async () => {
   const stops = await run("g", null, ["write", "read"]);
   expect(texts(stops)).toEqual([END]);
   expect(stops[0]!.notes).toEqual(["it did not write next to a block of malloc, or in one that is free", "it did not read next to a block of malloc, or in one that is free"]);
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a loop that reads after its block stops once, and a read after free says who freed it", async () => {
   const stops = await run("r", null, ["read"]);
@@ -66,7 +66,7 @@ test.skipIf(!hasQemu)("a loop that reads after its block stops once, and a read 
   const freed = await run("u", null, ["read"]);
   expect(texts(freed)).toEqual(["it reads 1 byte, in 100 bytes that are free already", END]);
   expect(freed[0]!.block!.freedBy).toStartWith("drop+");
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a function of libc that needs too much stops at its start, with all the bytes", async () => {
   const stops = await run("m 29", null, ["read"]);
@@ -74,31 +74,31 @@ test.skipIf(!hasQemu)("a function of libc that needs too much stops at its start
   expect(stops[0]!.registers.find(({ label }) => label === "rdx")!.value).toBe("0x1d");
   expect(texts(await run("m 24", null, ["read"]))).toEqual([END]);
   expect(texts(await run("t", null, ["read"]))[0]).toMatch(/^it reads \d+ bytes?, right after the 16 bytes that malloc gave$/);
-}, 90_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a read of the system counts, and bad-read says nothing about writes", async () => {
   expect(texts(await run("w", null, ["read"]))).toEqual(["the call write of the system read 100 bytes, in 100 bytes that are free already", END]);
   expect(texts(await run("a", null, ["read"]))).toEqual([END]);
   expect(texts(await run("u"))).toEqual([END]);
-}, 90_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a crash that is not at a block is not proof of a good heap", async () => {
   const stops = await run("");
   expect(texts(stops)).toEqual(["SIGSEGV", "SIGSEGV ended it"]);
   expect(stops.at(-1)!.notes.at(-1)).toContain("--at bad-read sees those");
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("the condition also chooses the bad writes", async () => {
   const stops = await run("a", async () => false);
   expect(texts(stops)).toEqual([END]);
   expect(stops[0]!.notes[0]).toStartWith("--if left out 1 stop");
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("an atomic read counts, a text that is nowhere crashes the program and not QEMU, and what --record reads is not of the program", async () => {
   expect(texts(await run("c", null, ["read"]))).toEqual(["it reads 4 bytes, in 64 bytes that are free already", END]);
   expect(texts(await run("x", null, ["read"]))).toEqual(["SIGSEGV", "SIGSEGV ended it"]);
   expect(texts(await run("i", null, ["read"], () => {}))).toEqual([END]);
-}, 90_000);
+}, 180_000);
 
 test("a program without malloc says it", async () => {
   const open = await openProgram(STORES);

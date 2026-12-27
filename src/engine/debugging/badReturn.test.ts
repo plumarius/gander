@@ -34,4 +34,4 @@ test.skipIf(!(await hasImage()))("a return address that something wrote over has
   const [called] = await run("x");
   expect(called).toMatchObject({ stopped: "SIGSEGV at 0x123456, outside of any file", notes: [] });
   expect(called!.calls[1]!.where).toStartWith("call+");
-}, 120_000);
+}, 180_000);
