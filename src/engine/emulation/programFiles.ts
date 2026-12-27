@@ -4,10 +4,8 @@ import type { Address } from "../../shared/index.ts";
 import { nearNames } from "../nearNames.ts";
 import type { OpenImage } from "../openImage.ts";
 import { type Library, LinkScope } from "../project/linkScope.ts";
+import { OF_SYSTEM } from "../project/ofSystem.ts";
 import type { ProgramFile } from "./emulatedFile.ts";
-
-/** The libc of the system with its parts, and what loads a program. gander has its own libc, because this one needs the start that only the system gives it. */
-const OF_SYSTEM = /^(ld|ld64|libc|libm|libmvec|libpthread|libdl|librt|libutil|libresolv|libanl)[-.]/;
 
 /** `libz.so.1:inflate`. The name of a function of C++ can have a `:` too. */
 const IN_LIBRARY = /^([^:]*\.so[^:]*):([^:].*)$/;
@@ -23,6 +21,7 @@ export class ProgramFiles {
     const scope = await LinkScope.open(path, places);
     if ("problem" in scope) return scope;
     const [, ...libraries] = scope.libraries;
+    // gander has its own libc, because the one of the system needs the start that only the system gives it.
     const here = libraries.filter((library): library is Library & { kind: "found" } => library.kind === "found" && !OF_SYSTEM.test(library.name));
     const paths = new Map<ProgramFile, string>([[{ open: program, name: basename(path) }, path]]);
     for (const { name, path } of here) {

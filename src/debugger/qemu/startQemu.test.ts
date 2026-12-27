@@ -30,8 +30,8 @@ test("the container gets new copies of the input and of what the peers say, beca
   const [input, answer] = [join(folder, "input"), join(folder, "answer")];
   await Promise.all([Bun.write(input, "1"), Bun.write(answer, "2")]);
   const peers = [{ kind: "serve", protocol: "any", port: 80, files: [answer] }, { kind: "send", protocol: "udp", port: 8080, files: [input, answer] }] as const;
-  const [given, other] = [await copyGiven(join(folder, "running"), input, peers), await copyGiven(join(folder, "running"), null, [])];
-  expect(await Promise.all(["input", "peer0-0", "peer1-0", "peer1-1"].map((name) => Bun.file(join(given, name)).text()))).toEqual(["1", "2", "1", "2"]);
+  const [given, other] = [await copyGiven(join(folder, "running"), input, peers, new Map([["libone.so.1", answer]])), await copyGiven(join(folder, "running"), null, [], new Map())];
+  expect(await Promise.all(["input", "peer0-0", "peer1-0", "peer1-1", "libraries/libone.so.1"].map((name) => Bun.file(join(given, name)).text()))).toEqual(["1", "2", "1", "2", "2"]);
   expect(other).not.toBe(given);
   const { options, command } = inContainer({ path: "/bin/sh", input, peers, system: null }, given, folder);
   expect(options).toContain(`--mount=type=bind,source=${given},target=/given,readonly`);
@@ -42,7 +42,7 @@ test("the input can be /dev/null, or what `<(...)` of a shell gives", async () =
   const pipe = join(folder, "pipe");
   await Bun.$`mkfifo ${pipe}`;
   const writer = Bun.spawn(["sh", "-c", 'echo hello > "$0"', pipe]); // the shell of Bun would wait here for the reader
-  const given = await copyGiven(join(folder, "running"), pipe, [{ kind: "send", protocol: "any", port: 80, files: ["/dev/null"] }]);
+  const given = await copyGiven(join(folder, "running"), pipe, [{ kind: "send", protocol: "any", port: 80, files: ["/dev/null"] }], new Map());
   expect(await writer.exited).toBe(0);
   expect(await Promise.all(["input", "peer0-0"].map((name) => Bun.file(join(given, name)).text()))).toEqual(["hello\n", ""]);
 });
