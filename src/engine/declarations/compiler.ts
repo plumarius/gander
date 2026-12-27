@@ -60,7 +60,8 @@ const OBJECT = "declarations.o";
 /** The declarations of a source, which has a name for each part in `#line`. With errors, they are the ones that clang could read. */
 export async function readSyntax(source: string, { root, convention }: Surroundings): Promise<{ nodes: readonly SyntaxNode[]; errors: string } | { problem: string }> {
   return inFolder(source, async (folder) => {
-    const read = await run(folder, [...targetFlags(convention), ...headerFlags(source, root), "-fsyntax-only", "-Xclang", "-ast-dump=json", SOURCE]);
+    // Without `-c`, zig first builds the libc that a program would need, which takes up to half a minute.
+    const read = await run(folder, [...targetFlags(convention), ...headerFlags(source, root), "-c", "-fsyntax-only", "-Xclang", "-ast-dump=json", SOURCE]);
     if ("problem" in read) return read;
     // zig also expects an object file, and says that it is missing. That is the only error without the name of a part.
     const errors = read.errors.split("\n").filter((line) => !line.startsWith(`${SOURCE}:`)).join("\n");

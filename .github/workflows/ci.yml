@@ -34,9 +34,6 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run build
-      # The first time that zig compiles, it also compiles parts of its own, and
-      # that takes longer than a test can wait.
-      - run: bun test --timeout 120000 src/engine/declarations/declare.test.ts
       - run: bun run test
 
   # The tests that run programs in gander's own QEMU. Without its image they are
