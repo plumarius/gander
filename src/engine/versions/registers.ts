@@ -1,4 +1,4 @@
-import { SYSTEM_V } from "../code/callRegisters.ts";
+import type { CallRegisters } from "../code/callRegisters.ts";
 import type { CodeShape } from "./codeShape.ts";
 import type { Instruction } from "./pairLines.ts";
 
@@ -18,22 +18,21 @@ export const textWithoutRegisters = (text: string) => text.replace(NAME, (name) 
 interface Step { reads: readonly (readonly [old: string, now: string])[]; made: readonly [old: string, now: string] | null; loses: readonly string[]; losesNow: readonly string[]; losesBefore: readonly string[]; isAlike: boolean; isSame: boolean }
 /** No old value has more lines that use it, or gander does not say that it is the same. */
 const MAX_LINES = 4000;
-/** A call and the end of the function use these, and the text of the instruction does not say it. */
-const PASSED = new Set([...SYSTEM_V.arguments, 0].map((register) => ORDER[register]!));
 
 /**
  * Finds the lines that only use another register, because the compiler chose another one for the same value.
  * So `cmp eax, r12d` -> `cmp eax, r13d` is the same only when r13 gets its value where r12 did, in all the paths to it. Otherwise it compares with something else.
  * And a line that puts a value in another register is the same only when all the lines that use the value took the new register too.
  */
-export function renamedLines(places: Int32Array, before: readonly Instruction[], after: readonly Instruction[], one: CodeShape, other: CodeShape, isAlike: (index: number) => boolean): Set<number> {
+export function renamedLines(places: Int32Array, before: readonly Instruction[], after: readonly Instruction[], one: CodeShape, other: CodeShape, isAlike: (index: number) => boolean, calls: CallRegisters): Set<number> {
+  const passed = new Set([...calls.arguments, 0].map((register) => ORDER[register]!));
   const steps = stepsOf(places, before, after, one, other, isAlike);
   const next = before.map((row, index) => [...(one.jumps.get(index) ?? []).filter((to) => to >= 0), ...(ENDS.test(row.text.mnemonic) || index + 1 === before.length ? [] : [index + 1])]);
   const states = valuesAt(steps, next);
   const found = new Set<number>();
   steps.forEach(({ reads, made, losesBefore, isAlike, isSame }, index) => {
     if (!isAlike || isSame || !reads.every(([old, now]) => states[index]?.get(old) === now && !losesBefore.includes(now))) return;
-    if (made === null || made[0] === made[1] || isFollowed(steps, next, before, index, made)) found.add(index);
+    if (made === null || made[0] === made[1] || isFollowed(passed, steps, next, before, index, made)) found.add(index);
   });
   return found;
 }
@@ -83,7 +82,8 @@ function valuesAt(steps: readonly Step[], next: readonly (readonly number[])[]):
 }
 
 /** All the lines that use the value which the line `from` made use it from the new register. */
-function isFollowed(steps: readonly Step[], next: readonly (readonly number[])[], before: readonly Instruction[], from: number, [old, now]: readonly [string, string]): boolean {
+/** `passed`: a call and the end of the function use these, and the text of the instruction does not say it. */
+function isFollowed(passed: ReadonlySet<string>, steps: readonly Step[], next: readonly (readonly number[])[], before: readonly Instruction[], from: number, [old, now]: readonly [string, string]): boolean {
   const seen = new Set<string>();
   const waiting = next[from]!.map((index) => ({ index, isLost: false }));
   for (let at = waiting.pop(); at !== undefined; at = waiting.pop()) {
@@ -96,7 +96,7 @@ function isFollowed(steps: readonly Step[], next: readonly (readonly number[])[]
     const wasLost = at.isLost || losesBefore.includes(now); // the new version puts something else there
     if (reads.some(([a, b]) => (wasLost ? a === old : (a === old) !== (b === now)))) return false;
     if (readsHidden(before[index]!) && !(LAST.test(old) && LAST.test(now))) return false;
-    if ((PASSED.has(old) || PASSED.has(now)) && LEAVES.test(before[index]!.text.mnemonic) && !next[index]!.some((to) => to !== index + 1)) return false;
+    if ((passed.has(old) || passed.has(now)) && LEAVES.test(before[index]!.text.mnemonic) && !next[index]!.some((to) => to !== index + 1)) return false;
     if (loses.includes(old)) continue; // the value ends here
     const isLost = wasLost || losesNow.includes(now);
     waiting.push(...next[index]!.map((to) => ({ index: to, isLost })));

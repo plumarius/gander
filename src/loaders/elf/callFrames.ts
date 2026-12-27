@@ -1,7 +1,8 @@
 import type { Address } from "../../shared/index.ts";
 import type { Mapping } from "../image/mapping.ts";
 import type { CallFrame, RegisterRule, UnwindInfo } from "../image/unwindInfo.ts";
-import { BadData, Cursor } from "./cursor.ts";
+import { BadData } from "../badData.ts";
+import { Cursor } from "./cursor.ts";
 import { ElfFile } from "./elfFile.ts";
 import { type Instructions, readUnwindRecord, type SharedRecord } from "./unwindRecord.ts";
 import { readHeader } from "./header.ts";
@@ -45,8 +46,8 @@ export class CallFrames implements UnwindInfo {
     });
   }
 
-  entryAt(address: bigint): { start: Address; size: bigint } | null {
-    return this.readAt(address, (start, { size }) => ({ start, size }));
+  entryAt(address: bigint): ReturnType<UnwindInfo["entryAt"]> {
+    return this.readAt(address, (start, { size }) => ({ start, size, partOf: null }));
   }
 
   /** null: the file has no rules for the address, or they cannot be read. */

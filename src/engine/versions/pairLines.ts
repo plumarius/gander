@@ -42,7 +42,7 @@ export function pairLines(old: OpenImage, next: OpenImage, targets: Targets, fro
   const renamed = renamedLines(places, before, after, one, other, (index) => {
     const [row, now] = [before[index]!, after[places[index]!]!];
     return slotOf(row) === null ? textOf(row) === textOf(now) : isSameSlot(index) && alikeText(row) === alikeText(now);
-  });
+  }, next.code.calls);
   places.forEach((place, index) => {
     if (place < 0) return;
     const isSame = one.hashes[index] === other.hashes[place] || renamed.has(index) || (isSameSlot(index) && textWithoutSlot(before[index]!) === textWithoutSlot(after[place]!));

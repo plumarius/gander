@@ -1,6 +1,7 @@
 import { type Address, address } from "../../shared/index.ts";
 import { findInFile, type Mapping } from "../image/mapping.ts";
-import { BadData, Cursor } from "./cursor.ts";
+import { BadData } from "../badData.ts";
+import { Cursor } from "./cursor.ts";
 import type { ElfFile } from "./elfFile.ts";
 
 /** The instructions that say where the registers of the caller are, as a part of the file. */

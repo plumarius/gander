@@ -1,6 +1,5 @@
 import type { Instruction, Operand, Operation, Register } from "../../decoder/index.ts";
 import { type Address, address } from "../../shared/index.ts";
-import { maskOf, SYSTEM_V } from "../code/callRegisters.ts";
 
 /** What a register can hold, as far as a jump table needs it. Two equal objects are the same value. */
 export type Value =
@@ -15,8 +14,6 @@ export type Value =
   | { kind: "sum"; base: Address; entry: Value & { kind: "entry" } };
 
 const REGISTERS = 16;
-/** The registers that a called function may change, with one bit for each. */
-export const CHANGED_BY_CALLS = maskOf(SYSTEM_V.changedByCalls);
 let nextId = 0;
 
 /** "checked": the program compares it, and goes to `otherwise` when it is not below. "masked": it only keeps the low bits, so the real limit can be lower. */
@@ -43,15 +40,17 @@ export class PathValues {
     private compared: { value: Value; with: bigint } | null,
     /** What the registers had when the function started. */
     private readonly given: readonly Value[],
+    /** The registers that a called function may change, with one bit for each. */
+    private readonly changedByCalls: number,
   ) {}
 
-  static atStart(): PathValues {
+  static atStart(changedByCalls: number): PathValues {
     const given = Array.from({ length: REGISTERS }, () => unknown());
-    return new PathValues([...given], new Map(), new Map(), new Map(), new Map(), null, given);
+    return new PathValues([...given], new Map(), new Map(), new Map(), new Map(), null, given, changedByCalls);
   }
 
   fork(): PathValues {
-    return new PathValues([...this.registers], new Map(this.loads), new Map(this.limits), new Map(this.masked), new Map(this.narrow), this.compared, this.given);
+    return new PathValues([...this.registers], new Map(this.loads), new Map(this.limits), new Map(this.masked), new Map(this.narrow), this.compared, this.given, this.changedByCalls);
   }
 
   register(register: Register): Value {
@@ -88,7 +87,7 @@ export class PathValues {
     // `rep stosq` writes many times, and its register goes with it.
     const isOnePlace = access !== null && access.width > 0 && (access.base === null || ((writes >> access.base) & 1) === 0);
     const place = operation.kind === "store" ? this.placeOf(operation.at, operation.width) : writesMemory && isOnePlace ? this.placeOf(access, access.width) : null;
-    const changed = flow.kind === "call" ? CHANGED_BY_CALLS : writes;
+    const changed = flow.kind === "call" ? this.changedByCalls : writes;
     for (let register = 0; changed >> register; register++) if ((changed >> register) & 1) this.registers[register] = unknown();
     if (writesMemory || flow.kind === "call") this.forget(place);
     if (place && stored) this.loads.set(place.key, { ...place, value: stored });

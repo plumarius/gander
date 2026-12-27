@@ -1,18 +1,13 @@
 import type { Instruction, Operation, Register } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
-import { maskOf, SYSTEM_V } from "../code/callRegisters.ts";
+import { maskOf } from "../code/callRegisters.ts";
 import type { Code } from "../code/code.ts";
 import { registersRead } from "../code/registersRead.ts";
-import { CHANGED_BY_CALLS } from "./values.ts";
 import type { Walk } from "./walk.ts";
 
 const RSP = 4;
 const RBP = 5;
 const WORD = 8;
-/** What has a value when a C function starts, with one bit for each register. */
-const GIVEN = maskOf([...SYSTEM_V.arguments, RSP]);
-/** What a function must give back as it was: rbx, rbp, r12, r13, r14 and r15. */
-const KEPT = 0xffff & ~CHANGED_BY_CALLS & ~(1 << RSP);
 
 /** What one path did so far. `written` has the registers that got a value, and those that it keeps on the stack. Heights count from where `rsp` is at the start. null: gander does not know it. */
 interface State { height: number | null; frame: number | null; written: number }
@@ -32,8 +27,9 @@ export function isWholeFunction({ ranges, exits, invalid }: Walk, code: Code, st
  * value to, and when it ends, the stack is as it was at the start. A case of a switch rarely does both.
  */
 export function behavesLikeFunction(walk: Walk, start: number, code: Code): boolean {
+  const given = maskOf([...code.calls.arguments, RSP]);
   for (const { instruction, before, after } of steps(walk, start, code)) {
-    if (usesUnknown(instruction, before, ~GIVEN) || (instruction.flow.kind === "return" && before.height)) return false;
+    if (usesUnknown(instruction, before, ~given) || (instruction.flow.kind === "return" && before.height)) return false;
     if (after.height !== null && after.height > 0) return false; // it took what its caller has on the stack
   }
   return true;
@@ -45,7 +41,8 @@ export function behavesLikeFunction(walk: Walk, start: number, code: Code): bool
  * can get values in the other registers.
  */
 export function continuesFunction(walk: Walk, start: number, code: Code): boolean {
-  return steps(walk, start, code).some(({ instruction, before }) => usesUnknown(instruction, before, KEPT));
+  const kept = 0xffff & ~code.calls.changedMask & ~(1 << RSP);
+  return steps(walk, start, code).some(({ instruction, before }) => usesUnknown(instruction, before, kept));
 }
 
 /** Each instruction of a walk once, with what the path to it did. */
@@ -61,7 +58,7 @@ function* steps({ ranges, switches }: Walk, start: number, code: Code): Generato
       const { flow, offset, size } = instruction;
       seen.add(offset);
       const before = state;
-      state = stateAfter(instruction, before);
+      state = stateAfter(instruction, before, code.calls.changedMask);
       yield { instruction, before, after: state };
       if (flow.kind === "jump" || flow.kind === "conditionalJump") {
         const targets: readonly Address[] = flow.to === null ? cases.get(offset) ?? [] : [flow.to];
@@ -87,9 +84,9 @@ function keptBy(operation: Operation, frame: number | null): Register | null {
   return isOnStack ? operation.from : null;
 }
 
-function stateAfter({ operation, writes, flow }: Instruction, state: State): State {
+function stateAfter({ operation, writes, flow }: Instruction, state: State, changedByCalls: number): State {
   const { height, frame } = state;
-  const changed = flow.kind === "call" ? CHANGED_BY_CALLS : writes;
+  const changed = flow.kind === "call" ? changedByCalls : writes;
   // A function that kept a register can use it. When it has no value there, that is a variable of the source without one.
   const kept = keptBy(operation, frame);
   const next: State = { height, frame, written: state.written | changed | (kept === null ? 0 : 1 << kept) };

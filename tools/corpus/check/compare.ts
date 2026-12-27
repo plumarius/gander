@@ -1,3 +1,4 @@
+import { elfOf } from "../../../src/loaders/index.ts";
 import { compareDebugInfo } from "./compareDebug.ts";
 import { compareLinked } from "./compareLinked.ts";
 import { number, run } from "./llvm.ts";
@@ -44,7 +45,7 @@ async function compareTables(path: string, { image, summary }: Reading, llvm: st
   compare("dynamic function symbols", defined(file.DynamicSymbols).length, summary.functionSymbols.dynamic);
 
   // The numbers can be the same when the values are not.
-  const { relocations: ours } = image.details.elf;
+  const { relocations: ours } = elfOf(image)!;
   if (relocations.length === ours.length) {
     const theirs = relocations.map(({ Offset, Type, Addend }) => [Offset, Type.Value, ...(Addend === undefined ? [] : [Addend])].map(number).join(" "));
     // The packed ones have their addend in the memory that they change. gander reads it, and LLVM does not.

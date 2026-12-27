@@ -46,7 +46,7 @@ function placeOfImport({ kind, address }: AddressEdit, old: OpenImage, next: Ope
   const named = next.image.imports.filter(({ name }) => name === imported.name);
   // A new version of a library can have the function of another one, as libc has those of libpthread.
   const same = named.find((other) => Bun.deepEquals(other.from, from))
-    ?? named.find((other) => from.kind === "named" && other.from.kind === "named" && other.from.library === from.library) ?? named[0];
+    ?? named.find((other) => from.kind !== "any" && other.from.kind !== "any" && other.from.library === from.library) ?? named[0];
   const at = same?.slots[0];
   return at === undefined ? { kind: "doubtful", why: `the new version does not import ${imported.sourceName}`, candidates: [] } : { kind: "sure", at, isEqual: true };
 }

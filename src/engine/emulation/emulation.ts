@@ -68,6 +68,7 @@ export class Emulation {
 
   /** Gets a function ready to run its first instruction. For one that chooses, such as `strlen` in a static program, that is the first one of the chosen function. */
   static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
+    if (open.image.platform.system !== "linux") return { problem: "gander can only emulate programs for Linux" };
     const base = open.image.fixedAddress ? 0n : IMAGE;
     const memory = placeMemory(given, base);
     const convention = conventionAt(open, start);

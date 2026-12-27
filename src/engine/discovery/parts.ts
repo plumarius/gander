@@ -87,7 +87,16 @@ export class Parts {
       }
     }
     for (const called of this.calledIn(walks, from.keys())) from.delete(called);
-    for (const [part, [start, ...others]] of from) {
+    for (const [part, callers] of from) {
+      const told = this.toldFunctionOf(part);
+      if (told !== null) {
+        // Until the function gets to it, only other parts jump to it.
+        if (!callers.has(told)) continue;
+        this.add(part, told);
+        changed.add(told);
+        continue;
+      }
+      const [start, ...others] = callers;
       // When a part jumps to it, the next time that jump is one of the function of that part.
       if (others.length > 0 || this.has(start!) || this.isPart(start!)) continue;
       this.add(part, start!);
@@ -106,8 +115,14 @@ export class Parts {
   private isPart(start: number): boolean {
     if (this.functions.has(start) || this.rejected.has(start)) return false;
     let isPart = this.known.get(start);
-    if (isPart === undefined) this.known.set(start, isPart = this.named.has(start) || (this.startsInFrame(start) && !this.stubs.isLazyPart(start)));
+    if (isPart === undefined) this.known.set(start, isPart = this.named.has(start) || this.toldFunctionOf(start) !== null || (this.startsInFrame(start) && !this.stubs.isLazyPart(start)));
     return isPart;
+  }
+
+  /** The function that the file says it is a part of. */
+  private toldFunctionOf(start: number): number | null {
+    const partOf = this.unwindInfo().entryAt(this.code.addressOf(start))?.partOf ?? null;
+    return partOf === null ? null : this.code.positionOf(partOf);
   }
 
   /** The rules for exceptions say that there is more on the stack than what a call leaves, or that another register has its place. */

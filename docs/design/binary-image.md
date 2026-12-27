@@ -18,7 +18,8 @@ type FormatDetails =
   | { format: "raw" };
 ```
 
-An image has its architecture, mappings, sections, symbols, imports, exports,
+Only ELF and PE are done. An image has its platform (the processor, the system and the calling convention are three
+separate facts, see [ADR 0023](../adr/0023-formats-systems-and-processors.md)), mappings, sections, symbols, imports, exports,
 relocations, function hints, coverage and diagnostics.
 
 - **Mappings decide, sections describe.** An ELF file without section headers still
@@ -30,6 +31,8 @@ relocations, function hints, coverage and diagnostics.
   functions, and says which ones are assembly.
 - **One file can hold several images.** A fat Mach-O offers one candidate for each
   architecture, and the user can choose.
+- **The rules of the stack can be about one address.** The ones of PE are not true in an epilogue, so gander reads the
+  instructions there, as Windows does. A rule also says when the code is a part of a function that is far away.
 - **A broken file gives partial results.**
 
 Ideas come from Rizin's maps, the traits in Rust's `object`, CLE's function hints and

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findInFile, type Image, loadImage } from "../../../src/loaders/index.ts";
+import { elfOf, findInFile, type Image, loadImage } from "../../../src/loaders/index.ts";
 import { type Address, address, hex } from "../../../src/shared/index.ts";
 import type { Reading } from "./summary.ts";
 
@@ -49,8 +49,8 @@ export async function compareLinked(path: string, { image, bytes }: Reading): Pr
 }
 
 function compareBytes(ours: Image, ourBytes: Uint8Array, theirs: Image, theirBytes: Uint8Array, names: readonly string[]): string[] {
-  const changed = new Map(ours.details.elf.relocations.map((relocation) => [relocation.address, relocation]));
-  const threadCode = ours.details.elf.relocations.filter(({ type }) => THREAD_SLOT.has(type)).map((relocation) => relocation.address);
+  const changed = new Map(elfOf(ours)!.relocations.map((relocation) => [relocation.address, relocation]));
+  const threadCode = elfOf(ours)!.relocations.filter(({ type }) => THREAD_SLOT.has(type)).map((relocation) => relocation.address);
   const others = new Set(ours.imports.flatMap(({ slots }) => slots)); // gander keeps what the data has, and says apart that an import goes there
   const differences: string[] = [];
   for (const name of names) {

@@ -1,4 +1,4 @@
-import type { Image, Import, ImageSymbol } from "../../loaders/index.ts";
+import { elfOf, type Image, type Import, type ImageSymbol } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 
 /** Something that a library gives to other files. `address` is null when it is a thread variable, or another thing without an address. */
@@ -8,9 +8,9 @@ interface Export { address: Address | null; version: ImageSymbol["version"] }
 export class Exports {
   private readonly byName = new Map<string, Export[]>();
 
-  constructor({ symbols, details }: Image) {
-    for (const { name, address, version, binding, table } of symbols) if (table === "dynamic" && binding !== "local") this.add(name, { address, version });
-    for (const { name, table } of details.elf.otherSymbols) if (table === "dynamic") this.add(name, { address: null, version: null });
+  constructor(image: Image) {
+    for (const { name, address, version, binding, table } of image.symbols) if (table === "dynamic" && binding !== "local") this.add(name, { address, version });
+    for (const { name, table } of elfOf(image)?.otherSymbols ?? []) if (table === "dynamic") this.add(name, { address: null, version: null });
   }
 
   /** The export that the system uses for an import. These are the rules of glibc. */

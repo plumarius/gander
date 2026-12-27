@@ -1,5 +1,5 @@
 import type { Decoder } from "../decoder/index.ts";
-import { CallFrames, type DebugFunction, type DebugInfo, type Image, type UnwindInfo } from "../loaders/index.ts";
+import { type DebugFunction, type DebugInfo, type Image, readUnwindInfo, type UnwindInfo } from "../loaders/index.ts";
 import type { Address } from "../shared/index.ts";
 import { Classes } from "./classes/classes.ts";
 import { Code } from "./code/code.ts";
@@ -58,8 +58,8 @@ export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, byte
   const memory = new Memory(image, bytes);
   const code = new Code(decoder, image, memory);
   let unwindInfo: UnwindInfo | undefined;
-  const readUnwindInfo = () => (unwindInfo ??= CallFrames.read(bytes));
-  const functions = new Functions(code, memory, image, debug.functions, readUnwindInfo, edits.corrections);
+  const unwindInfoOfFile = () => (unwindInfo ??= readUnwindInfo(image, bytes));
+  const functions = new Functions(code, memory, image, debug.functions, unwindInfoOfFile, edits.corrections);
   const pointers = new PointerIndex(image, memory);
   const entries = new NamedEntries(memory, code, image, pointers, functions);
   const classes = new Classes(image, memory, pointers, functions);
@@ -68,7 +68,7 @@ export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, byte
   const debugFunctions = new Map(debug.functions.map((entry) => [entry.ranges[0]!.start, entry]));
   const declarations = new Declarations();
   return {
-    get unwindInfo() { return readUnwindInfo(); },
+    get unwindInfo() { return unwindInfoOfFile(); },
     image, debug, declarations, memory, code, functions, names, known, classes, pointers, entries, edits, debugFunctions, libc,
     relocations: new Relocations(image, memory),
     codeTexts: new CodeTexts(code, functions),

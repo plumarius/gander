@@ -9,7 +9,7 @@ it reads files, emulates one function, and debugs programs on Linux.
 
 ## Try it
 
-`bun src/app/main.ts ./a.out` opens the screen. The rest are commands. It opens x86-64 ELF files for now. Types, variables and lines of source come from DWARF. Add `--json` to get JSON.
+`bun src/app/main.ts ./a.out` opens the screen. The rest are commands. It opens x86-64 files for now: ELF and, without debug information, PE. Only programs for Linux can run or be emulated. Types, variables and lines of source come from DWARF. Add `--json` to get JSON.
 
 ```sh
 bun src/app/main.ts info ./a.out

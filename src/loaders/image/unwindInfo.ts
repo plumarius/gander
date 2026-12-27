@@ -26,6 +26,6 @@ export interface CallFrame {
 export interface UnwindInfo {
   /** null: the file says nothing that is sure at this instruction. */
   frameAt(at: bigint): CallFrame | null;
-  /** The code that has the same rules as an address, which is most times a function. */
-  entryAt(at: bigint): { start: Address; size: bigint } | null;
+  /** The code that has the same rules as an address, which is most times a function. `partOf`: the start of the function that has it, when the file says that it is only a part. */
+  entryAt(at: bigint): { start: Address; size: bigint; partOf: Address | null } | null;
 }

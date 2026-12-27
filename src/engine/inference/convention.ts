@@ -3,7 +3,7 @@ import type { Place } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import { type CallRegisters, SYSTEM_V } from "../code/callRegisters.ts";
+import { CALL_REGISTERS, type CallRegisters } from "../code/callRegisters.ts";
 import { type AnyPlace, type ArgumentPlace, type ArgumentShape, assign } from "./assign.ts";
 import { GO_REGISTERS, GO_STACK } from "./goConvention.ts";
 import { registerOf } from "./variables.ts";
@@ -20,28 +20,39 @@ export interface Layout {
 }
 
 /** Where a function takes its arguments and leaves its result. */
-export interface Convention extends CallRegisters {
+export interface Convention extends Omit<CallRegisters, "changedMask"> {
   language: "C" | "Go";
   /** null: no register has it. */
   result: Register | null;
   /** How many arguments can be in vector registers, from xmm0. */
   floatArguments: number;
+  /** The third argument is always in the third register, of one kind or the other. */
+  byPosition?: boolean;
+  /** The bytes before the first argument on the stack, where the function can keep the ones in registers. */
+  stackStart?: number;
   /** What the types of a function say. `argumentsOf` also knows what the debug information says. */
   layout(signature: Signature): Layout;
 }
 
 /** What C and C++ do on Linux. */
 export const C: Convention = {
-  language: "C", ...SYSTEM_V, result: 0, floatArguments: 8,
-  layout: (signature) => ({ arguments: inOrder(signature), results: resultsOf(signature) }),
+  language: "C", ...CALL_REGISTERS.systemV, result: 0, floatArguments: 8,
+  layout: (signature) => ({ arguments: inOrder(signature, C, argumentShape, isInMemory), results: resultsOf(signature) }),
+};
+
+/** What they do on Windows, also with GCC. A record that does not fit in a register is behind a pointer. */
+export const WINDOWS: Convention = {
+  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32,
+  layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows, isBehindPointer), results: resultsOnWindows(signature) }),
 };
 
 const CONVENTIONS = { goRegisters: GO_REGISTERS, goStack: GO_STACK };
+const CONVENTIONS_OF_C = { systemV: C, windows: WINDOWS };
 
 /** `start`: null for a function of another file. */
 export function conventionAt({ image }: Pick<OpenImage, "image">, start: Address | null): Convention {
   const other = start === null ? undefined : image.conventions.get(start);
-  return other ? CONVENTIONS[other] : C;
+  return other ? CONVENTIONS[other] : CONVENTIONS_OF_C[image.platform.convention];
 }
 
 const WORD = 8;
@@ -68,16 +79,17 @@ const isNotVector = (placed: Placed<AnyPlace>): placed is Placed => !("vector" i
 /** The caller wrote it before the call. */
 const isFromCaller = (place: Place | undefined): place is Place & { kind: "callFrame" } => place?.kind === "callFrame" && place.offset >= 0n;
 
-function inOrder({ function: { parameters, returns }, types }: Signature): Placed<AnyPlace>[] {
-  const hidden: ArgumentShape[] = returns !== null && isInMemory({ types, id: returns }) ? [{ kind: "general" }] : []; // where to write the result
+/** `returnsInMemory`: the caller says where to write a result of this type, in the first argument. */
+function inOrder({ function: { parameters, returns }, types }: Signature, convention: Convention, shapeOf: typeof argumentShape, returnsInMemory: (type: Typed) => boolean): Placed<AnyPlace>[] {
+  const hidden: ArgumentShape[] = returns !== null && returnsInMemory({ types, id: returns }) ? [{ kind: "general" }] : [];
   const known: Placed<ArgumentShape>[] = [];
   for (const { name, type: id } of parameters) {
     const type = id === null ? null : { types, id };
-    const place = argumentShape(type);
+    const place = shapeOf(type);
     if (place === null) break;
-    known.push({ place, name, type });
+    known.push({ place, name, type: place.isPointer ? null : type });
   }
-  const places = assign(C, [...hidden, ...known.map(({ place }) => place)]).slice(hidden.length);
+  const places = assign(convention, [...hidden, ...known.map(({ place }) => place)]).slice(hidden.length);
   return known.map(({ name, type }, i) => ({ place: places[i]!, name, type }));
 }
 
@@ -90,6 +102,21 @@ function argumentShape(type: Typed | null): ArgumentShape | null {
   const shape = shapeOfTyped(type);
   if (shape?.kind !== "number") return null;
   return shape.name === "long double" ? { kind: "memory", words, align: size } : { kind: "float" };
+}
+
+const isBehindPointer = (type: Typed) => ![1, 2, 4, WORD].includes(sizeOfTyped(type) ?? WORD);
+
+function shapeOnWindows(type: Typed | null): ArgumentShape {
+  if (type && isBehindPointer(type)) return { kind: "general", isPointer: true };
+  const shape = type && shapeOfTyped(type);
+  return { kind: shape?.kind === "number" && shape.format === "float" ? "float" : "general" };
+}
+
+function resultsOnWindows({ function: { returns }, types }: Signature): Placed<AnyPlace>[] {
+  if (returns === null) return [];
+  const type = { types, id: returns };
+  if (isBehindPointer(type)) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
+  return [{ place: shapeOnWindows(type).kind === "float" ? { vector: 0 } : { register: 0 }, name: null, type }];
 }
 
 function resultsOf({ function: { returns }, types }: Signature): Placed<AnyPlace>[] {

@@ -1,4 +1,4 @@
-import type { Image } from "../../loaders/index.ts";
+import { elfOf, type Image } from "../../loaders/index.ts";
 import { hex } from "../../shared/index.ts";
 import { MAX_THREAD_DATA, THREAD, THREAD_SIZE } from "./layout.ts";
 
@@ -8,11 +8,12 @@ const THREAD_VARIABLE = 6, UNDEFINED = 0;
 export interface ThreadVariable { name: string; address: bigint; size: number }
 
 /** The variable of the thread at an address of the emulated program. null: the file does not say its name. */
-export function threadVariableAt({ threadData, details }: Image, at: bigint): ThreadVariable | null {
+export function threadVariableAt(image: Image, at: bigint): ThreadVariable | null {
+  const { threadData } = image;
   if (!threadData) return null;
   const start = THREAD - threadData.distance;
   const offset = at - start;
-  const symbol = details.elf.otherSymbols.find(({ type, section, value, size }) => type === THREAD_VARIABLE && section !== UNDEFINED && offset >= value && offset < value + size);
+  const symbol = elfOf(image)?.otherSymbols.find(({ type, section, value, size }) => type === THREAD_VARIABLE && section !== UNDEFINED && offset >= value && offset < value + size);
   return symbol ? { name: symbol.name, address: start + symbol.value, size: Number(symbol.size) } : null;
 }
 

@@ -15,7 +15,7 @@ const decoder = await openDecoder();
 
 // Built from cold.c by GCC. The other one has no symbols.
 async function read(name: string): Promise<Parameters<typeof openImage>> {
-  const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf", name)).bytes();
+  const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures", name)).bytes();
   const loaded = loadImage(bytes);
   if (loaded.kind !== "loaded") throw new Error(loaded.reason);
   return [decoder, loaded.image, await readDebugInfo(loaded.image, bytes), bytes];
@@ -35,7 +35,7 @@ function codeAt(open: OpenImage, start: bigint) {
   return entry;
 }
 
-test.each(["cold.so", "cold-stripped.so"])("a part that the compiler moved away belongs to its function: %s", async (name) => {
+test.each(["elf/cold.so", "elf/cold-stripped.so"])("a part that the compiler moved away belongs to its function: %s", async (name) => {
   const open = analyzeImage(...await read(name));
   expect([...open.functions].filter(({ kind }) => kind === "code").map((entry) => entry.address)).toEqual([STUBS, UPDATE]);
   expect(codeAt(open, UPDATE)).toMatchObject({ address: UPDATE, ranges: [{ address: UPDATE, size: 0x2b }, { address: UPDATE_PART, size: 0x16 }], parts: [{ address: UPDATE_PART, size: 0x16 }], otherEntries: [] });
@@ -46,7 +46,7 @@ test.each(["cold.so", "cold-stripped.so"])("a part that the compiler moved away 
 });
 
 test("the listing has the part at the end, with the values of the function", async () => {
-  const open = analyzeImage(...await read("cold.so"));
+  const open = analyzeImage(...await read("elf/cold.so"));
   const rows = createListing(open, codeAt(open, UPDATE));
   const from = rows.findIndex(({ kind }) => kind === "part");
   expect(rows[from - 1]).toMatchObject({ address: 0x107an });
@@ -59,13 +59,13 @@ test("the listing has the part at the end, with the values of the function", asy
 });
 
 test("a part without a symbol has a name that leads to it", async () => {
-  const open = analyzeImage(...await read("cold-stripped.so"));
+  const open = analyzeImage(...await read("elf/cold-stripped.so"));
   expect(codePlaceText(open, INSIDE)).toBe("update.cold_1030+0x7");
   expect(open.names.find("update.cold_1030")).toEqual([UPDATE_PART]);
 });
 
 test("a function that changes while the analysis runs always has an answer", async () => {
-  const open = openImage(...await read("cold.so"));
+  const open = openImage(...await read("elf/cold.so"));
   for (const _ of open.functions.discover()) {
     for (const start of [UPDATE, UPDATE_PART]) createListing(open, open.functions.at(start)!);
     expect(open.functions.startOf(INSIDE)).not.toBeNull();
@@ -100,4 +100,11 @@ test("a function never returns when its part does not either", () => {
     { address: at(0), ranges: [{ size: 5 }] },
     { address: at(7), ranges: [{ address: at(7), size: 4 }, { address: at(13), size: 2 }], parts: [{ address: at(12), size: 3 }] },
   ]);
+});
+
+test("a part that the file gives to a function is there, also in Windows", async () => {
+  const open = analyzeImage(...await read("pe/library.dll"));
+  const [split, rare] = [address(0x180001000n), address(0x18000104en)];
+  expect(codeAt(open, split).parts).toEqual([{ address: rare, size: 7 }]);
+  expect(codeAt(open, rare).address).toBe(split);
 });

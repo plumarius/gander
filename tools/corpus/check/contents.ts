@@ -1,4 +1,4 @@
-import { CallFrames, type CoreDump, type DebugInfo, type Image, readLoadedFile } from "../../../src/loaders/index.ts";
+import { CallFrames, type CoreDump, type DebugInfo, elfOf, type Image, readLoadedFile } from "../../../src/loaders/index.ts";
 import { address } from "../../../src/shared/index.ts";
 
 /** Going up the stack takes long, so only this many functions of each file are tried. */
@@ -7,7 +7,7 @@ const PAGE = 4096;
 
 /** Everything that gander reads in a file, in parts. */
 export function contentsOf(image: Image, info: DebugInfo | null, bytes: Uint8Array): Record<string, readonly unknown[]> {
-  const { elf } = image.details;
+  const elf = elfOf(image)!;
   const { platform, type, ownName, libraries, buildId, entry, fixedAddress, conventions, threadData, details: _, ...lists } = image;
   // The symbols of the relocations are those of `symbols`, `imports` and `otherSymbols` again.
   const { relocations, relocationSymbols: _again, otherSymbols, interpreter } = elf;

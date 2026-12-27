@@ -11,16 +11,19 @@ import { RSP } from "./state.ts";
 
 const decoder = await openDecoder();
 
-/** Where gander says something else than `.eh_frame`, or nothing. */
+/** What lld adds to look for a delayed import. It ends with `jmp rax`, and for Windows that is not the end of a function. */
+const LATE = 0x1800011a2n;
+
+/** Where gander says something else than the rules of the file, or nothing. */
 async function differences(name: string): Promise<{ compared: number; different: string[] }> {
-  const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf", name)).bytes();
+  const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures", name)).bytes();
   const loaded = loadImage(bytes);
   if (loaded.kind !== "loaded") throw new Error(loaded.reason);
   const open = analyzeImage(decoder, loaded.image, await readDebugInfo(loaded.image, bytes), bytes);
   let compared = 0;
   const different = [...open.functions].flatMap((entry) => {
     // The rules of `_start` leave out its `pop rsi`.
-    if (entry.kind !== "code" || entry.address === open.image.entry) return [];
+    if (entry.kind !== "code" || entry.address === open.image.entry || entry.address === LATE) return [];
     return [...followValues(open, entry).steps].flatMap(([at, { stack, frame }]) => {
       const rule = stackRuleAt(open.unwindInfo, at);
       if (!rule) return [];
@@ -32,8 +35,8 @@ async function differences(name: string): Promise<{ compared: number; different:
   return { compared, different };
 }
 
-test("the stack is where .eh_frame says, also in loops and after an exception", async () => {
-  for (const name of ["switches.so", "shapes.so", "crash-asan", "records"]) {
+test("the stack is where the file says, also in loops and after an exception", async () => {
+  for (const name of ["elf/switches.so", "elf/shapes.so", "elf/crash-asan", "elf/records", "pe/library.dll"]) {
     const { compared, different } = await differences(name);
     expect(compared).toBeGreaterThan(10);
     expect(different).toEqual([]);

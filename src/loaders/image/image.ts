@@ -1,6 +1,7 @@
 import type { Address, Diagnostic } from "../../shared/index.ts";
 import type { Coverage } from "../coverage/coverage.ts";
 import type { ElfDetails } from "../elf/details.ts";
+import type { PeDetails } from "../pe/details.ts";
 import type { CallingConvention } from "./callingConvention.ts";
 import type { Choice } from "./choice.ts";
 import type { CodeExtent, GuardedCode } from "./codeExtent.ts";
@@ -16,7 +17,10 @@ import type { ImageSymbol } from "./symbol.ts";
 import type { ThreadData, ThreadSlot } from "./threadData.ts";
 
 /** What only one format has. */
-export type FormatDetails = { format: "elf"; elf: ElfDetails };
+export type FormatDetails = { format: "elf"; elf: ElfDetails } | { format: "pe"; pe: PeDetails };
+
+/** null: the image is of another format. */
+export const elfOf = ({ details }: Pick<Image, "details">): ElfDetails | null => (details.format === "elf" ? details.elf : null);
 
 /** One loaded binary, in the same shape for every format. */
 export interface Image {

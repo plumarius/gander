@@ -9,12 +9,13 @@ export type ArgumentPlace = { register: Register } | { stack: number };
 export type AnyPlace = ArgumentPlace | { vector: number };
 
 /** What decides the place of an argument. "memory": it is always on the stack. `align`: of its place there, in bytes. It has one word, aligned to a word, when it says nothing else. */
-export interface ArgumentShape { kind: "general" | "float" | "memory"; words?: number; align?: number }
+export interface ArgumentShape { kind: "general" | "float" | "memory"; words?: number; align?: number; /** It has the address of the argument. */ isPointer?: boolean }
 
 /** The place of each argument of a call, in order. One with several registers has the first one here. */
-export function assign({ arguments: registers, floatArguments }: Pick<Convention, "arguments" | "floatArguments">, shapes: readonly ArgumentShape[]): AnyPlace[] {
-  let [general, floats, stack] = [0, 0, 0];
-  return shapes.map(({ kind, words = 1, align = WORD }) => {
+export function assign({ arguments: registers, floatArguments, byPosition = false, stackStart = 0 }: Pick<Convention, "arguments" | "floatArguments" | "byPosition" | "stackStart">, shapes: readonly ArgumentShape[]): AnyPlace[] {
+  let [general, floats, stack] = [0, 0, stackStart];
+  return shapes.map(({ kind, words = 1, align = WORD }, position) => {
+    if (byPosition) general = floats = position;
     if (kind === "general" && general + words <= registers.length) {
       const place = { register: registers[general]! };
       general += words;

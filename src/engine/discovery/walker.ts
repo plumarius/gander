@@ -56,7 +56,7 @@ export class Walker {
     for (const [position, isStart] of this.told.starts) this.known[isStart ? "add" : "delete"](position);
     this.entries = new Set(this.code.positionsOf(image.guardedCode.map(({ landingPad }) => landingPad)));
     this.starts = SortedPositions.from(this.known);
-    this.endless = new Endless(code, memory, stubs, image.symbols, corrections);
+    this.endless = new Endless(code, memory, stubs, image, corrections);
     this.parts = new Parts(code, memory, image, stubs, unwindInfo, this.told);
     this.jumps = new Jumps(code, stubs, this.extents, this.parts);
   }
@@ -257,7 +257,7 @@ export class Walker {
     const { code, memory, stubs, dataAfter } = this;
     const pieces = [start, ...this.parts.of(start)].map((first) => ({ start: first, end: Math.min(this.starts.between(first + 1, code.size)[0] ?? Infinity, code.regionEnd(first)) }));
     return walkFunction(pieces, {
-      code, memory, dataAfter,
+      code, memory, dataAfter, startsAsLinux: this.image.platform.system === "linux",
       otherEntries: pieces.flatMap((piece) => [...entries.between(piece.start + 1, piece.end)]),
       importOf: (instruction) => stubs.importCalledBy(instruction),
       toldTargets: (jump) => this.told.targetsAt(jump),

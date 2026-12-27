@@ -31,7 +31,8 @@ export const relocationCommands: Record<string, CodeCommand> = {
     summary: "What the file asks the loader to write in memory, in the order of its tables. With an address, only those that write there. Those of an object are for the linker, and gander already did them",
     args: "[address] [size]",
     run: (opened, [text, sizeText]) => {
-      const { relocations } = opened;
+      const { relocations, image: { details: { format } } } = opened;
+      if (format !== "elf") return { problem: "gander only shows the relocations of ELF files" };
       if (text === undefined) return { length: relocations.count, usual: USUAL, slice: (start, end) => relocations.slice(start, end).map((each) => describe(opened, each)) };
       const at = findAddress(opened, text);
       if (typeof at === "object") return at;
