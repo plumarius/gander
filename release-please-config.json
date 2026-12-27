@@ -5,6 +5,8 @@
       "release-type": "node",
       "package-name": "gander",
       "include-component-in-tag": false,
+      "draft": true,
+      "force-tag-creation": true,
       "initial-version": "0.1.0",
       "bump-minor-pre-major": true
     }
