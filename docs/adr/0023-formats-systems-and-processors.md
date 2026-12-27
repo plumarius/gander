@@ -1,7 +1,3 @@
----
-status: proposed
----
-
 # Formats, systems and processors are separate facts
 
 gander will read PE and Mach-O, code of ARM64, and later kernels and firmware. Each of these changes a different thing, so there is no
