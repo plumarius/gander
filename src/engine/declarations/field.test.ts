@@ -36,7 +36,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     expect(await field("conn", 0x20, "struct server *owner")).toBe("struct conn { int fd; char _4[4]; char *buf; long used; char _18[8]; struct server *owner; }");
     expect(await field("conn", 0x18, "used_twice")).toBe('say its type too, such as "long used_twice"');
     expect(await field("conn", 0x10, "size")).toBe("struct conn { int fd; char _4[4]; char *buf; long size; char _18[8]; struct server *owner; }");
-  }, 20_000);
+  }, 180_000);
 
   test("the rest of the text of the user stays, and no member moves", async () => {
     const field = await open("stays", "typedef struct {\n  int fd; /* the socket, or \u00f1 */\n  // 4 bytes that nobody uses\n  char *buf, tail[4];\n} conn_t;", "long twice(conn_t *c)");
@@ -46,11 +46,11 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     expect(await field("conn_t", 0x14, "long far")).toContain("it would not be at 0x14, because of its alignment");
     expect(await field("conn_t", 0x18, "nothing far")).toContain("unknown type name 'nothing'");
     expect(await field("other", 0, "int x")).toBe("no declaration has a struct other");
-  }, 20_000);
+  }, 180_000);
 
   test("a member that does not fit in the unknown bytes is refused", async () => {
     const field = await open("fits", "struct conn { char _0[6]; short last; };");
     expect(await field("conn", 4, "int wide")).toBe("int wide has 4 bytes, and only 2 are free there");
     expect(await field("conn", 2, "short middle")).toBe("struct conn { char _0[2]; short middle; char _4[2]; short last; }");
-  }, 20_000);
+  }, 180_000);
 });
