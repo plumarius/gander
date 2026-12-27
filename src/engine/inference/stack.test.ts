@@ -12,7 +12,7 @@ import { RSP } from "./state.ts";
 const decoder = await openDecoder();
 
 /** What lld adds to look for a delayed import. It ends with `jmp rax`, and for Windows that is not the end of a function. */
-const LATE = 0x180001222n;
+const LATE = 0x180001262n;
 
 /** Where gander says something else than the rules of the file, or nothing. */
 async function differences(name: string): Promise<{ compared: number; different: string[] }> {

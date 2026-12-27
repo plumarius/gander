@@ -28,7 +28,7 @@ export interface JumpTable {
 const MAX_ENTRIES = 1 << 16;
 
 /** The table that a computed jump reads, such as the one of a switch. */
-export function findJumpTable({ operation }: Instruction, values: PathValues): JumpTable | null {
+export function findJumpTable({ operation }: Instruction, values: PathValues, memory: Memory): JumpTable | null {
   let target: Value;
   if (operation.kind === "jumpToRegister") target = values.register(operation.register);
   else if (operation.kind === "jumpToMemory") target = values.load(operation.from, 8);
@@ -37,7 +37,8 @@ export function findJumpTable({ operation }: Instruction, values: PathValues): J
   const base = target.kind === "sum" ? target.base : null;
   const entry = target.kind === "sum" ? target.entry : target;
   if (entry.kind !== "entry" || entry.width !== entrySize(base)) return null;
-  const byteOf = entry.index.kind === "unknown" && values.limitOf(entry.index) === null ? entry.index.byteOf : null;
+  const source = entry.index.kind === "unknown" && values.limitOf(entry.index) === null ? entry.index.byteOf : null;
+  const byteOf = source && !memory.canChange(source.table) ? source : null; // a buffer of the program, as in `switch (buffer[i])`, is not a table
   const index = byteOf?.index ?? entry.index;
   const known = values.limitOf(index);
   const limit = byteOf && known?.from !== "checked" ? null : known; // the low bits of the index say nothing about the entries

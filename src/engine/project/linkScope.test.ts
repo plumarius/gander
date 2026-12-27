@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadImage } from "../../loaders/index.ts";
+import { address } from "../../shared/index.ts";
 import { LinkScope } from "./linkScope.ts";
 
 const FIXTURES = join(import.meta.dir, "../../../tests/fixtures/elf/project");
@@ -54,6 +55,12 @@ test("in Windows only the library of an import gives it, or the one that this li
     "#7": { kind: "linked", target: { path: join(links, "Log.dll"), address: 0x180001000n } }, // there it also has a name
     late: { kind: "libraryNotFound", libraries: ["late.dll"] },
   });
+
+  // Windows looks for the name of the file, and inside this one says log_release.dll.
+  const scope = await LinkScope.open(join(links, "Log.dll"), []);
+  const loaded = loadImage(await Bun.file(join(folder, "library.dll")).bytes());
+  if ("problem" in scope || loaded.kind === "unsupported") throw new Error("the fixture does not open");
+  expect(loaded.image.imports.map((imported) => scope.exportAddress(imported))).toEqual([null, address(0x180001000n), null, null]);
 });
 
 test("a link in the root of a system does not leave it", async () => {

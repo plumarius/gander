@@ -78,8 +78,11 @@ export class LinkScope {
   /** Where the program itself has what an import of another file asks for. null: it does not have it, or not at an address. */
   exportAddress(imported: Import): Address | null {
     const [program] = this.libraries;
-    if (imported.from.kind === "library" && !this.isSame(program!.name, imported.from.library)) return null;
-    return program?.kind === "found" ? program.exports.find(imported)?.address ?? null : null;
+    if (program?.kind !== "found") return null;
+    const { from } = imported;
+    // Windows looks for the name of the file, and the one inside can be another.
+    if (from.kind === "library" && ![program.name, basename(program.path)].some((name) => this.isSame(name, from.library))) return null;
+    return program.exports.find(imported)?.address ?? null;
   }
 
   /** The first library that has the import gives it, whatever library the file names for its version. */

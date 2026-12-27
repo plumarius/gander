@@ -30,9 +30,10 @@ test("the switches and the catch block of a C++ file are part of its functions",
   ]);
 });
 
-test("a table of bytes can say which entry of the other table each value uses", async () => {
+test("a table of bytes can say which entry of the other table each value uses, but not a buffer that the program writes", async () => {
   const [one, two, other] = [0x180001186n, 0x18000118cn, 0x180001192n].map(address);
   expect((await read("pe/library.dll")).flatMap(({ switches }) => switches)).toEqual([
     { from: address(0x180001184n), table: address(0x180001196n), size: "checked", first: 5n, otherwise: other!, targets: [one!, two!, one!, other!, two!, one!] },
+    { from: address(0x180001205n), table: address(0x1800020f8n), size: "inferred", first: 0n, otherwise: null, targets: [0x180001207n, 0x18000120dn, 0x180001213n].map(address) },
   ]);
 });

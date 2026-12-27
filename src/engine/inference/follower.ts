@@ -174,8 +174,8 @@ export class Follower {
   }
 
   /** Only a function that got the size of its frame from a call subtracts a register from `rsp` right after it. */
-  private isProbe({ operation, writes }: Instruction): boolean {
-    return this.open.image.platform.convention === "windows" && operation.kind === "other" && ((writes >> RSP) & 1) === 1;
+  private isProbe({ operation, writes, flow }: Instruction): boolean {
+    return this.open.image.platform.convention === "windows" && flow.kind === "next" && operation.kind === "other" && ((writes >> RSP) & 1) === 1;
   }
 
   /** The ones on the stack start where `rsp` is before the call. What the code did not write there itself is not one. */

@@ -8,8 +8,8 @@ import { hashOf } from "../storage/hash.ts";
 /** What `zig cc` has and a plain clang does not is the headers of libc for Linux. */
 const DEFAULT = "zig cc";
 const FLAGS = ["-std=gnu23", "-D_GNU_SOURCE", "-w", "-fno-color-diagnostics", "-fno-caret-diagnostics", "-ferror-limit=0"];
-/** Where the types get their sizes: on Windows, `long` has 4 bytes. The second name makes clang write an ELF file for Windows, because gander reads DWARF only there. */
-const targetFlags = (system: Platform["system"]) => (system === "windows" ? ["-target", "x86_64-windows-gnu", "-Xclang", "-triple", "-Xclang", "x86_64-unknown-windows-gnu-elf", "-gdwarf"] : ["-target", "x86_64-linux-gnu"]);
+/** Where the types get their sizes: on Windows, and in the firmware that follows its convention, `long` has 4 bytes. The second name makes clang write an ELF file for Windows, because gander reads DWARF only there. */
+const targetFlags = (convention: Platform["convention"]) => (convention === "windows" ? ["-target", "x86_64-windows-gnu", "-Xclang", "-triple", "-Xclang", "x86_64-unknown-windows-gnu-elf", "-gdwarf"] : ["-target", "x86_64-linux-gnu"]);
 /** `-fno-eliminate...`: without it, the compiler leaves out the types that no function uses. The folder is what the types of a text have as theirs. */
 const COMPILE = ["-c", "-g", "-O0", "-fno-builtin", "-fno-sanitize=all", "-fno-asynchronous-unwind-tables", "-fno-eliminate-unused-debug-types", "-ffile-compilation-dir=/declared"];
 
@@ -49,18 +49,18 @@ export function includeText(header: string, { folders, macros }: HeaderOptions):
   return `#include ${header}${options.length === 0 ? "" : ` //${options.join("")}`}`;
 }
 
-/** What a source needs around it. `root`: where the paths of its headers start. `system`: the one of the program. */
-export interface Surroundings { root: string | null; system: Platform["system"] }
+/** What a source needs around it. `root`: where the paths of its headers start. `convention`: the one of the program. */
+export interface Surroundings { root: string | null; convention: Platform["convention"] }
 
-export const surroundingsOf = ({ edits, image }: Pick<OpenImage, "edits" | "image">): Surroundings => ({ root: edits.root, system: image.platform.system });
+export const surroundingsOf = ({ edits, image }: Pick<OpenImage, "edits" | "image">): Surroundings => ({ root: edits.root, convention: image.platform.convention });
 
 const SOURCE = "declarations.c";
 const OBJECT = "declarations.o";
 
 /** The declarations of a source, which has a name for each part in `#line`. With errors, they are the ones that clang could read. */
-export async function readSyntax(source: string, { root, system }: Surroundings): Promise<{ nodes: readonly SyntaxNode[]; errors: string } | { problem: string }> {
+export async function readSyntax(source: string, { root, convention }: Surroundings): Promise<{ nodes: readonly SyntaxNode[]; errors: string } | { problem: string }> {
   return inFolder(source, async (folder) => {
-    const read = await run(folder, [...targetFlags(system), ...headerFlags(source, root), "-fsyntax-only", "-Xclang", "-ast-dump=json", SOURCE]);
+    const read = await run(folder, [...targetFlags(convention), ...headerFlags(source, root), "-fsyntax-only", "-Xclang", "-ast-dump=json", SOURCE]);
     if ("problem" in read) return read;
     // zig also expects an object file, and says that it is missing. That is the only error without the name of a part.
     const errors = read.errors.split("\n").filter((line) => !line.startsWith(`${SOURCE}:`)).join("\n");
@@ -69,12 +69,12 @@ export async function readSyntax(source: string, { root, system }: Surroundings)
 }
 
 /** What the object file of a source is known by. Another gander can give other flags, and then its object file is another one. */
-export const objectKey = (source: string, { system }: Surroundings): Promise<string> => hashOf(new TextEncoder().encode([...targetFlags(system), ...FLAGS, ...COMPILE, source].join("\n")));
+export const objectKey = (source: string, { convention }: Surroundings): Promise<string> => hashOf(new TextEncoder().encode([...targetFlags(convention), ...FLAGS, ...COMPILE, source].join("\n")));
 
 /** Compiles a source to an object file with debug information. */
-export async function compile(source: string, { root, system }: Surroundings): Promise<Uint8Array<ArrayBuffer> | { problem: string }> {
+export async function compile(source: string, { root, convention }: Surroundings): Promise<Uint8Array<ArrayBuffer> | { problem: string }> {
   return inFolder(source, async (folder) => {
-    const made = await run(folder, [...targetFlags(system), ...headerFlags(source, root), ...COMPILE, SOURCE, "-o", OBJECT]);
+    const made = await run(folder, [...targetFlags(convention), ...headerFlags(source, root), ...COMPILE, SOURCE, "-o", OBJECT]);
     if ("problem" in made) return made;
     return made.errors === "" ? Bun.file(join(folder, OBJECT)).bytes() : { problem: made.errors };
   });

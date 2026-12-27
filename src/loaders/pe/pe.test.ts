@@ -22,23 +22,23 @@ test("the file says what it is, and which PDB is the one of this build", () => {
   expect(image.diagnostics).toEqual([]);
   expect(image).toMatchObject({
     platform: { processor: "x86-64", system: "windows", convention: "windows" }, type: "shared", ownName: "library.dll", entry: at(0x1120), fixedAddress: false,
-    buildId: "6E823D903878192F4C4C44205044422E1", details: { format: "pe", pe: { debugFile: "library.pdb" } },
+    buildId: "4D5FF3552C490D4D4C4C44205044422E1", details: { format: "pe", pe: { debugFile: "library.pdb" } },
   });
 });
 
 test("an import can have a number and no name, and a delayed one is optional", () => {
   expect(image.libraries).toEqual(["log.dll", "KERNEL32.dll", "late.dll"]);
   expect(image.imports.map(({ name, optional, from, slots }) => [name, optional, from, slots])).toEqual([
-    ["open_log", false, { kind: "library", library: "log.dll" }, [at(0x2308)]],
-    ["#7", false, { kind: "library", library: "log.dll" }, [at(0x2310)]],
-    ["ExitProcess", false, { kind: "library", library: "KERNEL32.dll" }, [at(0x2320)]],
-    ["late", true, { kind: "library", library: "late.dll" }, [at(0x3008)]],
+    ["open_log", false, { kind: "library", library: "log.dll" }, [at(0x2340)]],
+    ["#7", false, { kind: "library", library: "log.dll" }, [at(0x2348)]],
+    ["ExitProcess", false, { kind: "library", library: "KERNEL32.dll" }, [at(0x2358)]],
+    ["late", true, { kind: "library", library: "late.dll" }, [at(0x3010)]],
   ]);
 });
 
 test("an export can have a number and no name, and one of another library is not a symbol", () => {
   expect(image.symbols.map(({ name, address, kind }) => [name, address, kind])).toEqual([
-    ["#12", at(0x10b0), "function"], ["choose", at(0x1160), "function"], ["framed", at(0x1019), "function"], ["large", at(0x11a8), "function"], ["run", at(0x10e0), "function"], ["update", at(0x1060), "function"],
+    ["#12", at(0x10b0), "function"], ["again", at(0x11d2), "function"], ["choose", at(0x1160), "function"], ["choose_written", at(0x11e5), "function"], ["framed", at(0x1019), "function"], ["large", at(0x11a8), "function"], ["run", at(0x10e0), "function"], ["update", at(0x1060), "function"],
   ]);
   expect(image.details).toMatchObject({ pe: { forwarders: [{ name: "copy", to: "other.copy_it" }] } });
 });
@@ -48,8 +48,8 @@ test("pointers and functions come from each table that has them", () => {
   expect(image.pointers).toContainEqual({ at: at(0x2098), to: at(0x10b0), slot: false });
   expect(image.constructors).toEqual([at(0x1110)]);
   const from = (origin: string) => image.functionHints.filter((hint) => hint.origin === origin).map(({ address }) => Number(address - RVA));
-  expect(from("pointerCheck")).toEqual([0x1000, 0x1019, 0x1060, 0x10b0, 0x10d0, 0x10e0, 0x1110, 0x1120, 0x1140, 0x1150, 0x1160, 0x11a8]);
-  expect(from("unwindTable")).toEqual([0x1000, 0x1019, 0x103e, 0x104e, 0x1060, 0x10b0, 0x10e0, 0x11a8, 0x1222]);
+  expect(from("pointerCheck")).toEqual([0x1000, 0x1019, 0x1060, 0x10b0, 0x10d0, 0x10e0, 0x1110, 0x1120, 0x1140, 0x1150, 0x1160, 0x11a8, 0x11d2, 0x11e5]);
+  expect(from("unwindTable")).toEqual([0x1000, 0x1019, 0x103e, 0x104e, 0x1060, 0x10b0, 0x10e0, 0x11a8, 0x11d2, 0x1262]);
 });
 
 test("the stack is right at each instruction, also in an epilogue and in a part of a function", () => {
