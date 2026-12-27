@@ -9,9 +9,9 @@ export interface OtherText { from: string; to: string }
  * The one text that is another one, when nothing else changed in the function. A program that writes its version in its errors has it in many functions.
  * A number can change too when it goes to the same call as the text, as the line of the source in `log("%s at line %d of %s", why, __LINE__, VERSION)`.
  */
-export function onlyText(old: OpenImage, next: OpenImage, one: CodeShape, other: CodeShape, { before, after, places, changed, inMovedBlock }: PairedLines): OtherText | null {
+export function onlyText(old: OpenImage, next: OpenImage, one: CodeShape, other: CodeShape, { before, after, places, changed, inMovedBlock, slots }: PairedLines): OtherText | null {
   // A line with another number has no pair, and then the new one is in the same place.
-  if (before.length !== after.length || inMovedBlock.size > 0 || places.some((place, index) => place >= 0 && place !== index)) return null;
+  if (before.length !== after.length || inMovedBlock.size > 0 || [...slots].some(([slot, now]) => slot !== now) || places.some((place, index) => place >= 0 && place !== index)) return null;
   const [used, usedNow] = [one, other].map(({ references }) => new Map(references.map(({ index, to }) => [index, to])));
   const texts = new Map<string, OtherText>();
   const calls = new Set<number | null>();

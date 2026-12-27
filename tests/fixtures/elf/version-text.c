@@ -28,3 +28,7 @@ PUBLIC void compares(int a) { if (a > PICK(40, 50)) report(a, "large", 3, VERSIO
 // Another text, in two functions only.
 PUBLIC void hello(int a) { report(a, PICK("hello", "good morning"), 4, "x"); }
 PUBLIC void hello_twice(int a) { ext(a + 1); report(a, PICK("hello", "good morning"), 5, "x"); }
+// The version, and a variable in another place of the stack.
+PUBLIC __attribute__((naked)) void moves_variable(void) {
+  __asm__("sub $0x28, %%rsp\n movl $7, " PICK("0x8", "0x10") "(%%rsp)\n lea " PICK("0x8", "0x10") "(%%rsp), %%rdi\n lea %0, %%rcx\n call report@PLT\n add $0x28, %%rsp\n ret" :: "m"(*VERSION));
+}

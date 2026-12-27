@@ -167,7 +167,7 @@ test("a variable of the thread that moved is not a change", async () => {
 test("the functions where only the same text is another one are one change", async () => {
   const [old, next] = [await open("version-text-old.so"), await open("version-text-new.so")];
   const changes = compareVersions(old, next, matchVersions(old, next));
-  expect(changes.flatMap((change) => (change.kind === "function" ? [old.names.ofFunction(change.from!)] : []))).toEqual(["other_call", "compares", "hello", "hello_twice"]);
+  expect(changes.flatMap((change) => (change.kind === "function" ? [old.names.ofFunction(change.from!)] : []))).toEqual(["other_call", "compares", "hello", "hello_twice", "moves_variable"]);
   expect(changes.flatMap((change) => (change.kind === "functions" ? [{ text: change.text, names: change.pairs.map(({ from }) => old.names.ofFunction(from)) }] : []))).toEqual([
     { text: { from: "version 3.46.0", to: "version 3.46.1" }, names: ["version_only", "with_line", "two_lines"] },
   ]);
