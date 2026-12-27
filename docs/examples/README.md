@@ -9,8 +9,14 @@ with the fix, and finds the function.
 | [002](002-heap-overflow-in-dwm.md) | CVE-2024-30051 | `dwmcore.dll` | 177 | `CCommandBuffer::Initialize` | 3 |
 | [003](003-two-bugs-in-clfs.md) | CVE-2024-49138 | `clfs.sys` | 65 | `LoadContainerQ` and `WriteMetadataBlock` | 1 and 3 |
 | [004](004-two-fixes-in-afd.md) | CVE-2024-38193 | `afd.sys` | 20 | `AfdConnect`, or the functions of registered I/O | 2, or 5 and 7 |
+| [005](005-one-missing-check-in-afd.md) | CVE-2023-21768 | `afd.sys` | 1 | `AfdNotifyRemoveIoCompletion` | 1 |
+| [006](006-wrong-type-in-mskssrv.md) | CVE-2023-36802 | `mskssrv.sys` | 2 | `FSRendezvousServer::FindObject` | 2 |
+| [007](007-kernel-only-door-in-appid.md) | CVE-2024-21338 | `appid.sys` | 2 | `AipDeviceIoControlDispatch` | 1 |
+| [008](008-copy-without-limit-in-cldflt.md) | CVE-2024-30085 | `cldflt.sys` | 17 | `HsmIBitmapNORMALOpen` | 2 |
+| [009](009-two-bugs-in-kernel-streaming.md) | CVE-2024-35250, CVE-2024-30084 | `ks.sys` | 9 | `KspPropertyHandler` and `UnserializePropertySet` | 1 and 3 |
+| [010](010-table-index-in-wldap32.md) | CVE-2024-49113 | `wldap32.dll` | 2 | `LdapChaseReferral` | 1 |
 
-Start with 001. It is the shortest, and it explains each step.
+Start with 001, which explains each step.
 
 ## Get the two builds
 
@@ -35,11 +41,12 @@ gander changes old/tcpip.sys new/tcpip.sys Ipv6pProcessOptions  # how one of the
 
 - **`New flag`** is first. Microsoft often leaves the old code next to the fix, and a flag chooses one, so that it can turn the fix off. The flags that few functions have go before the others.
 - **`New check`** is next: the function has a comparison that it did not have.
-- **The rest** can also have the fix. No flag does not mean no fix.
+- **The rest** can also have the fix. No flag does not mean no fix: 005 and 006 have none, and 005 has no new comparison either.
 
 ## How much the order helps
 
-We chose these bugs because somebody else published which function had the bug. Four are not many, and in all of them the fix has a new comparison.
+We chose these bugs because somebody else published which function had the bug. The fix is always in the first three places, except one of the two possible ones in 004.
+Ten updates are not many, and in most of them only a few functions changed. An update with hundreds of changes is harder, and 002 is the only one here.
 
-`New check` alone already put the fix near the start: 1, 2, 3 and 4, and 1. In 002 that was luck, because 98 functions have one and their addresses gave the order.
+In 001 to 004 we also measured the list without the flags. `New check` alone already put the fix near the start: 1, 2, 3 and 4, and 1. In 002 that was luck, because 98 functions have one and their addresses gave the order.
 The flag says which changes go together, and it puts the 3 functions of that fix before 94 of another change. In 003 and 004 it moves some of them one place or two, up or down.

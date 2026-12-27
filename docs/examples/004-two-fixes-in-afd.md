@@ -62,4 +62,4 @@ So a function can have a flag that the list does not say. When `DriverEntry` has
 
 The update changed both. `gander changes` shows what changed, and it cannot say which change has which CVE.
 
-Back to [all the examples](README.md)
+Next: [005, one missing check](005-one-missing-check-in-afd.md)
