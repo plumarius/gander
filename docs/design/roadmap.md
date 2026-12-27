@@ -1,12 +1,14 @@
 # Roadmap
 
+The work is in the [issues](https://github.com/plumarius/gander/issues), in one [milestone](https://github.com/plumarius/gander/milestones) for each goal. This page says the order and the reasons.
+
 ## Now
 
-1. `gander run` on Linux without Docker, with our own QEMU. We publish it with its programs for Linux, so nobody has to build it.
-2. Compare two builds of a DLL of Windows: names from PDBs, and the functions with a new feature flag first
+1. [First release](https://github.com/plumarius/gander/milestone/1): install gander with one command, and `gander run` on Linux without Docker. We publish our QEMU, so nobody has to build it.
+2. [Compare two builds of a DLL](https://github.com/plumarius/gander/milestone/2) of Windows: names from PDBs, and the functions with a new feature flag first
    ([ADR 0023](../adr/0023-formats-systems-and-processors.md)).
 
-Not now: running or debugging programs for Windows, the kernels of Windows and Linux, Mach-O and ARM64.
+[Not now](https://github.com/plumarius/gander/milestone/8): running or debugging programs for Windows, the kernels of Windows and Linux, Mach-O and ARM64.
 
 ## All the work
 
