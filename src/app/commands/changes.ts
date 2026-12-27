@@ -1,4 +1,4 @@
-import { type ChangedFunction, compareVersions, type DiffLine, diffFunction, type FunctionDiff, type OpenImage, pairVersions, type VersionChange } from "../../engine/index.ts";
+import { type ChangedFunction, compareVersions, type DiffLine, diffFunction, type FunctionDiff, type OpenImage, type OtherTextChange, pairVersions, type VersionChange } from "../../engine/index.ts";
 import { type Address, hex, signedHex } from "../../shared/index.ts";
 import { instructionOf, instructionText, notesOf } from "./codeLine.ts";
 import type { CodeCommand } from "./command.ts";
@@ -38,6 +38,7 @@ export const changesCommands: Record<string, CodeCommand> = {
 };
 
 function describeChange(old: OpenImage, next: OpenImage, change: VersionChange): Row {
+  if (change.kind === "functions") return describeAlike(change);
   const { kind, from, to } = change;
   const item = (opened: OpenImage, at: Address | null) => {
     const name = at === null ? null : kind === "function" ? opened.names.ofFunction(at) : opened.names.at(at);
@@ -46,7 +47,15 @@ function describeChange(old: OpenImage, next: OpenImage, change: VersionChange):
   return { change: from === null ? "new" : to === null ? "gone" : "changed", kind, old: item(old, from), new: item(next, to), note: noteOf(old, next, change) };
 }
 
-function noteOf(old: OpenImage, next: OpenImage, change: VersionChange): string | null {
+/** How many of the functions of one row have their addresses in the text. The JSON has all. */
+const MAX_ALIKE = 3;
+
+function describeAlike({ text, pairs }: OtherTextChange): Row {
+  const item = (all: readonly Address[]) => new Item(all.map(hex), `${all.slice(0, MAX_ALIKE).map(hex).join(", ")}${all.length > MAX_ALIKE ? `, and ${all.length - MAX_ALIKE} more` : ""}`);
+  return { change: "changed", kind: "functions", old: item(pairs.map(({ from }) => from)), new: item(pairs.map(({ to }) => to)), note: `Only another text in these ${pairs.length} functions: ${quoteShort(text.from)} -> ${quoteShort(text.to)}. A number in the same call, such as the line of the source, can be another one too` };
+}
+
+function noteOf(old: OpenImage, next: OpenImage, change: Exclude<VersionChange, OtherTextChange>): string | null {
   if (change.kind === "string") return change.text;
   if (change.from === null || change.to === null) return null;
   if (change.kind === "function") return [...signsOf(change.what), `${change.same} of ${change.count} instructions are the same${change.added === 0 ? "" : `, and ${change.added} new`}${change.isSure ? "" : ". It is probably this function"}`].join(". ");
@@ -58,10 +67,11 @@ function noteOf(old: OpenImage, next: OpenImage, change: VersionChange): string 
 /** How many of each sign a row has. The diff of the function has all. */
 const MAX_SIGNS = 3;
 const MAX_TEXT = 40;
+const quoteShort = (text: string) => JSON.stringify(text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}...` : text);
 
 function signsOf({ checks, limits, uses, offsets }: ChangedFunction["what"]): string[] {
   const list = (title: string, all: readonly string[]) => (all.length === 0 ? [] : [`${title}: ${all.slice(0, MAX_SIGNS).join(", ")}${all.length > MAX_SIGNS ? `, and ${all.length - MAX_SIGNS} more` : ""}`]);
-  const textOf = ({ kind, text }: (typeof uses)[number]) => (kind === "import" ? text : JSON.stringify(text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}...` : text));
+  const textOf = ({ kind, text }: (typeof uses)[number]) => (kind === "import" ? text : quoteShort(text));
   return [
     ...list("New check", checks),
     ...list("Other number", limits),

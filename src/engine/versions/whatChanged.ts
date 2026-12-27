@@ -3,6 +3,7 @@ import type { OpenImage } from "../openImage.ts";
 import { type CodeShape, contentOf } from "./codeShape.ts";
 import { fieldOf, textWithoutField } from "./fields.ts";
 import { kindOfJump, NEAR } from "./jumps.ts";
+import { onlyText, type OtherText } from "./onlyText.ts";
 import type { Instruction, PairedLines } from "./pairLines.ts";
 import { isSource } from "./sourceLines.ts";
 import { slotOf } from "./stackSlots.ts";
@@ -17,9 +18,12 @@ export interface WhatChanged {
   uses: readonly { kind: "import" | "text"; text: string }[];
   /** All that changed is how far from a pointer it reads or writes. null: something else changed too. */
   offsets: readonly { from: number; to: number }[] | null;
+  /** All that changed is this text. null: something else changed too. */
+  text: OtherText | null;
 }
 
-export function whatChanged(old: OpenImage, next: OpenImage, one: CodeShape, other: CodeShape, { before, after, places, changed }: PairedLines): WhatChanged {
+export function whatChanged(old: OpenImage, next: OpenImage, one: CodeShape, other: CodeShape, lines: PairedLines): WhatChanged {
+  const { before, after, places, changed } = lines;
   const kept = new Set(places.filter((place, index) => place >= 0 && !changed.has(index)));
   const gone = before.flatMap((_, index) => (places[index]! < 0 || changed.has(index) ? [index] : []));
   const added = after.flatMap((_, index) => (kept.has(index) ? [] : [index]));
@@ -43,6 +47,7 @@ export function whatChanged(old: OpenImage, next: OpenImage, one: CodeShape, oth
       return isSource(text!) ? [] : [{ kind: kind as "import" | "text", text: text! }];
     }),
     offsets: added.length === gone.length ? offsetsOf(gone.map((index) => [before[index]!, after[places[index]!]])) : null,
+    text: onlyText(old, next, one, other, lines),
   };
 }
 

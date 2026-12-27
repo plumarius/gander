@@ -4,6 +4,7 @@ import { findStrings } from "../search/strings.ts";
 import { alignCode } from "./alignCode.ts";
 import { changedData, type DataChange } from "./changedData.ts";
 import type { Matches } from "./matchVersions.ts";
+import type { OtherText } from "./onlyText.ts";
 import { pairLines } from "./pairLines.ts";
 import { textWithoutBuild } from "./sourceLines.ts";
 import { Targets } from "./targets.ts";
@@ -12,9 +13,13 @@ import { type WhatChanged, whatChanged } from "./whatChanged.ts";
 /** `same`: how many instructions are, of the `count` of the old one, and `added` are new. `isSure`: the two are the same function. */
 export interface ChangedFunction { kind: "function"; from: Address; to: Address; same: number; count: number; added: number; isSure: boolean; what: WhatChanged }
 
+/** Functions where only the same text is another one. */
+export interface OtherTextChange { kind: "functions"; from: null; to: null; text: OtherText; pairs: readonly { from: Address; to: Address }[] }
+
 /** Something that is not the same in two versions of a file. */
 export type VersionChange =
   | ChangedFunction
+  | OtherTextChange
   | DataChange
   | { kind: "function"; from: Address; to: null }
   | { kind: "function"; from: null; to: Address }
@@ -34,13 +39,15 @@ export function compareVersions(old: OpenImage, next: OpenImage, matches: Matche
     const isSame = same === count && added === 0 && inMovedBlock.size === 0 && [...slots].every(([slot, now]) => slot === now);
     return isSame ? [] : [{ kind: "function", from, to, same, count, added, isSure: why !== "alike" && why !== "facts", what: whatChanged(old, next, one, other, lines) }];
   });
+  const { alone, alike } = joinAlike(changed);
   const isByFacts = (from: Address) => matches.functions.get(from)!.why === "facts";
   const taken = new Set([...matches.functions.values()].map(({ to }) => to));
   const [gone, added] = withoutEqual([...matches.old].filter(([at]) => !matches.functions.has(at)), [...matches.next].filter(([at]) => !taken.has(at)), ([, { key }]) => key);
   const [goneTexts, addedTexts] = withoutEqual(findStrings(old, ""), findStrings(next, ""), ({ text }) => textWithoutBuild(text));
   return [
-    ...inOrder(changed.filter(({ from }) => !isByFacts(from))),
-    ...inOrder(changed.filter(({ from }) => isByFacts(from))), // there are many, and the compiler changed most of their code
+    ...inOrder(alone.filter(({ from }) => !isByFacts(from))),
+    ...inOrder(alone.filter(({ from }) => isByFacts(from))), // there are many, and the compiler changed most of their code
+    ...alike,
     ...gone.map(([from]): VersionChange => ({ kind: "function", from, to: null })),
     ...added.map(([to]): VersionChange => ({ kind: "function", from: null, to })),
     ...changedData(old, next, matches, targets),
@@ -49,8 +56,18 @@ export function compareVersions(old: OpenImage, next: OpenImage, matches: Matche
   ];
 }
 
-/** A field that moved in the struct changes all the functions that use it. */
+/** A field that moved in the struct changes all the functions that use it, and a new version text those that write it. */
 const MANY = 3;
+
+/** One change for all the functions where only the same text is another one. They would hide the others. */
+function joinAlike(changed: readonly ChangedFunction[]): { alone: ChangedFunction[]; alike: OtherTextChange[] } {
+  const groups = Map.groupBy(changed, ({ what: { text } }) => (text === null ? "" : JSON.stringify(text)));
+  const isAlone = ({ length }: { length: number }, key: string) => key === "" || length < MANY;
+  return {
+    alone: [...groups].flatMap(([key, all]) => (isAlone(all, key) ? all : [])),
+    alike: [...groups].flatMap(([key, all]) => (isAlone(all, key) ? [] : [{ kind: "functions", from: null, to: null, text: all[0]!.what.text!, pairs: all.map(({ from, to }) => ({ from, to })) }])),
+  };
+}
 
 /** First those with a new comparison, which is what most fixes of a bug add. Last those where only the fields moved, as in many other functions. */
 function inOrder(changed: readonly ChangedFunction[]): ChangedFunction[] {

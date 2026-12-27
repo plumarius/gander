@@ -46,7 +46,7 @@ test("a number of the data and the function of a call are changes too", async ()
   // `start` calls 0x12c0 at 0x136a, and now it calls 0x1290 there.
   const call = await open("rebuilt-old.so", { 0x136b: [0x21, 0xff, 0xff, 0xff] });
   const matches = matchVersions(old, call);
-  expect(compareVersions(old, call, matches)).toContainEqual({ kind: "function", from: address(0x12f0n), to: address(0x12f0n), same: 45, count: 46, added: 1, isSure: true, what: { checks: [], limits: [], uses: [], offsets: null } });
+  expect(compareVersions(old, call, matches)).toContainEqual({ kind: "function", from: address(0x12f0n), to: address(0x12f0n), same: 45, count: 46, added: 1, isSure: true, what: { checks: [], limits: [], uses: [], offsets: null, text: null } });
   expect(diffFunction(old, call, matches, address(0x12f0n), address(0x12f0n)).lines.filter((line) => line.in !== "both").map((line) => [line.in, line.row.text.operands])).toEqual([["old", "0x12c0"], ["new", "0x1290"]]);
 });
 
@@ -104,13 +104,13 @@ test("each changed function says what is new in it, and those with a new compari
   const found = changes.flatMap((change) => (change.kind === "function" && "what" in change ? [[old.names.ofFunction(change.from), change.what]] : []));
   const offsets = [{ from: 8, to: 16 }];
   expect(found).toEqual([
-    ["copies", { checks: ["cmp edx, 0x1000 (jbe)"], limits: [], uses: [{ kind: "text", text: "chunk of %d bytes is too long" }, { kind: "import", text: "say" }], offsets: null }],
-    ["limits", { checks: ["cmp edi, 0x201 (jb)"], limits: [], uses: [], offsets: null }],
-    ["edge", { checks: ["cmp edi, esi (jl)"], limits: [], uses: [], offsets: null }],
-    ["number", { checks: [], limits: [], uses: [], offsets: null }],
-    ["grows", { checks: [], limits: ["cmp edi, 0x20 -> 0x30"], uses: [], offsets: null }],
-    ["element", { checks: [], limits: [], uses: [], offsets: [{ from: 0x50, to: 0x4c }] }],
-    ["field_a", { checks: [], limits: [], uses: [], offsets }], ["field_b", { checks: [], limits: [], uses: [], offsets }], ["field_c", { checks: [], limits: [], uses: [], offsets }],
+    ["copies", { checks: ["cmp edx, 0x1000 (jbe)"], limits: [], uses: [{ kind: "text", text: "chunk of %d bytes is too long" }, { kind: "import", text: "say" }], offsets: null, text: null }],
+    ["limits", { checks: ["cmp edi, 0x201 (jb)"], limits: [], uses: [], offsets: null, text: null }],
+    ["edge", { checks: ["cmp edi, esi (jl)"], limits: [], uses: [], offsets: null, text: null }],
+    ["number", { checks: [], limits: [], uses: [], offsets: null, text: null }],
+    ["grows", { checks: [], limits: ["cmp edi, 0x20 -> 0x30"], uses: [], offsets: null, text: null }],
+    ["element", { checks: [], limits: [], uses: [], offsets: [{ from: 0x50, to: 0x4c }], text: null }],
+    ["field_a", { checks: [], limits: [], uses: [], offsets, text: null }], ["field_b", { checks: [], limits: [], uses: [], offsets, text: null }], ["field_c", { checks: [], limits: [], uses: [], offsets, text: null }],
   ]);
   expect(changes.flatMap((change) => (change.kind === "string" ? [change.text] : []))).toEqual(["chunk of %d bytes is too long"]);
 });
@@ -162,4 +162,13 @@ test("a variable of the thread that moved is not a change", async () => {
   const listed = compareVersions(old, next, matches).map(({ from }) => text(from));
   expect(listed).not.toContain("0x401000");
   expect(listed).not.toContain("0x401013");
+});
+
+test("the functions where only the same text is another one are one change", async () => {
+  const [old, next] = [await open("version-text-old.so"), await open("version-text-new.so")];
+  const changes = compareVersions(old, next, matchVersions(old, next));
+  expect(changes.flatMap((change) => (change.kind === "function" ? [old.names.ofFunction(change.from!)] : []))).toEqual(["other_call", "compares", "hello", "hello_twice"]);
+  expect(changes.flatMap((change) => (change.kind === "functions" ? [{ text: change.text, names: change.pairs.map(({ from }) => old.names.ofFunction(from)) }] : []))).toEqual([
+    { text: { from: "version 3.46.0", to: "version 3.46.1" }, names: ["version_only", "with_line", "two_lines"] },
+  ]);
 });
