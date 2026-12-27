@@ -72,6 +72,17 @@ vectors, `long double` or `__int128`. Results are only the hidden address for a 
 Mach-O adds: the entry is `main` itself, imports with a number to add, addresses of imports in the data, pointers that the system signs,
 data inside the code with its place and size, and symbols without a size and without a kind.
 
+## `changes` on two versions of `uDWM.dll`
+
+`changes.ts` pairs the functions of two builds. The names that the two PDBs have once are the reference.
+
+| Builds | Pairs without names: right, wrong, missed | With the names: right, missed | Functions that changed, with names |
+|---|---|---|---|
+| 26100.32230 and 26100.10253 | 4,114, 11, 336 | 4,443, 18 | 1,175, and 279 have a new check |
+| 26100.10253 and 28000.3784 | 3,336, 35, 880 | 4,231, 20 | 3,586, and 686 have a new check |
+
+The pairs are good. The list is too long to read, because these builds are far apart. With names, gander pairs by the name, so that column only shows that nothing gets in its way.
+
 ## What it does not show
 
 - The dyld cache, kernels, UEFI and ARM64EC. No file of these was read.
