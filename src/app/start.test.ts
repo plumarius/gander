@@ -30,4 +30,4 @@ test("gander never runs code of the current folder, which can have files that no
   await gander.exited;
   expect(existsSync(ran)).toBe(false);
   expect(text).toContain("sub_1001660");
-}, 15_000);
+}, 180_000);

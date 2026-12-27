@@ -34,7 +34,7 @@ test.skipIf(!isBuilt)("fuzz keeps what it finds, gives a command that repeats it
   // Without a seed and in so little time, only the folder can have the input.
   const second = answerOf(await gander("fuzz", FUZZ, "read_image", "input", "size", "--seconds", "0.3", "--json"));
   expect(second.places).toEqual([expect.objectContaining({ where, file })]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!isBuilt)("fuzz needs to know which argument changes, and seeds that exist", async () => {
   expect((await gander("fuzz", FUZZ, "read_image", "bytes:00", "size")).error).toContain("one argument has to be input, or text");

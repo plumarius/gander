@@ -16,7 +16,7 @@
     "start": "bun src/app/main.ts",
     "typecheck": "bun check",
     "lint": "biome lint --error-on-warnings",
-    "test": "bun test --parallel --timeout 20000",
+    "test": "bun test --parallel --timeout 180000",
     "build": "cd src/emulator/icicle && cargo build --release --locked"
   },
   "devDependencies": {

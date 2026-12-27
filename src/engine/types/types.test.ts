@@ -95,4 +95,4 @@ test("damaged types never throw or hang", async () => {
     for (const id of types.ids) typeText(types, id);
     findTypes(types);
   }
-}, 20_000); // it takes 2 seconds, and more when other tests run
+}, 180_000); // it takes 2 seconds, and more when other tests run

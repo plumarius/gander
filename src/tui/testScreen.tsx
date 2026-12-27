@@ -32,7 +32,8 @@ export async function openScreen(fixture: string, size = { width: 110, height: 2
   const test = await testRender(<App project={project} />, { ...size, exitOnCtrlC: false });
 
   const text = async () => {
-    await act(async () => { await test.renderOnce(); await test.renderer.idle(); }); // the screen cannot be read while its output goes out
+    await act(async () => { await test.renderOnce(); });
+    await test.renderer.idle(); // the screen cannot be read while its output goes out, and the end of act can draw again
     return test.captureCharFrame();
   };
   /** Waits until the screen shows something, and gives the screen. */

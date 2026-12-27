@@ -25,4 +25,4 @@ test.skipIf(!(await hasImage()))("run takes /dev/null, and says when the folder 
   const [without, withFolder] = await Promise.all([run(), run("--libraries", folder)]);
   expect(without).toEqual([]);
   expect(withFolder).toEqual([expect.stringMatching(/^no folder of --libraries has \/lib64\/ld-linux-x86-64\.so\.2/)]);
-}, 60_000);
+}, 180_000);

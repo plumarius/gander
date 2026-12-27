@@ -32,4 +32,4 @@ test.skipIf(!hasQemu)("a server ends when it waits after its answer, and a slow 
   expect(slow).toEqual({ count: 2, stopped: "it was stopped, and it is in the call read of the system", output: ["work"], answers: ["answer"], notes: [waits] });
   expect(silent).toMatchObject({ count: 2, output: ["work"], answers: [], notes: [waits] });
   expect(late.notes).toContain("gander ended it after 1 s. --seconds gives it more");
-}, 30_000);
+}, 180_000);

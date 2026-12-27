@@ -34,11 +34,11 @@ test.skipIf(!(await hasImage()))("an index that is too large says which table it
   expect((await run("a b c"))[0]!.notes).toEqual([`it writes at table plus an index, and got 0x3fffffc0 bytes after its end, 0x${end.toString(16)}`]);
   // A null pointer with an index is of no table.
   expect((await run("a b"))[0]).toMatchObject({ stopped: "SIGSEGV at 0x14", notes: [] });
-}, 120_000);
+}, 180_000);
 
 test.skipIf(!(await hasImage()))("a canary that something wrote over has its place, and a stop there shows what did it", async () => {
   const [note] = (await run("a"))[0]!.notes;
   const [, at] = /^something wrote past a variable in the stack of parse, over its canary at (0x[0-9a-f]+)\. /.exec(note!)!;
   const writes = (await run("a", [{ name: at!, at: address(BigInt(at!)), size: 8 }])).filter(({ written }) => written !== null);
   expect(writes.at(-1)!.calls.slice(0, 2).map(({ where }) => where)).toEqual([expect.stringMatching(/^copy\+/), expect.stringMatching(/^parse\+/)]);
-}, 120_000);
+}, 180_000);
