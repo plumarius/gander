@@ -60,9 +60,8 @@ function inOrder(changed: readonly ChangedFunction[]): ChangedFunction[] {
   const uses = new Map<string, number>();
   const keyOf = ({ from, to }: { from: number; to: number }) => `${from} ${to}`;
   for (const { what } of changed) for (const each of what.offsets ?? []) uses.set(keyOf(each), (uses.get(keyOf(each)) ?? 0) + 1);
-  const flagCounts = new Map<string, number>();
-  for (const flag of changed.flatMap(({ flags }) => flags)) flagCounts.set(flag, (flagCounts.get(flag) ?? 0) + 1);
-  const flags = [...flagCounts.keys()].toSorted((a, b) => flagCounts.get(a)! - flagCounts.get(b)! || (a < b ? -1 : 1));
+  const byFlag = Map.groupBy(changed.flatMap(({ flags }) => flags), (flag) => flag);
+  const flags = [...byFlag.keys()].toSorted((a, b) => byFlag.get(a)!.length - byFlag.get(b)!.length || (a < b ? -1 : 1));
   const placeOf = ({ flags: own, what: { checks, offsets } }: ChangedFunction) => {
     if (own.length > 0) return Math.min(...own.map((flag) => flags.indexOf(flag)));
     return flags.length + (checks.length > 0 ? 0 : offsets?.every((each) => uses.get(keyOf(each))! >= MANY) ? 2 : 1);

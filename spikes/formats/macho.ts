@@ -34,8 +34,8 @@ export function loadMacho(bytes: Uint8Array): Loaded {
   const place = (address: bigint) => { const s = segments.find((each) => address >= each.address && address < each.address + each.stored); return s ? Number(s.offset + address - s.address) : -1; };
   const inCode = (address: bigint) => sections.some((s) => address >= s.address && address < s.address + s.size && (s.flags & 0x80000000) !== 0);
   const cursor = (start: number) => { let o = start; return { get at() { return o; }, byte: () => u8(o++), text: () => { const t = text(o); o += new TextEncoder().encode(t).length + 1; return t; },
-    uleb() { let v = 0n, s = 0n, b: number; do { b = BigInt(u8(o++)); v |= (b & 0x7fn) << s; s += 7n; } while (b & 0x80n); return v; },
-    sleb() { let v = 0n, s = 0n, b: number; do { b = BigInt(u8(o++)); v |= (b & 0x7fn) << s; s += 7n; } while (b & 0x80n); return b & 0x40n ? v - (1n << s) : v; } }; };
+    uleb() { let v = 0n, s = 0n, b: bigint; do { b = BigInt(u8(o++)); v |= (b & 0x7fn) << s; s += 7n; } while (b & 0x80n); return v; },
+    sleb() { let v = 0n, s = 0n, b: bigint; do { b = BigInt(u8(o++)); v |= (b & 0x7fn) << s; s += 7n; } while (b & 0x80n); return b & 0x40n ? v - (1n << s) : v; } }; };
 
   // Symbols
   const symbols: Image["symbols"][number][] = [];
