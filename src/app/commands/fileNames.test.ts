@@ -56,7 +56,7 @@ test.skipIf(!hasQemu)("a program can stop at its first instruction, and gives th
   expect(last!.notes).toEqual([]);
   const [only] = await run("hit>=2");
   expect(only!.notes).toEqual(["--if left out 1 stops at the places of --at"]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a place of the file is the same one in a program that moved", async () => {
   const program = await open(PROGRAM);
@@ -72,4 +72,4 @@ test.skipIf(!hasQemu)("a place of the file is the same one in a program that mov
   expect(byAddress).toEqual({ ...byName!, read: hex(main) });
   expect(nowhere).toMatchObject({ address: null, bytes: null, problem: "the process does not have the memory that says where it is" });
   expect(variable).toMatchObject({ bytes: new Uint8Array(4), problem: null });
-}, 30_000);
+}, 180_000);

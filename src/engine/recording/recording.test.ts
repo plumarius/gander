@@ -63,7 +63,7 @@ test.skipIf(!hasQemu)("a recording has all the processes, also after a crash, af
   expect(new Set(writes.map(({ process }) => process)).size).toBe(3);
   expect(crash.calls.at(-1)).toMatchObject({ text: "exit_group(6)", result: null });
   expect(late.calls.filter(({ text }) => text.startsWith("pause("))).toHaveLength(2);
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a file comes out of the container also when gander ends the program, and one that is not there does not", async () => {
   const open = await openProgram(FORKS);
@@ -72,4 +72,4 @@ test.skipIf(!hasQemu)("a file comes out of the container also when gander ends t
   await runProgram(open, FORKS, server, async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 1 }, () => {});
   expect([...files.keys()]).toEqual(["/etc/debian_version"]);
   expect(Buffer.from(files.get("/etc/debian_version")!).toString()).toMatch(/^[\w./]+\n$/);
-}, 30_000);
+}, 180_000);

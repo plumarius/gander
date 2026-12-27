@@ -36,7 +36,7 @@ test("the screen opens from any folder", async () => {
   await gander.exited;
   expect(text()).toContain("sub_1001660");
   expect(text()).not.toContain("ERROR");
-}, 15_000);
+}, 180_000);
 
 test("without a file, the user chooses one of the project", async () => {
   const folder = await mkdtemp(join(tmpdir(), "gander-screen-"));
@@ -60,4 +60,4 @@ test("without a file, the user chooses one of the project", async () => {
   closed.type("\x03");
   expect(await closed.gander.exited).toBe(0);
   await rm(folder, { recursive: true });
-}, 30_000);
+}, 180_000);

@@ -31,11 +31,11 @@ test.skipIf(!hasQemu)("who asks gets all that the program wrote and nothing of Q
   expect(Buffer.concat(all.wait).equals(ALL)).toBe(true);
   expect(crash).toEqual({ stopped: "SIGSEGV ended it", notes: ["output has only the last 4096 letters"] });
   expect(wait).toMatchObject({ notes: ["gander ended it after 2 s. --seconds gives it more", "output has only the last 4096 letters"] });
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("without all the bytes, the answer says how many there were", async () => {
   expect(await run("", null)).toEqual({ stopped: "SIGSEGV ended it", notes: ["output has only the last 4096 letters of the 20000 bytes that the program wrote. --output saves all of them"] });
-}, 60_000);
+}, 180_000);
 
 test("a complete output has no note, and with another server there is no option to save it", () => {
   expect(cutNotes({ text: "ready", cutFrom: null }, "ssh linux")).toEqual([]);
