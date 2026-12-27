@@ -6,6 +6,7 @@ it reads files, emulates one function, and debugs programs on Linux.
 - [What it does](docs/design/product.md)
 - [Roadmap](docs/design/roadmap.md)
 - [Decisions](docs/adr/)
+- [Example: find what a Windows update fixed](docs/examples/windows-update.md)
 
 ## Try it
 
