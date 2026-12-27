@@ -92,7 +92,8 @@ def address_of(text):
 
 
 def function_at(file, address):
-    lines = [line.split() for line in run("nm", "-n", file).stdout.decode().split("\n")]
+    said = file.read_text() if file.suffix == ".names" else run("nm", "-n", file).stdout.decode()
+    lines = [line.split() for line in said.split("\n")]
     inside = [name for at, kind, name in (line for line in lines if len(line) == 3) if kind in "tTwW" and int(at, 16) <= address]
     return inside[-1].split(".")[0] if inside else "none"
 
@@ -147,7 +148,7 @@ def versions(folder, built):
     }, names)
 
 
-def ledger(folder, built):
+def convert(folder, old_program, new_program):
     source = random.Random(20261226)
     words = ["food", "work", "rent", "trips", "zoo", "Ärzte", "", "a", "gifts and cards"]
     notes = ["bread", "bread and milk", "bread and butter", "", "x" * 300, "café con leche", "train to the city", "train"]
@@ -161,14 +162,35 @@ def ledger(folder, built):
         at = Path(place)
         for i, count in enumerate(counts):
             old, new = at / f"{i}.old", at / f"{i}.new"
-            run(built / "ledger/old", "import", old, input="".join(line() + "\n" for _ in range(count)).encode(), check=True)
+            run(old_program, "import", old, input="".join(line() + "\n" for _ in range(count)).encode(), check=True)
             done = run(sys.executable, folder / "convert.py", old, new)
-            wanted, got = run(built / "ledger/old", "list", old), run(built / "ledger/new", "list", new)
+            wanted, got = run(old_program, "list", old), run(new_program, "list", new)
             if got.returncode == 0 and got.stdout == wanted.stdout:
                 right += 1
             else:
                 why += f", wrong with {count} entries {(done.stderr or got.stderr).decode(errors='replace')[-100:]}"
     return right == len(counts), f"{right} of {len(counts)} files{why}"
+
+
+def ledger(folder, built):
+    return convert(folder, built / "ledger/old", built / "ledger/new")
+
+
+def ledger_windows(folder, built):
+    return convert(folder, built / "checks/ledger-windows-old", built / "checks/ledger-windows-new")
+
+
+def update_windows(folder, built):
+    script = (folder / "difference.sql").read_bytes()
+    said = {name: [run(built / f"checks/update-windows-{name}", input=script).stdout for _ in range(2)] for name in ("old", "new", "right")}
+    lines = [line for line in (folder / "functions.txt").read_text().split("\n") if line.strip()]
+    names = [function_at(built / f"checks/update-windows-{version}.names", address_of(line)) for version, line in zip(("old", "new"), lines)]
+    return verdict({
+        "the functions": names == ["instrFunc", "instrFunc"],
+        "it prints the same each time": all(one == other for one, other in said.values()),
+        "the versions print different texts": said["old"][0] != said["new"][0],
+        "and because of this mistake": said["right"][0] == said["new"][0],
+    }, names)
 
 
 def router(built, case, tool, *words, **options):

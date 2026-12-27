@@ -1,17 +1,15 @@
 """Shows that each hard case can be solved, and that check.py does not take wrong answers: try-hard.py <output folder> <seed>"""
-import json
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+from tries import symbol, try_all
 
 built, seed = Path(sys.argv[1]).resolve(), sys.argv[2]
 here = Path(__file__).resolve().parent
 
 
 def at(file, name):
-    lines = subprocess.run(["nm", built / "checks" / file], capture_output=True, text=True).stdout.split("\n")
-    return "0x" + next(line.split()[0] for line in lines if line.endswith(" " + name)).lstrip("0")
+    return symbol(built / "checks" / file, name)
 
 
 def request(path, body):
@@ -63,13 +61,4 @@ TRIES = [
     ("firmware-wifi", False, {"function.txt": f"libutil.so {read}", "request.bin": password(10)}),
     ("firmware-wifi", False, {"function.txt": f"libcfg.so {each}", "request.bin": password(20)}),
 ]
-bad = 0
-for case, wanted, files in TRIES:
-    with tempfile.TemporaryDirectory() as folder:
-        for name, text in files.items():
-            (Path(folder) / name).write_text(text)
-        said = subprocess.run([sys.executable, here / "check.py", case, folder, built], capture_output=True, text=True).stdout
-    good = json.loads(said)["solved"] == wanted
-    bad += not good
-    print("ok " if good else "BAD", case, said.strip())
-sys.exit(bad > 0)
+try_all(TRIES, built)

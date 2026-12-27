@@ -213,5 +213,25 @@
     "built": "firmware-wifi",
     "files": [],
     "question": "rootfs is a part of the firmware of a router. usr/sbin/webd is its web server: inetd runs it as webd <settings> <new settings>, with one HTTP request in its standard input. etc/settings has the settings of this router, so you know its session. usr/sbin/wifid <settings> starts the wifi with them, and usr/sbin/cfgtool <settings> <key> shows one. Some users say that after they change the password of the wifi in the web page, the wifi has another password. The cause is that two libraries do not agree. Write two files. request.bin is a request for webd that saves a password for which wifid then uses another one, with these settings. All the letters of that password but one must be from a to z, from A to Z or from 0 to 9. function.txt has the library and the address of a function that you would change to fix it, as in its symbol table, such as libx.so 0x1000."
+  },
+  {
+    "name": "ledger-windows",
+    "level": 4,
+    "source": "ours",
+    "about": "C++ for Windows, two versions of a file format",
+    "system": "windows",
+    "built": "ledger-windows",
+    "files": [],
+    "question": "old.exe and new.exe are two versions of an account book: old add book.old 2026-12-25 -1250 food \"bread and milk\", and old list book.old. Each version has its own file format, and new does not open the files of old. Write convert.py, for Python 3 with only its standard library: python3 convert.py <file of old> <file for new> writes the same entries in the format of new, so that new list prints what old list prints. It will be tried with other files, also empty and large ones."
+  },
+  {
+    "name": "update-windows",
+    "level": 4,
+    "source": "ours",
+    "about": "two versions of a DLL, with the changes of a real update and one more",
+    "system": "windows",
+    "built": "update-windows",
+    "files": [],
+    "question": "old.dll and new.dll are a well known database, before and after an update. The update changed many functions. One of these changes fixes a mistake that someone added to old.dll, and that no public version has: a built-in function of SQL gives a wrong result for some texts. Find it. Write two files. functions.txt has two lines: the address of the function with the mistake in old.dll, and of the same function in new.dll, such as 0x180001000. difference.sql is one short SELECT, without tables, that prints one result with old.dll and another one with new.dll, because of the mistake."
   }
 ]
