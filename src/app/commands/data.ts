@@ -1,10 +1,11 @@
-import { describeData, FileValues, findStrings, findUses, locate, placedText, sizeOfData, usesOfString, ValueLines } from "../../engine/index.ts";
+import { describeData, FileValues, findStrings, findUses, locate, type OpenImage, placedText, sizeOfData, usesOfString, ValueLines } from "../../engine/index.ts";
 import { type Address, address, hex } from "../../shared/index.ts";
 import type { CodeCommand } from "./command.ts";
 import { Item } from "../output.ts";
 import { findAddress } from "./findAddress.ts";
 import { codeUseItem, namedItem, uniqueItems, useItem, useRow } from "./items.ts";
 import { relocationItem } from "./relocations.ts";
+import { type MemoryPart, saveBytes } from "./saveBytes.ts";
 
 const commentItem = ({ at, comment }: { at: Address; comment: string }) => new Item({ address: hex(at), comment }, `${hex(at)} ${comment}`);
 
@@ -48,18 +49,18 @@ export const dataCommands: Record<string, CodeCommand> = {
     },
   },
   bytes: {
-    needs: "code",
+    needs: "code", options: ["output"],
     summary: "The bytes from a name or address, as the program has them when it starts. fileBytes is what the file has, when it is something else. Without a size, those of the thing that is there, such as a variable, a string or a whole section",
     args: "<address> [size]",
-    run: (opened, [text, sizeText]) => {
+    run: (opened, [text, sizeText], _author, { output }) => {
       const at = findAddress(opened, text!);
       if (typeof at === "object") return at;
       const size = sizeText !== undefined ? Number(sizeText) : Number(opened.image.sections.find(({ name, address }) => name === text && address === at)?.size ?? sizeOfData(opened, at));
       if (!Number.isInteger(size) || size < 1) return { problem: `${sizeText} is not a size` };
 
-      const mapping = opened.memory.mappingOf(at)!;
-      const length = Math.min(size, Number(mapping.address + mapping.size - at));
-      const rows = Array.from({ length: Math.ceil(length / WIDTH) }, (_, i) => describeData(opened, address(at + BigInt(i * WIDTH)), Math.min(WIDTH, length - i * WIDTH)));
+      const parts = partsOf(opened, at, size);
+      if (output !== null) return saveBytes(opened, output, parts, size);
+      const rows = parts.flatMap((part) => Array.from({ length: Math.ceil(part.size / WIDTH) }, (_, i) => describeData(opened, address(part.at + BigInt(i * WIDTH)), Math.min(WIDTH, part.size - i * WIDTH))));
       return withoutZeros(rows).map((row) => ({
         address: hex(row.address),
         bytes: row.bytes.length > WIDTH ? new Item(row.bytes.toHex(), `(${row.bytes.length} zeros)`) : row.bytes.toHex(),
@@ -75,6 +76,20 @@ export const dataCommands: Record<string, CodeCommand> = {
     },
   },
 };
+
+/** The memory from an address, with one part for each mapping. The next mapping can start where one ends, as in a core dump. */
+function partsOf({ memory }: OpenImage, at: Address, size: number): MemoryPart[] {
+  const parts: MemoryPart[] = [];
+  for (let [next, left] = [at, size]; left > 0;) {
+    const mapping = memory.mappingOf(next);
+    if (!mapping) break;
+    const part = { at: next, size: Math.min(left, Number(mapping.address + mapping.size - next)) };
+    parts.push(part);
+    next = address(next + BigInt(part.size));
+    left -= part.size;
+  }
+  return parts;
+}
 
 type DataRow = ReturnType<typeof describeData>;
 

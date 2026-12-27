@@ -57,7 +57,7 @@ export async function ask(command: Command, path: string, args: readonly string[
         if (problem) diagnostics.push({ part: "cache", problem });
         return again.image;
       };
-      const answer = await command.run(file.image, args, author, { path, analyzeAgain, openOther, remove: values.remove ?? false, libraries, own: values.own ?? false, headers: { folders: [...(values.headers ?? []), ...(project?.headers ?? [])], macros: [...(project?.macros ?? []), ...(values.define ?? [])] } });
+      const answer = await command.run(file.image, args, author, { path, analyzeAgain, openOther, remove: values.remove ?? false, libraries, own: values.own ?? false, output: values.output ?? null, headers: { folders: [...(values.headers ?? []), ...(project?.headers ?? [])], macros: [...(project?.macros ?? []), ...(values.define ?? [])] } });
       const problem = await file.saveTexts();
       if (problem) diagnostics.push({ part: "cache", problem });
       return answer;

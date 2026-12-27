@@ -15,7 +15,7 @@ async function open(name: string) {
   if (loaded.kind !== "loaded") throw new Error(loaded.reason);
   const opened = analyzeImage(decoder, loaded.image, await readDebugInfo(loaded.image, loaded.bytes), loaded.bytes);
   return async (command: string, ...args: string[]): Promise<readonly Row[]> => {
-    const answer = await (COMMANDS[command] as CodeCommand).run(opened, args, null as never, null as never) as Rows;
+    const answer = await (COMMANDS[command] as CodeCommand).run(opened, args, null as never, { output: null } as never) as Rows;
     return JSON.parse(JSON.stringify(answer.slice(0, 200)));
   };
 }

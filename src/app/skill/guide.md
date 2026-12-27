@@ -68,7 +68,7 @@ gander uses ./a.out recv                    # who calls it, or reads or writes a
 gander offset ./a.out 0x150 write           # who writes a member of a struct, as [rbx + 0x150]?
 gander type ./a.out sockaddr_in             # members and offsets, also of libc
 gander value ./a.out table                  # a variable with its type
-gander bytes ./a.out 0x4020 64              # 64 bytes from there, as the program has them when it starts
+gander bytes ./a.out 0x4020 64              # 64 bytes, as when it starts. --output out.bin saves them
 gander relocations ./a.out 0x4020 64        # what the loader writes there
 gander routes ./a.out parse_chunk              # how data from outside gets to it, such as from recv, getenv or exported functions
 gander routes ./a.out parse_chunk load_config  # from another function

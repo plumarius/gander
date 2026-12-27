@@ -80,6 +80,13 @@ async function main(): Promise<number> {
   if (path === undefined) return needsMore(name, usage);
   const wrongWords = wrongCount(args, command.args ?? "", name, usage) ?? wrongNumber(values);
   if (wrongWords !== null) return wrongWords;
+  const written = [values.output, values.record, ...(values.get ?? []).map((text) => text.slice(text.indexOf("=") + 1))];
+  const program = statSync(path);
+  const itself = written.find((file) => {
+    const there = file === undefined ? undefined : statSync(file, { throwIfNoEntry: false });
+    return there?.ino === program.ino && there.dev === program.dev; // also with another name
+  });
+  if (itself !== undefined) return fail(`${itself} is the program, and gander never changes it. Choose another file to write`);
 
   const diagnostics: Diagnostic[] = [];
   const answer = await (statSync(path).isDirectory() ? askProject : ask)(command, path, args, values, project, diagnostics);
