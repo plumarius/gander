@@ -1,5 +1,15 @@
 # Roadmap
 
+## Now
+
+1. `gander run` on Linux without Docker, with our own QEMU. We publish it with its programs for Linux, so nobody has to build it.
+2. Compare two builds of a DLL of Windows: names from PDBs, and the functions with a new feature flag first
+   ([ADR 0023](../adr/0023-formats-systems-and-processors.md)).
+
+Not now: running or debugging programs for Windows, the kernels of Windows and Linux, Mach-O and ARM64.
+
+## All the work
+
 1. **Spikes.** Requests and discovery (done, `spikes/evaluator`), Capstone (done,
    `spikes/instruction-decoding`), Icicle (done, `spikes/emulator`), reading PDB and DWARF (done,
    `spikes/debug-information`), other formats (done, `spikes/formats`), and ntoseye.
@@ -92,7 +102,6 @@ because QEMU does not look at its connection then. Missing:
 - Variables, `--serve` and `--send` on the screen. Only the command has them.
 - Give the changes to QEMU that others need too: links that stay in the folder of `-L`, and threads that stop at the same moment (its issue 2465).
   A person has to write them, because QEMU does not take large changes that an LLM wrote.
-- Publish our QEMU, and its programs for Linux. Then nobody has to build it, and Linux does not need Docker.
 - Steps back for programs, with `rr replay`, which has the same protocol.
 
 **System mode**, `qemu-system-x86_64 -kernel bzImage -s -S`. The trial only ran the BIOS, so try a real kernel first:
