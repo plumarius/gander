@@ -4,7 +4,7 @@
 |---|---|
 | Bug | CVE-2024-30088: a program can make the kernel write to an address that it chooses |
 | Builds | 10.0.22621.3672 (KB5037853, May 2024) -> 10.0.22621.3733 (KB5039212, June 2024) |
-| Changed functions | 283, and 4 have a new flag |
+| Changed functions | 282, and 4 have a new flag |
 | The fix is in | `AuthzBasepCopyoutInternalSecurityAttributes`, place 4, and `AuthzBasepCopyoutInternalSecurityAttributeValues`, place 3 |
 
 ## The list
@@ -13,7 +13,7 @@
 gander changes old/ntoskrnl.exe new/ntoskrnl.exe
 ```
 
-This is the kernel, with 12 MB. The command takes about a minute, and the list has 283 changed functions. The flags leave four:
+This is the kernel, with 12 MB. The command takes about a minute, and the list has 282 changed functions. The flags leave four:
 
 | Place | Function | Flags |
 |---|---|---|
