@@ -1,0 +1,64 @@
+diff --git a/src/engine/discovery/behavior.ts b/src/engine/discovery/behavior.ts
+index fdc0deb..90a08cd 100644
+--- a/src/engine/discovery/behavior.ts
++++ b/src/engine/discovery/behavior.ts
+@@ -9,9 +9,10 @@ const RSP = 4;
+ const RBP = 5;
+ const WORD = 8;
+ /** What has a value when a C function starts, with one bit for each register: rcx, rdx, rsp, rsi, rdi, r8 and r9. */
+-const GIVEN = 0b0000_0011_1101_0110;
++let GIVEN = 0b0000_0011_1101_0110;
+ /** What a function must give back as it was: rbx, rbp, r12, r13, r14 and r15. */
+-const KEPT = 0b1111_0000_0010_1000;
++let KEPT = 0b1111_0000_0010_1000;
++export const spikeBehavior = (given: number, kept: number) => void ([GIVEN, KEPT] = [given, kept]);
+ 
+ /** What one path did so far. `written` has the registers that got a value, and those that it keeps on the stack. Heights count from where `rsp` is at the start. null: gander does not know it. */
+ interface State { height: number | null; frame: number | null; written: number }
+diff --git a/src/engine/discovery/values.ts b/src/engine/discovery/values.ts
+index b1e6d23..e7b2728 100644
+--- a/src/engine/discovery/values.ts
++++ b/src/engine/discovery/values.ts
+@@ -15,7 +15,8 @@ export type Value =
+ 
+ const REGISTERS = 16;
+ /** The registers that a called function may change, with one bit for each: rax, rcx, rdx, rsi, rdi and r8 to r11. */
+-export const CHANGED_BY_CALLS = 0b0000_1111_1100_0111;
++export let CHANGED_BY_CALLS = 0b0000_1111_1100_0111;
++export const spikeChanged = (mask: number) => void (CHANGED_BY_CALLS = mask);
+ let nextId = 0;
+ 
+ /** "checked": the program compares it, and goes to `otherwise` when it is not below. "masked": it only keeps the low bits, so the real limit can be lower. */
+diff --git a/src/engine/inference/convention.ts b/src/engine/inference/convention.ts
+index 2881e36..0bdc0b7 100644
+--- a/src/engine/inference/convention.ts
++++ b/src/engine/inference/convention.ts
+@@ -56,12 +56,14 @@ const C: Convention = {
+   },
+ };
+ 
++let system: Convention = C;
++export const spikeConvention = (convention: Convention | null) => void (system = convention ?? C);
+ const CONVENTIONS = { goRegisters: GO_REGISTERS, goStack: GO_STACK };
+ 
+ /** `start`: null for a function of another file. */
+ export function conventionAt({ image }: Pick<OpenImage, "image">, start: Address | null): Convention {
+   const other = start === null ? undefined : image.conventions.get(start);
+-  return other ? CONVENTIONS[other] : C;
++  return other ? CONVENTIONS[other] : system;
+ }
+ 
+ const WORD = 8;
+diff --git a/src/engine/openImage.ts b/src/engine/openImage.ts
+index 2b01a45..b7158bf 100644
+--- a/src/engine/openImage.ts
++++ b/src/engine/openImage.ts
+@@ -58,7 +58,7 @@ export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, byte
+   const memory = new Memory(image, bytes);
+   const code = new Code(decoder, image, memory);
+   let callFrames: CallFrames | undefined;
+-  const readCallFrames = () => (callFrames ??= CallFrames.read(bytes));
++  const readCallFrames = () => (callFrames ??= (image as { frames?: CallFrames }).frames ?? CallFrames.read(bytes));
+   const functions = new Functions(code, memory, image, debug.functions, readCallFrames, edits.corrections);
+   const pointers = new PointerIndex(image, memory);
+   const entries = new NamedEntries(memory, code, image, pointers, functions);
