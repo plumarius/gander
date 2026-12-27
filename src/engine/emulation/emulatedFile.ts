@@ -16,6 +16,13 @@ export class EmulatedFile {
     readonly chosen: ReadonlyMap<Address, Address>,
   ) {}
 
+  /** The memory that the program can change: its variables, and those of the thread. */
+  get writable(): { at: Address; size: bigint }[] {
+    const { mappings, threadData } = this.open.image;
+    const variables = mappings.filter(({ permissions }) => permissions.write).map(({ address: at, size }) => ({ at: this.toProgram(at), size }));
+    return this.threadStart === null ? variables : [...variables, { at: this.threadStart, size: threadData!.distance }];
+  }
+
   /** The address in the file. null: it is not in it. */
   toImage(at: bigint): Address | null {
     const found = address(at - this.base);

@@ -19,5 +19,6 @@ The libc of the system stays out. Its functions need what the start of the progr
 - Each file has its own place for thread variables, the program first, as the system does it. `__tls_get_addr` gets where that place starts instead of the number of the file.
 - The constructors run too, those of a library after the ones of the libraries that it needs. A large program has hundreds, and they take some seconds.
 - A library built for glibc can need something that musl does not have. The function stops there and says its name.
+- The code of C++ that looks for the `catch` of an exception asks libc which files are in the memory. gander writes that list for its libc.
 - `dlopen` does not work, because nothing opens files.
 - A fuzzer still only counts the blocks of the file that has the function.

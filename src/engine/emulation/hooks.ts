@@ -7,7 +7,7 @@ import { importAddress, LIBC } from "./layout.ts";
 import type { OwnLibc } from "./ownLibc.ts";
 
 /** Their real code needs what libc prepares when the program starts, and here nothing starts it. */
-const NEED_START = ["malloc", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "__tls_get_addr"];
+const NEED_START = ["malloc", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
 
 export interface HookQuestion {
   /** The first function that runs, in the file of `open`. */
@@ -28,7 +28,7 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
   };
   const replaced = new Map(files.flatMap((file) => {
     // A name that only one library sees is not the one that the user means.
-    const found = file.open === open ? [...findOwn(open, start, file.chosen), ...functionsNamed(open, results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
+    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...functionsNamed(open, results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
     return found.map(([at, entry]) => [file.toProgram(at), entry] as const);
   }));
   const inFiles = [...replaced].map(async ([at, { name }]) => (await add(at, name, true)) || replaced.delete(at));
@@ -44,9 +44,10 @@ export const functionsGiven = ({ image }: OpenImage, names: ReadonlySet<string>)
  * The functions of a static program that are of its libc. Without `start` and the ones that work with it, because then the user wants to see the real ones.
  * The code that a program chooses for the processor, such as a fast `strlen`, reads more than it needs, which would look like a bug.
  */
-function findOwn(open: OpenImage, start: Address, chosen: ReadonlyMap<Address, Address>): Map<Address, Import> {
+function findOwn(open: OpenImage, start: Address, chosen: ReadonlyMap<Address, Address>, libc: OwnLibc): Map<Address, Import> {
   const memory = functionsNamed(open, NEED_START);
-  const names = new Map(open.image.symbols.filter(({ address }) => chosen.has(address) && address !== start).map(({ address, name }) => [chosen.get(address)!, asImport(name)]));
+  // The same function can also have names that only its own libc uses, such as `__libc_memmove`.
+  const names = new Map(open.image.symbols.filter(({ name, address }) => chosen.has(address) && address !== start && libc.functions.has(name)).map(({ address, name }) => [chosen.get(address)!, asImport(name)]));
   names.delete(start);
   return new Map([...names, ...(memory.has(start) ? [] : memory)]);
 }

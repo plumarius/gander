@@ -34,6 +34,9 @@ export const MAX_THREAD_DATA = 0x400_0000n;
 export const LIBC = 0x7ff4_0000_0000n;
 export const isInLibc = (at: bigint): boolean => at >= LIBC && at < GOROUTINE;
 
+/** The list of the files in the memory, which only our libc reads. */
+export const FILES = LIBC + 0x1000_0000n;
+
 /** The goroutine of a function of Go. It is all zeros, so the function thinks that its stack never ends. */
 export const GOROUTINE = 0x7ff8_0000_0000n;
 export const GOROUTINE_SIZE = 0x1000n;

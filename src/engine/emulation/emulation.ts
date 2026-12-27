@@ -22,6 +22,8 @@ import type { Setting } from "./setting.ts";
 /** Why an emulated function does not run now. */
 export type EmulationStop =
   | { kind: "returned" }
+  /** An exception goes out of the function, to the code that called it. */
+  | { kind: "threw" }
   /** It needs something from another library, which is not here. */
   | { kind: "import"; import: Import; how: "call" | "data"; by?: string }
   /** `by`: the function of libc that the program called, and that did it. */
@@ -120,11 +122,7 @@ export class Emulation {
       if (!(await target.write(emulation.toProgram(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
     }
     await emulation.prepare(own.toProgram(chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
-    const ranges = files.flatMap((file) => {
-      const { mappings, threadData } = file.open.image;
-      const written = mappings.filter(({ permissions }) => permissions.write).map(({ address: at, size }) => ({ at: file.toProgram(at), size }));
-      return file.threadStart === null ? written : [...written, { at: file.threadStart, size: threadData!.distance }];
-    });
+    const ranges = files.flatMap((file) => file.writable);
     emulation.writable = await Promise.all(ranges.map(async ({ at, size }) => ({ at, bytes: (await target.read(at, Number(size)))! })));
     await emulator.begin();
     [emulation.steps, emulation.stop] = [0, { kind: "step" }];
@@ -150,13 +148,13 @@ export class Emulation {
   }
 
   /** What an address is of, among the program and its libraries. */
-  fileAt(at: bigint): { file: EmulatedFile; at: Address } | null {
+  readonly fileAt = (at: bigint): { file: EmulatedFile; at: Address } | null => {
     for (const file of this.files) {
       const inFile = file.toImage(at);
       if (inFile !== null) return { file, at: inFile };
     }
     return null;
-  }
+  };
 
   /** Runs until something stops it. */
   async run(seconds: number): Promise<void> {
@@ -291,6 +289,8 @@ export class Emulation {
   private describe(reason: StopReason): EmulationStop {
     if (reason.kind !== "badAccess") return reason;
     if (reason.how === "execute" && reason.address === RETURN) return { kind: "returned" };
+    // What looks for the `catch` reads the code of each caller.
+    if (reason.how === "read" && reason.address === RETURN) return { kind: "threw" };
     const found = importIndex(reason.address) === null ? undefined : this.importAt(reason.address);
     return found ? { kind: "import", import: found, how: reason.how === "execute" ? "call" : "data" } : reason;
   }

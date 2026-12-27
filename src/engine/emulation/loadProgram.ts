@@ -1,15 +1,16 @@
 import type { Target } from "../../debugger/index.ts";
-import { type Image, type Import, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
+import { type Image, type Import, isElf, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
 import { integerBytes } from "../run/integers.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
-import { GOROUTINE, GOROUTINE_SIZE, LIBC, STACK, STACK_SIZE, THREAD, THREAD_SIZE } from "./layout.ts";
+import { FILES, GOROUTINE, GOROUTINE_SIZE, LIBC, STACK, STACK_SIZE, THREAD, THREAD_SIZE } from "./layout.ts";
 import { Linker } from "./linker.ts";
-import { type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
+import { FILES_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
 
 const POINTER_SIZE = 8;
 const PAGE = 0x1000n;
+const MAGIC_SIZE = 4;
 const DATA = { read: true, write: true, execute: false };
 
 /**
@@ -46,8 +47,30 @@ export async function loadProgram(files: readonly EmulatedFile[], target: Target
     // The first values can be pointers, which `placed` already has.
     if (threadData.initialized > 0n) steps.push(target.write(threadStart, placed.read(threadData.start, Number(threadData.initialized))));
   }
+  if (library) {
+    const list = listFiles(files);
+    library.writeBytes(libc!.data.get(FILES_NAME)!.address, Buffer.concat([FILES, BigInt(list.count)].map(integerBytes)));
+    steps.push(target.emulator.map(address(FILES), BigInt(list.bytes.length), DATA).then(() => target.write(address(FILES), list.bytes)));
+  }
   const loads = [...images.values(), ...(library ? [library] : [])].flatMap((placed) => placed.load(target));
   return (await Promise.all([...steps, ...loads])).every(Boolean) ? linker.missing : null;
+}
+
+/** The list of our libc: for each file, how far the system moved it, where its header is, and its name. */
+function listFiles(files: readonly EmulatedFile[]): { count: number; bytes: Uint8Array } {
+  const listed = files.flatMap((file) => {
+    const { mappings } = file.open.image;
+    const first = mappings.find(({ source, address }) => source?.offset === 0n && isElf(file.open.memory.read(address, MAGIC_SIZE)));
+    return first ? [{ file, start: file.toProgram(first.address) }] : []; // without its header, nobody can read it
+  });
+  const names = listed.map(({ file }) => new TextEncoder().encode(`${file.name}\0`));
+  let at = FILES + BigInt(listed.length * 3 * POINTER_SIZE);
+  const entries = listed.flatMap(({ file, start }, i) => {
+    const entry = [file.base, start, at];
+    at += BigInt(names[i]!.length);
+    return entry;
+  });
+  return { count: listed.length, bytes: Uint8Array.from(Buffer.concat([...entries.map(integerBytes), ...names, new Uint8Array(1)])) };
 }
 
 /** Writes in a file the addresses that the system would write there. */

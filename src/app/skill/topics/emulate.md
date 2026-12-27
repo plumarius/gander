@@ -33,6 +33,8 @@ of the file and of its libraries run before the function, which can take some se
 The answer says why the function stopped:
 
 - `it returned`, with the result and what it changed.
+- `it throws std::runtime_error "bad header", and does not catch it`: an exception of C++ goes out of the function, and `where` is the `throw`. One that the
+  function catches does not stop it. It is not a bug by itself: look at who catches it in the callers. `fuzz` does not list these.
 - `it reads 0x0, and it cannot`: a bad access, and `where` says where.
 - `it writes argument 1+0x40, and argument 1 has 64 bytes`: it goes over the end.
 - `it reads 0x7f8000000025 (malloc), right after the 5 bytes that malloc gave`: the same for memory of `malloc`.

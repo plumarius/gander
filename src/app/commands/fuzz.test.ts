@@ -41,3 +41,10 @@ test.skipIf(!isBuilt)("fuzz needs to know which argument changes, and seeds that
   expect((await gander("fuzz", FUZZ, "read_image", "input", "size", "--seed", "none.bin")).error).toContain("gander cannot read none.bin");
   expect((await gander("emulate", FUZZ, "read_image", "file:none.bin", "0")).error).toContain("gander cannot read the file none.bin");
 });
+
+test.skipIf(!isBuilt)("an exception that the callers can catch is not a finding", async () => {
+  const program = join(import.meta.dir, "../../../tests/fixtures/emulation/throws");
+  const { places, unfinished, runs } = answerOf(await gander("fuzz", program, "not_caught", "text", "--seconds", "1", "--json"));
+  expect({ places, unfinished }).toEqual({ places: null, unfinished: [] });
+  expect(runs).toBeGreaterThan(0);
+});

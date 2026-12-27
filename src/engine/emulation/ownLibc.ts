@@ -13,6 +13,8 @@ export interface OwnLibc {
 
 /** What the libc keeps about its thread, with the first values. */
 export const THREAD_NAME = "gander_thread";
+/** Where the libc finds the list of the files in the memory: its address, and how many there are. */
+export const FILES_NAME = "gander_files";
 
 let loaded: Promise<OwnLibc> | undefined;
 
