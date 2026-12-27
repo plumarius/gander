@@ -6,7 +6,7 @@ const WORD = 8;
  * The rules of a PE file are not true in an epilogue, and Windows reads the instructions there: some `pop`, and then a `ret` or a jump out of the
  * function. Returns how many bytes of the stack are left until what `rsp` was before the call. null: the address is not in one, or it is at its first
  * instruction, where the rules are still true.
- * `isOutside`: whether a jump goes to another function.
+ * `isOutside`: whether a jump goes to the start of a function, this one too, or into another one.
  */
 export function leftInEpilogue(file: PeFile, rva: number, isOutside: (to: number) => boolean): number | null {
   let at = rva;
@@ -30,5 +30,5 @@ function isEnd(file: PeFile, at: number, isOutside: (to: number) => boolean): bo
   if (first === 0xe9) return isOutside(at + 5 + (file.u32(at + 1) | 0));
   // jmp [rip + ...], and the ones with REX.W, which compilers only use to leave a function: `jmp rax` of a switch has no REX.W.
   if (first === 0xff) return file.u8(at + 1) === 0x25;
-  return first === 0x48 && file.u8(at + 1) === 0xff && (file.u8(at + 2) & 0x38) === 0x20;
+  return (first & 0xf8) === 0x48 && file.u8(at + 1) === 0xff && (file.u8(at + 2) & 0x38) === 0x20;
 }

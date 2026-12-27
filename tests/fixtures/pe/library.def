@@ -5,3 +5,5 @@ EXPORTS
   hidden @12 NONAME
   copy = other.copy_it
   framed
+  choose
+  large

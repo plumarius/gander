@@ -29,11 +29,11 @@ export class Relocations {
 
   /** In the order of the file. The loader does those of one table in that order, and a later one can change what an earlier one wrote. */
   get count(): number {
-    return this.elf?.relocations.length ?? 0;
+    return this.elf!.relocations.length;
   }
 
   slice(start: number, end: number): Relocation[] {
-    return this.elf?.relocations.slice(start, end).map((each) => this.describe(each)) ?? [];
+    return this.elf!.relocations.slice(start, end).map((each) => this.describe(each));
   }
 
   /** Those that write some byte of a range. */

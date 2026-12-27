@@ -1,24 +1,31 @@
 import type { ImageSymbol, Import, Platform } from "../../loaders/index.ts";
 
+/** What GCC and clang call for exceptions. */
+const CXX_NAMES = [
+  "__cxa_throw", "__cxa_rethrow", "__cxa_bad_cast", "__cxa_bad_typeid", "__cxa_throw_bad_array_new_length",
+  "__cxa_pure_virtual", "__cxa_call_unexpected", "__cxa_call_terminate", "_Unwind_Resume", "_ZSt9terminatev",
+];
+
 const LINUX_NAMES = new Set([
   "abort", "exit", "_exit", "_Exit", "quick_exit", "pthread_exit", "longjmp", "siglongjmp", "_longjmp", "__longjmp_chk",
   "__libc_start_main", "__stack_chk_fail", "__chk_fail", "__fortify_fail", "__assert_fail", "__assert_perror_fail",
-  "__cxa_throw", "__cxa_rethrow", "__cxa_bad_cast", "__cxa_bad_typeid", "__cxa_throw_bad_array_new_length",
-  "__cxa_pure_virtual", "__cxa_call_unexpected", "__cxa_call_terminate", "_Unwind_Resume", "_ZSt9terminatev",
+  ...CXX_NAMES,
 ]);
 
-/** For programs, and then for drivers. */
+/** For programs, and then for drivers. The ones of GCC are for MinGW. */
 const WINDOWS_NAMES = new Set([
   "abort", "exit", "_exit", "_Exit", "quick_exit", "longjmp", "terminate", "?terminate@@YAXXZ", "_amsg_exit", "_purecall", "_CxxThrowException",
   "_invoke_watson", "_invalid_parameter_noinfo_noreturn", "ExitProcess", "ExitThread", "FreeLibraryAndExitThread", "RaiseFailFastException",
   "FatalExit", "RpcRaiseException", "RtlExitUserProcess", "RtlExitUserThread", "RtlRaiseStatus", "RtlFailFast",
   "KeBugCheck", "KeBugCheckEx", "ExRaiseStatus", "ExRaiseAccessViolation", "ExRaiseDatatypeMisalignment", "PsTerminateSystemThread",
+  "__std_terminate", ...CXX_NAMES,
 ]);
 
 /** The ones of BSD that a program can also use for its own functions. */
 const BSD_NAMES = new Set(["err", "errx", "verr", "verrx"]);
 
-const THROWS = /^_ZSt\d+__throw_/;
+/** `std::__throw_length_error` of GCC, and `std::_Xlength_error` of Microsoft. */
+const THROWS = /^(?:_ZSt\d+__throw_|\?_X[a-z_]+@std@@YAX|\?_Throw_C(?:pp)?_error@std@@)/;
 
 /** What `core` of Rust calls to panic, with both ways to write its names. `std::panicking` has functions that return. */
 const PANICS = /^_(?:ZN|RN\w*_)4core(?:9panicking\d+(?:panic|assert_failed|unreachable_display)|6(?:option|result)\d+(?:unwrap|expect)_failed|(?:5slice|3str).*_fail)/;
@@ -31,8 +38,9 @@ const GO_ENDS = /^runtime\.(?:throw|fatal|fatalthrow|fatalpanic|gopanic|dopanic|
 
 /** The code after a call to one of these does not run. */
 export function importNeverReturns({ name }: Import, system: Platform["system"]): boolean {
+  if (THROWS.test(name)) return true;
   if (system !== "linux") return system === "windows" && WINDOWS_NAMES.has(name);
-  return LINUX_NAMES.has(name) || BSD_NAMES.has(name) || THROWS.test(name);
+  return LINUX_NAMES.has(name) || BSD_NAMES.has(name);
 }
 
 /**

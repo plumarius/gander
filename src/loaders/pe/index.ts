@@ -3,7 +3,6 @@ import { BadData } from "../badData.ts";
 import { computeCoverage } from "../coverage/coverage.ts";
 import type { FunctionHint } from "../image/functionHint.ts";
 import type { Mapping } from "../image/mapping.ts";
-import type { Platform } from "../image/platform.ts";
 import type { Section } from "../image/section.ts";
 import type { UnwindInfo } from "../image/unwindInfo.ts";
 import type { LoadResult } from "../loadImage.ts";
@@ -33,7 +32,7 @@ export function loadPe(bytes: Uint8Array): LoadResult {
   if (header.directory(DirectoryIndex.dotnet).size > 0) file.diagnostics.push({ part: "file", problem: "it is a program for .NET, and gander does not read that code. It only shows the code for the processor" });
 
   const { imports, libraries } = readImports(file);
-  const { ownName, symbols, forwarders } = readExports(file);
+  const { ownName, symbols, forwarders, numbered } = readExports(file);
   const { buildId, path: debugFile } = readDebugFile(file);
   const pieces = new CodeRules(file).pieces;
   const callbacks = readThreadCallbacks(file);
@@ -51,13 +50,13 @@ export function loadPe(bytes: Uint8Array): LoadResult {
   for (const { name, offset, fileSize } of header.sections) file.claims.push({ offset: BigInt(offset), size: BigInt(fileSize), level: "section", what: name });
 
   return { kind: "loaded", bytes, image: {
-    platform: platformOf(header), type: header.isLibrary ? "shared" : "executable", ownName, libraries, buildId, entry, mappings,
+    platform: { processor: "x86-64", system: UEFI.includes(header.subsystem) ? null : "windows", convention: "windows" }, type: header.isLibrary ? "shared" : "executable", ownName, libraries, buildId, entry, mappings,
     fixedAddress: !header.isMovable,
     sections: header.sections.map((section) => describeSection(file, section)),
     symbols: withSourceNames(symbols), imports: withSourceNames(imports), functionHints, codeExtents: pieces.map(({ start, size }) => ({ start, size })),
     pointers, constructors: callbacks,
     sealed: [], variableSlots: [], conventions: new Map(), guardedCode: [], choices: [], copies: [], threadData: null, threadSlots: [], debugSections: [],
-    details: { format: "pe", pe: { forwarders, debugFile } },
+    details: { format: "pe", pe: { forwarders, numbered, debugFile } },
     coverage: computeCoverage(bytes, file.claims),
     diagnostics: file.diagnostics,
   } };
@@ -76,8 +75,6 @@ function readWhole(bytes: Uint8Array): PeHeader | null {
     return null;
   }
 }
-
-const platformOf = ({ subsystem }: PeHeader): Platform => ({ processor: "x86-64", system: UEFI.includes(subsystem) ? null : "windows", convention: "windows" });
 
 /** The headers are in memory too, before the sections. */
 function describeMappings(file: PeFile): Mapping[] {

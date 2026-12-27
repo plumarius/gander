@@ -38,7 +38,7 @@ export function shapeOf(open: OpenImage, entry: CodeFunction): CodeShape {
   const isInside = (at: Address) => entry.ranges.some(({ address, size }) => at >= address && at < address + BigInt(size));
   const inner: [index: number, to: readonly Address[]][] = [];
   const cases = new Map(entry.switches.map(({ from, targets }) => [from, targets]));
-  const lines = new SourceLines();
+  const lines = new SourceLines(open.code.calls);
   for (const piece of readFunction(code, entry)) {
     if (piece.kind !== "instruction") continue;
     const { instruction } = piece;
@@ -120,7 +120,8 @@ function fieldOf(end: Address, bytes: Uint8Array, target: Address): [from: numbe
 /** What stays the same when the target moves: the name of an import, and the text of a string. "": nothing. */
 export function contentOf(open: OpenImage, at: Address): string {
   const imported = importedAt(open, at);
-  if (imported) return `import ${imported.name}`;
+  // Many libraries can have a number 7. A name is enough, because Windows moves functions to other libraries between versions.
+  if (imported) return `import ${imported.from.kind === "library" && imported.name.startsWith("#") ? `${imported.from.library} ` : ""}${imported.name}`;
   const text = open.code.isData(at) ? readString(open, at, 4) : null;
   return text === null ? "" : `text ${textWithoutBuild(text)}`;
 }

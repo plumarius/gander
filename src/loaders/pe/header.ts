@@ -19,11 +19,11 @@ export const SectionFlag = { code: 0x20, execute: 0x20000000, read: 0x40000000, 
 
 export interface PeHeader {
   machine: number;
-  /** The same field says 32 or 64 bits. */
+  /** It is a file of 64 bits. In one of 32, the rest of the header is at other places, and what is here is wrong. */
   isWide: boolean;
   isLibrary: boolean;
   subsystem: number;
-  /** Windows can put it at another address. */
+  /** The system can put it at another address. The firmware does it with any file for UEFI, also without the flag that says so. */
   isMovable: boolean;
   base: bigint;
   /** In memory. */
@@ -35,6 +35,7 @@ export interface PeHeader {
   directory(index: number): Directory;
 }
 
+const WITHOUT_RELOCATIONS = 1;
 const LIBRARY = 0x2000;
 const MOVABLE = 0x40;
 const WIDE = 0x20b;
@@ -61,13 +62,13 @@ export function readHeader(bytes: Uint8Array, start: number): PeHeader {
   const machine = u16(start + 4);
   const isWide = u16(optional) === WIDE;
   const flags = u16(start + 22);
-  const directories = optional + (isWide ? 112 : 96);
+  const directories = optional + 112;
   const count = u32(directories - 4);
   // GNU ld gives a number in a table of strings to a name of more than 8 letters.
   const names = u32(start + 12) + u32(start + 16) * SYMBOL_SIZE;
   const table = optional + u16(start + 20);
   const sections = Array.from({ length: u16(start + 6) }, (_, i): PeSection => {
-    const at = inside(table + i * SECTION_SIZE, SECTION_SIZE);
+    const at = table + i * SECTION_SIZE;
     const name = textAt(bytes, at, at + 8);
     const size = u32(at + 8);
     const stored = u32(at + 16);
@@ -78,10 +79,10 @@ export function readHeader(bytes: Uint8Array, start: number): PeHeader {
       fileSize: Math.max(0, Math.min(stored, size || stored, bytes.length - offset)), flags: u32(at + 36),
     };
   });
+  const directory = (index: number) => (index < count && directories + index * 8 + 8 <= table ? { rva: u32(directories + index * 8), size: u32(directories + index * 8 + 4) } : { rva: 0, size: 0 });
   return {
-    machine, isWide, sections, isLibrary: (flags & LIBRARY) !== 0, subsystem: u16(optional + 68), isMovable: (u16(optional + 70) & MOVABLE) !== 0,
-    base: isWide ? view.getBigUint64(inside(optional + 24, 8), true) : BigInt(u32(optional + 28)), size: u32(optional + 56), headersSize: Math.min(u32(optional + 60), bytes.length), entry: u32(optional + 16) || null,
-    directory: (index) => (index < count && directories + index * 8 + 8 <= table ? { rva: u32(directories + index * 8), size: u32(directories + index * 8 + 4) } : { rva: 0, size: 0 }),
+    machine, isWide, sections, isLibrary: (flags & LIBRARY) !== 0, subsystem: u16(optional + 68), isMovable: (flags & WITHOUT_RELOCATIONS) === 0 && ((u16(optional + 70) & MOVABLE) !== 0 || directory(DirectoryIndex.relocations).size > 0),
+    base: view.getBigUint64(inside(optional + 24, 8), true), size: u32(optional + 56), headersSize: Math.min(u32(optional + 60), bytes.length), entry: u32(optional + 16) || null, directory,
   };
 }
 

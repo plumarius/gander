@@ -4,7 +4,7 @@ import type { Call, CodeFunction } from "../discovery/function.ts";
 import { indexedReference } from "../discovery/numberReference.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import { argumentsOf, type Convention, conventionAt, type Placed } from "./convention.ts";
+import { argumentsOf, type Convention, conventionAt, type Placed, STACK_PROBE } from "./convention.ts";
 import { type Origin, originOf } from "./evidence.ts";
 import { inOrderOfRun, readGraph } from "./graph.ts";
 import { createNode, type Node, offsetOf, readGlobal, type Source } from "./node.ts";
@@ -64,8 +64,8 @@ export class Follower {
         for (const block of throwing) if (after[block]) states.push(this.atLandingPad(first, blocks[block]!.instructions.at(-1)!.address, after[block]));
         if (first === this.entry.address) states.unshift(this.atStart());
         const state = states.length === 0 ? this.withoutPast(first) : mergeStates(states, (place, values) => this.join(`${first} ${place}`, values));
-        if (offsetOf(state.registers[RSP]!) === null) this.findStack(state, first);
-        for (const { address, instruction } of instructions) this.apply(state, address, instruction);
+        if (offsetOf(state.registers[RSP]!) === null) state.registers[RSP] = this.stackInFile(first) ?? state.registers[RSP]!;
+        for (const [i, { address, instruction }] of instructions.entries()) this.apply(state, address, instruction, instructions[i + 1]?.instruction);
         if (!after[i] || !isSameState(after[i], state)) changed.add(i);
         after[i] = state;
       }
@@ -101,11 +101,11 @@ export class Follower {
     return { registers, writtenBy: Array.from({ length: REGISTERS }, () => null), stack: new Map() };
   }
 
-  /** A function with a large frame can move `rsp` in a loop, one page each time. The code does not say where it ends, and the file can. */
-  private findStack(state: State, at: Address): void {
+  /** A function with a large frame can move `rsp` in a loop, one page each time, or by a register. The code does not say where it ends, and the file can. */
+  private stackInFile(at: bigint): Node | null {
     const rule = stackRuleAt(this.open.unwindInfo, at);
     // In the parts of old versions of glibc the rules are not true, and `rsp` would be above the return address.
-    if (rule?.register === RSP && rule.offset <= 0) state.registers[RSP] = this.stackAddress(rule.offset);
+    return rule?.register === RSP && rule.offset <= 0 ? this.stackAddress(rule.offset) : null;
   }
 
   /** The program goes on there with the registers that a call keeps, and with the exception in `rax`. */
@@ -121,11 +121,12 @@ export class Follower {
     return { registers, writtenBy, stack: new Map(after.stack) };
   }
 
-  private apply(state: State, address: Address, instruction: Instruction): void {
+  /** `next`: undefined at the end of a block. */
+  private apply(state: State, address: Address, instruction: Instruction, next: Instruction | undefined): void {
     const { operation, access, writes, flow } = instruction;
     const operand = access ?? (operation.kind === "address" ? operation.of : null);
     const { signature, origin } = this.signatures.get(address) ?? {};
-    const convention = this.conventions.get(address) ?? this.convention;
+    const convention = next && flow.kind === "call" && this.isProbe(next) ? STACK_PROBE : this.conventions.get(address) ?? this.convention;
     const step: Step = {
       instruction, base: operand && operand.base !== null ? state.registers[operand.base]! : null, index: operand && operand.index !== null ? state.registers[operand.index]! : null,
       stack: state.registers[RSP]!, frame: state.registers[RBP]!,
@@ -170,6 +171,11 @@ export class Follower {
       state.stack.set(slot, { value: value ?? this.node(`${address} stored`), writtenBy: address });
       if (value && value === this.start[operation.from!] && offsetOf(value) === null && !this.convention.changedByCalls.includes(operation.from!)) this.saved.set(slot, operation.from!);
     }
+  }
+
+  /** Only a function that got the size of its frame from a call subtracts a register from `rsp` right after it. */
+  private isProbe({ operation, writes }: Instruction): boolean {
+    return this.open.image.platform.convention === "windows" && operation.kind === "other" && ((writes >> RSP) & 1) === 1;
   }
 
   /** The ones on the stack start where `rsp` is before the call. What the code did not write there itself is not one. */
@@ -237,10 +243,10 @@ export class Follower {
   }
 
   /** The value of rsp after an instruction that changes it. */
-  private moveStack(state: State, address: Address, { operation }: Instruction): Node {
+  private moveStack(state: State, address: Address, { operation, size }: Instruction): Node {
     if (operation.kind === "copy") return state.registers[operation.from]!;
     const offset = stackAfter(state, operation);
-    return offset === null ? this.node(`${address} rsp`) : this.stackAddress(offset);
+    return offset === null ? this.stackInFile(address + BigInt(size)) ?? this.node(`${address} rsp`) : this.stackAddress(offset);
   }
 
   /** A call can write where one of its arguments points. */

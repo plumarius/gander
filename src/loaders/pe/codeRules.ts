@@ -52,7 +52,7 @@ export class CodeRules implements UnwindInfo {
     if (!entry) return null;
     const rva = this.file.rvaOf(at)!;
     try {
-      const left = leftInEpilogue(this.file, rva, (to) => this.findRva(to)?.root !== entry.root);
+      const left = leftInEpilogue(this.file, rva, (to) => to === entry.root || this.findRva(to)?.root !== entry.root);
       return left === null ? this.inBody(entry, rva) : frameFrom(RSP, left);
     } catch (error) {
       if (!(error instanceof BadData)) throw error;

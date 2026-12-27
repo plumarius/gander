@@ -122,18 +122,19 @@ export class NamedRecords {
   }
 
   /**
-   * Whether the caller can give in `rdi` the place for the result. Such a function always gives it back, but a method can also give
+   * Whether the caller can give in the first register the place for the result. Such a function always gives it back, but a method can also give
    * back its object. A function that ends in a jump to another one does not show what it gives back.
    */
   private canHaveHiddenPlace(start: Address, flow: ValueFlow): boolean {
     // All that it can give back, on any path. What it wrote on the stack is not always known, so a value from there can be any other.
+    const first = this.open.code.calls.arguments[0]!;
     const results = new Set(flow.results.values());
     const stacks = new Set(Array.from(flow.steps.values(), ({ stack }) => stack));
     const entry = this.open.functions.at(start);
     const given = new Map<Node | null, Node>((entry?.kind === "code" ? entry.calls : []).flatMap(({ from, to }) => {
       const names = to.kind === "import" ? [to.import.name] : to.kind === "function" ? this.names.namesAt(this.open.functions.realStart(to.address)) : null;
       const call = names && (names.length === 0 || names.some((name) => GIVES_BACK.test(name))) ? flow.calls.get(from) : null;
-      return call ? [[call.result, call.registers[7]!] as const] : [];
+      return call ? [[call.result, call.registers[first]!] as const] : [];
     }));
     for (const node of results) {
       if (node.source.kind === "stackSlot" || (node.source.kind === "load" && stacks.has(node.source.base))) return true;
@@ -141,7 +142,7 @@ export class NamedRecords {
       if (given.has(node)) results.add(given.get(node)!);
       if (node.source.kind === "oneOf") for (const value of node.source.values) results.add(value);
     }
-    return results.size === 0 || results.has(flow.start[7]!);
+    return results.size === 0 || results.has(flow.start[first]!);
   }
 }
 

@@ -43,6 +43,8 @@ const readEntry = (file: PeFile, at: number): CodeEntry => ({ start: file.u32(at
 
 /** Throws `BadData` when gander cannot read it. */
 export function readUnwindRecord(file: PeFile, info: number): UnwindRecord {
+  // Tools that move code after the link make entries that only name another entry.
+  if (info & 1) return { steps: [], frame: { register: 0, offset: 0 }, parent: readEntry(file, info - 1) };
   const version = file.u8(info) & 7;
   if (version === 0 || version > LAST_VERSION) throw new BadData();
   const flags = file.u8(info) >> 3;
@@ -59,7 +61,7 @@ export function readUnwindRecord(file: PeFile, info: number): UnwindRecord {
     if (kind === Step.push) steps.push({ after, kind: "grow", size: 8 });
     if (kind === Step.grow) steps.push({ after, kind: "grow", size: detail * 8 + 8 });
     if (kind === Step.growMuch) steps.push({ after, kind: "grow", size: detail === 0 ? file.u16(at + 2) * 8 : file.u32(at + 2) });
-    if (kind === Step.interrupt) steps.push({ after, kind: "grow", size: detail === 0 ? 40 : 48 }); // what the processor puts there
+    if (kind === Step.interrupt) steps.push({ after, kind: "grow", size: detail * 8 }); // the processor puts an error code after the address to return to
     if (kind === Step.setFrame) steps.push({ after, kind: "setFrame" });
     i += kind === Step.growMuch && detail !== 0 ? 3 : places;
   }

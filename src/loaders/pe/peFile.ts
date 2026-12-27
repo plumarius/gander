@@ -60,7 +60,7 @@ export class PeFile {
     const { sections, headersSize } = this.header;
     const section = sections.find((each) => rva >= each.rva && rva + size <= each.rva + each.fileSize);
     const offset = section ? section.offset + rva - section.rva : rva + size <= headersSize ? rva : -1;
-    if (offset < 0 || offset + size > this.bytes.length) throw new BadData();
+    if (offset < 0) throw new BadData();
     return offset;
   }
 }

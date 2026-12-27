@@ -43,8 +43,11 @@ export const C: Convention = {
 /** What they do on Windows, also with GCC. A record that does not fit in a register is behind a pointer. */
 export const WINDOWS: Convention = {
   language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32,
-  layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows, isBehindPointer), results: resultsOnWindows(signature) }),
+  layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows, isResultBehindPointer), results: resultsOnWindows(signature) }),
 };
+
+/** `__chkstk`, which touches the pages of a large frame. It takes the size in rax, and changes nothing that the function has. */
+export const STACK_PROBE: Convention = { ...WINDOWS, arguments: [], changedByCalls: [10, 11], result: null };
 
 const CONVENTIONS = { goRegisters: GO_REGISTERS, goStack: GO_STACK };
 const CONVENTIONS_OF_C = { systemV: C, windows: WINDOWS };
@@ -106,6 +109,11 @@ function argumentShape(type: Typed | null): ArgumentShape | null {
 
 const isBehindPointer = (type: Typed) => ![1, 2, 4, WORD].includes(sizeOfTyped(type) ?? WORD);
 
+/** A vector such as `__m128` is an array for the compiler, and nothing else that a function returns is one. */
+const isVector = (type: Typed) => shapeOfTyped(type)?.kind === "array";
+
+const isResultBehindPointer = (type: Typed) => !isVector(type) && isBehindPointer(type);
+
 function shapeOnWindows(type: Typed | null): ArgumentShape {
   if (type && isBehindPointer(type)) return { kind: "general", isPointer: true };
   const shape = type && shapeOfTyped(type);
@@ -115,8 +123,8 @@ function shapeOnWindows(type: Typed | null): ArgumentShape {
 function resultsOnWindows({ function: { returns }, types }: Signature): Placed<AnyPlace>[] {
   if (returns === null) return [];
   const type = { types, id: returns };
-  if (isBehindPointer(type)) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
-  return [{ place: shapeOnWindows(type).kind === "float" ? { vector: 0 } : { register: 0 }, name: null, type }];
+  if (isResultBehindPointer(type)) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
+  return [{ place: isVector(type) || shapeOnWindows(type).kind === "float" ? { vector: 0 } : { register: 0 }, name: null, type }];
 }
 
 function resultsOf({ function: { returns }, types }: Signature): Placed<AnyPlace>[] {
