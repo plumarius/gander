@@ -15,6 +15,7 @@ with the fix, and finds the function.
 | [008](008-copy-without-limit-in-cldflt.md) | CVE-2024-30085 | `cldflt.sys` | 17 | `HsmIBitmapNORMALOpen` | 2 |
 | [009](009-two-bugs-in-kernel-streaming.md) | CVE-2024-35250, CVE-2024-30084 | `ks.sys` | 9 | `KspPropertyHandler` and `UnserializePropertySet` | 1 and 3 |
 | [010](010-table-index-in-wldap32.md) | CVE-2024-49113 | `wldap32.dll` | 2 | `LdapChaseReferral` | 1 |
+| [011](011-changed-while-read-in-ntoskrnl.md) | CVE-2024-30088 | `ntoskrnl.exe` | 982 | `AuthzBasepCopyoutInternalSecurityAttributes` and `...AttributeValues` | 4 and 3 |
 
 Start with 001, which explains each step.
 
@@ -45,8 +46,8 @@ gander changes old/tcpip.sys new/tcpip.sys Ipv6pProcessOptions  # how one of the
 
 ## How much the order helps
 
-We chose these bugs because somebody else published which function had the bug. The fix is always in the first three places, except one of the two possible ones in 004.
-Ten updates are not many, and in most of them only a few functions changed. An update with hundreds of changes is harder, and 002 is the only one here.
+We chose these bugs because somebody else published which function had the bug. The fix is always in the first four places, except one of the two possible ones in 004.
+Eleven updates are not many, and in most of them only a few functions changed. 002 and 011 are the ones with many changes. In 011 the flags leave 4 functions of 982.
 
 In 001 to 004 we also measured the list without the flags. `New check` alone already put the fix near the start: 1, 2, 3 and 4, and 1. In 002 that was luck, because 98 functions have one and their addresses gave the order.
 The flag says which changes go together, and it puts the 3 functions of that fix before 94 of another change. In 003 and 004 it moves some of them one place or two, up or down.

@@ -44,4 +44,4 @@ The server sends the number of a referral, and the function uses it as an index 
 - [SafeBreach Labs](https://www.safebreach.com/blog/ldapnightmare-safebreach-labs-publishes-first-proof-of-concept-exploit-for-cve-2024-49113/)
 - [0patch](https://blog.0patch.com/2025/01/micropatches-released-for-windows.html)
 
-Back to [all the examples](README.md)
+Next: [011, the kernel](011-changed-while-read-in-ntoskrnl.md)
