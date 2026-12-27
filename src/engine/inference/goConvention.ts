@@ -1,6 +1,7 @@
 import type { Register } from "../../decoder/index.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import type { AnyPlaced, Convention, Placed } from "./convention.ts";
+import type { AnyPlace } from "./assign.ts";
+import type { Convention, Layout, Placed } from "./convention.ts";
 import type { Shape } from "../values/shape.ts";
 import { isRecord, MAX_DEPTH, shapeOfTyped, sizeOfTyped, type Typed } from "./typed.ts";
 
@@ -18,23 +19,20 @@ type Value = { name: string | null; type: Typed | null } | "dictionary";
 /** One value that takes a register of its own, as the length of a string. */
 interface Leaf { path: string; type: Typed; isFloat: boolean }
 
-const isNotVector = (placed: AnyPlaced): placed is Placed => !("vector" in placed.place);
-
 /** What Go does since 1.17: https://go.dev/s/regabi. */
 export const GO_REGISTERS: Convention = {
   language: "Go", arguments: REGISTERS, result: 0, changedByCalls: CHANGED_BY_CALLS, floatArguments: FLOAT_REGISTERS,
-  argumentsOf: (signature) => place(parametersOf(signature), REGISTERS, FLOAT_REGISTERS).filter(isNotVector),
-  resultsOf: (signature) => place(resultsOf(signature), REGISTERS, FLOAT_REGISTERS).filter(isNotVector).filter(({ place }) => "register" in place),
-  allResultsOf: (signature) => place(resultsOf(signature), REGISTERS, FLOAT_REGISTERS),
+  layout: (signature) => layout(signature, REGISTERS, FLOAT_REGISTERS),
 };
 
 /** What Go did before, and what its assembly still does. The results are on the stack too, after the arguments. */
 export const GO_STACK: Convention = {
   language: "Go", arguments: [], result: null, changedByCalls: CHANGED_BY_CALLS, floatArguments: 0,
-  argumentsOf: (signature) => place(parametersOf(signature), [], 0).filter(isNotVector),
-  resultsOf: () => [],
-  allResultsOf: (signature) => place(resultsOf(signature), [], 0),
+  layout: (signature) => layout(signature, [], 0),
 };
+
+const layout = (signature: Signature, registers: readonly Register[], floatRegisters: number): Layout =>
+  ({ arguments: place(parametersOf(signature), registers, floatRegisters), results: place(resultsOf(signature), registers, floatRegisters) });
 
 /** The function takes a dictionary that its signature does not have. */
 export const hidesDictionary = (signature: Signature): boolean => parametersOf(signature).includes("dictionary");
@@ -54,8 +52,8 @@ function resultsOf({ function: { results, returns }, types }: Signature): Value[
   return returns === null ? [] : [{ name: "", type: { types, id: returns } }];
 }
 
-function place(values: readonly Value[], registers: readonly Register[], floatRegisters: number): AnyPlaced[] {
-  const found: AnyPlaced[] = [];
+function place(values: readonly Value[], registers: readonly Register[], floatRegisters: number): Placed<AnyPlace>[] {
+  const found: Placed<AnyPlace>[] = [];
   let [integers, floats, stack] = [0, 0, 0];
   for (const value of values) {
     if (value === "dictionary") {

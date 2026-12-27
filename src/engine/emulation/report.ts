@@ -90,7 +90,7 @@ export async function resultText(open: OpenImage, start: Address, emulation: Emu
   const convention = conventionAt(open, start);
   if (!signature) return convention.result === null ? null : pointerText(open, emulation, registerValue(registers, nameOfRegister(convention.result)));
   const { returns, results } = signature.function;
-  const placed = convention.allResultsOf(signature);
+  const placed = convention.layout(signature).results;
   const texts: string[] = [];
   for (let i = 0; i < placed.length; i++) {
     const { place, name, type } = placed[i]!;

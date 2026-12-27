@@ -1,10 +1,11 @@
 import { type Address, address } from "../../shared/index.ts";
+import { maskOf, SYSTEM_V } from "../code/callRegisters.ts";
 import type { OpenImage } from "../openImage.ts";
 import { isAlwaysOnStack } from "../run/callVariables.ts";
 
 const RBP = 5;
-/** The registers with the arguments of a call, with one bit for each: rcx, rdx, rsi, rdi, r8 and r9. */
-const ARGUMENTS = 0b11_1100_0110;
+/** The registers with the arguments of a call, with one bit for each. */
+const ARGUMENTS = maskOf(SYSTEM_V.arguments);
 
 /**
  * Where a function has its arguments in the place that the debug information says. Without optimization the first

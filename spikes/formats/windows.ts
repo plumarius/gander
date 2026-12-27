@@ -23,7 +23,6 @@ function argumentsOf({ function: { parameters, returns }, types }: Signature): P
 }
 
 export const WINDOWS: Convention = {
-  language: "C", arguments: REGISTERS, result: 0, changedByCalls: CHANGED, floatArguments: 4, argumentsOf,
-  resultsOf: ({ function: { returns }, types }) => (returns === null ? [] : [{ place: { register: 0 }, name: null, type: { types, id: returns } }]),
-  allResultsOf: () => [],
+  language: "C", arguments: REGISTERS, result: 0, changedByCalls: CHANGED, floatArguments: 4,
+  layout: (signature) => ({ arguments: argumentsOf(signature), results: signature.function.returns === null ? [] : [{ place: { register: 0 }, name: null, type: { types: signature.types, id: signature.function.returns } }] }),
 };

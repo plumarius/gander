@@ -1,3 +1,4 @@
+import { SYSTEM_V } from "../code/callRegisters.ts";
 import type { CodeShape } from "./codeShape.ts";
 import type { Instruction } from "./pairLines.ts";
 
@@ -18,7 +19,7 @@ interface Step { reads: readonly (readonly [old: string, now: string])[]; made: 
 /** No old value has more lines that use it, or gander does not say that it is the same. */
 const MAX_LINES = 4000;
 /** A call and the end of the function use these, and the text of the instruction does not say it. */
-const PASSED = new Set(["rdi", "rsi", "rdx", "rcx", "r8", "r9", "rax"]);
+const PASSED = new Set([...SYSTEM_V.arguments, 0].map((register) => ORDER[register]!));
 
 /**
  * Finds the lines that only use another register, because the compiler chose another one for the same value.

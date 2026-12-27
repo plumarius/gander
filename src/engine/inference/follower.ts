@@ -4,7 +4,7 @@ import type { Call, CodeFunction } from "../discovery/function.ts";
 import { indexedReference } from "../discovery/numberReference.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import { type Convention, conventionAt, type Placed } from "./convention.ts";
+import { argumentsOf, type Convention, conventionAt, type Placed } from "./convention.ts";
 import { type Origin, originOf } from "./evidence.ts";
 import { inOrderOfRun, readGraph } from "./graph.ts";
 import { createNode, type Node, offsetOf, readGlobal, type Source } from "./node.ts";
@@ -85,7 +85,7 @@ export class Follower {
     if (!stackRuleAt(this.open.callFrames, address)) state.registers[RSP] = this.stackAddress(0);
     this.start = [...state.registers];
     const signature = this.open.signatures.at(this.entry.address);
-    for (const { place, name, type } of signature ? this.convention.argumentsOf(signature) : []) {
+    for (const { place, name, type } of signature ? argumentsOf(this.convention, signature) : []) {
       const node = "register" in place ? state.registers[place.register]! : this.readSlot(state, RETURN_ADDRESS + place.stack, `${address} argument ${place.stack}`);
       node.name = name;
       node.declared = type && { ...type, origin: originOf(signature!, this.entry.address) };
@@ -129,7 +129,7 @@ export class Follower {
     const step: Step = {
       instruction, base: operand && operand.base !== null ? state.registers[operand.base]! : null, index: operand && operand.index !== null ? state.registers[operand.index]! : null,
       stack: state.registers[RSP]!, frame: state.registers[RBP]!,
-      arguments: signature ? this.argumentsAt(state, convention.argumentsOf(signature)) : [],
+      arguments: signature ? this.argumentsAt(state, argumentsOf(convention, signature)) : [],
     };
     this.steps.set(address, step);
     const isKept = operation.kind === "store" && operation.from !== null && slotOf(state, operation.at) !== null;
@@ -153,7 +153,7 @@ export class Follower {
         write(register, after);
       }
       if (convention.result !== null) this.calls.get(address)!.result = state.registers[convention.result]!;
-      for (const { place, type } of signature ? convention.resultsOf(signature) : []) {
+      for (const { place, type } of signature ? convention.layout(signature).results : []) {
         if ("register" in place && type) state.registers[place.register]!.claims = [{ ...type, origin: origin! }];
       }
       return;

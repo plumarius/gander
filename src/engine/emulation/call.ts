@@ -1,5 +1,6 @@
 import type { TypeId } from "../../loaders/index.ts";
 import type { Signature } from "../signatures/signatures.ts";
+import { assign } from "../inference/assign.ts";
 import { type Convention, isInMemory } from "../inference/convention.ts";
 import { hidesDictionary } from "../inference/goConvention.ts";
 import { nameOfRegister } from "../inference/variables.ts";
@@ -34,27 +35,32 @@ export function prepareCall(signature: Signature | null, given: readonly FuzzArg
   const registers = new Map<string, Uint8Array>();
   const stack: bigint[] = [];
   const sizes: SizePlace[] = [];
-  let [integers, floats] = [0, 0];
-  for (const [i, argument] of given.entries()) {
+  const isFloat = given.map((argument, i) => {
     const shape = shapeOf(parameters?.[i]?.type);
-    const takesFloat = shape?.kind === "number" ? shape.format === "float" : argument.kind === "float";
-    if (takesFloat) {
+    return shape?.kind === "number" ? shape.format === "float" : argument.kind === "float";
+  });
+  const places = assign(convention, isFloat.map((float) => ({ kind: float ? "float" : "general" })));
+  for (const [i, argument] of given.entries()) {
+    const place = places[i]!;
+    if (isFloat[i]) {
       if (argument.kind !== "float" && argument.kind !== "integer") return { problem: `the argument ${i + 1} is a number` };
+      const shape = shapeOf(parameters?.[i]?.type);
       const bytes = floatBytes(Number(argument.value), shape?.kind === "number" ? Number(shape.size) : 8);
-      if (floats < convention.floatArguments) registers.set(`xmm${floats++}`, bytes);
+      if ("vector" in place) registers.set(`xmm${place.vector}`, bytes);
       else stack.push(new DataView(bytes.buffer).getBigUint64(0, true));
       continue;
     }
     if (argument.kind === "float") return { problem: `the argument ${i + 1} cannot have a fraction` };
     const value = argument.kind === "integer" ? argument.value : argument.kind === "size" ? 0n : addressOf(i);
-    if (argument.kind === "size") sizes.push(integers < convention.arguments.length ? { register: nameOfRegister(convention.arguments[integers]!) } : { entry: stack.length });
-    if (integers < convention.arguments.length) registers.set(nameOfRegister(convention.arguments[integers++]!), integerBytes(value));
+    const register = "register" in place ? nameOfRegister(place.register) : null;
+    if (argument.kind === "size") sizes.push(register !== null ? { register } : { entry: stack.length });
+    if (register !== null) registers.set(register, integerBytes(value));
     else stack.push(value);
   }
   // C gives each of them 8 bytes, and Go only the ones of its type.
   if (convention.language === "Go" && stack.length > 0) return { problem: "it takes arguments of Go on the stack, and gander cannot give them yet" };
-  if (convention.language === "C") registers.set("rax", integerBytes(BigInt(floats))); // a function like printf reads how many there are
-  const results = signature ? convention.allResultsOf(signature) : [];
+  if (convention.language === "C") registers.set("rax", integerBytes(BigInt(places.filter((place) => "vector" in place).length))); // a function like printf reads how many there are
+  const results = signature ? convention.layout(signature).results : [];
   const resultSize = Math.max(0, ...results.map(({ place, type }) => ("stack" in place ? place.stack + sizeOfTyped(type!)! : 0)));
   if (resultSize > MAX_RESULT) return { problem: "its result does not fit in the stack" };
   return { registers, stack, resultSize, sizes };

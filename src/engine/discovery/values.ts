@@ -1,5 +1,6 @@
 import type { Instruction, Operand, Operation, Register } from "../../decoder/index.ts";
 import { type Address, address } from "../../shared/index.ts";
+import { maskOf, SYSTEM_V } from "../code/callRegisters.ts";
 
 /** What a register can hold, as far as a jump table needs it. Two equal objects are the same value. */
 export type Value =
@@ -14,8 +15,8 @@ export type Value =
   | { kind: "sum"; base: Address; entry: Value & { kind: "entry" } };
 
 const REGISTERS = 16;
-/** The registers that a called function may change, with one bit for each: rax, rcx, rdx, rsi, rdi and r8 to r11. */
-export const CHANGED_BY_CALLS = 0b0000_1111_1100_0111;
+/** The registers that a called function may change, with one bit for each. */
+export const CHANGED_BY_CALLS = maskOf(SYSTEM_V.changedByCalls);
 let nextId = 0;
 
 /** "checked": the program compares it, and goes to `otherwise` when it is not below. "masked": it only keeps the low bits, so the real limit can be lower. */

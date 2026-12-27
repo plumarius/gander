@@ -1,5 +1,6 @@
 import type { Instruction, Operation, Register } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
+import { maskOf, SYSTEM_V } from "../code/callRegisters.ts";
 import type { Code } from "../code/code.ts";
 import { registersRead } from "../code/registersRead.ts";
 import { CHANGED_BY_CALLS } from "./values.ts";
@@ -8,10 +9,10 @@ import type { Walk } from "./walk.ts";
 const RSP = 4;
 const RBP = 5;
 const WORD = 8;
-/** What has a value when a C function starts, with one bit for each register: rcx, rdx, rsp, rsi, rdi, r8 and r9. */
-const GIVEN = 0b0000_0011_1101_0110;
+/** What has a value when a C function starts, with one bit for each register. */
+const GIVEN = maskOf([...SYSTEM_V.arguments, RSP]);
 /** What a function must give back as it was: rbx, rbp, r12, r13, r14 and r15. */
-const KEPT = 0b1111_0000_0010_1000;
+const KEPT = 0xffff & ~CHANGED_BY_CALLS & ~(1 << RSP);
 
 /** What one path did so far. `written` has the registers that got a value, and those that it keeps on the stack. Heights count from where `rsp` is at the start. null: gander does not know it. */
 interface State { height: number | null; frame: number | null; written: number }

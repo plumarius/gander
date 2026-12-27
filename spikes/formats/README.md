@@ -8,11 +8,12 @@ their exports, the facts of the system, and the facts of the processor. The deci
 [ADR 0023](../../docs/adr/0023-formats-systems-and-processors.md).
 
 ```sh
+git switch --detach e5e5506                                # the engine that the patch is for
 git apply spikes/formats/engine.patch                    # 7 small changes in the engine, only for the spike
 bun spikes/formats/measure.ts uxtheme.dll names=<file>   # also: linux, no-unwind, no-rules
 bun spikes/formats/describe.ts <thin Mach-O file>        # only the loader, also for ARM64
 bun spikes/formats/conventions.ts <seed>                 # the conventions against clang
-git checkout src
+git checkout src && git switch formats
 ```
 
 `publics.py` makes the list of names from a PDB. What other tools do is in [images](other-tools-images.md) and

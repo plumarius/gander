@@ -1,5 +1,6 @@
 import type { Instruction, Operand, Register } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
+import { maskOf, SYSTEM_V } from "../code/callRegisters.ts";
 
 /** A byte in memory: a fixed distance from a value. Two bytes with the same `base` are in the same thing. */
 export interface BytePlace { base: string; offset: number }
@@ -25,7 +26,7 @@ type Value =
   | { kind: "difference"; equal: readonly EqualByte[] };
 
 const REGISTERS = 16;
-const CHANGED_BY_CALLS = 0b0000_1111_1100_0111;
+const CHANGED_BY_CALLS = maskOf(SYSTEM_V.changedByCalls);
 /** The name of a value has the ones that it comes from. A longer one gets a new name. */
 const MAX_NAME = 80;
 const UPPER = 0xdfn;
