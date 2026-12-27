@@ -1,6 +1,8 @@
 import { basename, dirname, join, resolve } from "node:path";
 import type { QemuProgram } from "../../debugger/index.ts";
 import type { Image } from "../../loaders/index.ts";
+import { LinkScope } from "../project/linkScope.ts";
+import { OF_SYSTEM } from "../project/ofSystem.ts";
 import { resolveInside } from "../project/resolveInside.ts";
 import { userFolders } from "../storage/folders.ts";
 
@@ -8,7 +10,21 @@ import { userFolders } from "../storage/folders.ts";
 export async function qemuProgram(image: Image, path: string, places: readonly string[], { words = "", input = null, variables = [], peers = [], isRoot = false, record = null, results = null, onOutput = null }: Partial<Pick<QemuProgram, "words" | "input" | "variables" | "peers" | "isRoot" | "record" | "results" | "onOutput">> = {}): Promise<QemuProgram> {
   const { interpreter } = image.details.elf;
   const system = interpreter === null ? await firstWith(places, OF_A_SYSTEM) : await firstWith(places, [interpreter]) ?? await systemAround(places, interpreter);
-  return { path: resolve(path), words, input: input && resolve(input), variables, peers: peers.map((peer) => ({ ...peer, files: peer.files.map((file) => resolve(file)) })), isRoot, loader: interpreter, system: system === undefined ? null : resolve(system), temporary: join(userFolders().cache, "running"), record, results, onOutput };
+  return { path: resolve(path), words, input: input && resolve(input), variables, peers: peers.map((peer) => ({ ...peer, files: peer.files.map((file) => resolve(file)) })), isRoot, loader: interpreter, system: system === undefined ? null : resolve(system), libraries: await librariesOutside(path, places, system), temporary: join(userFolders().cache, "running"), record, results, onOutput };
+}
+
+/** The libraries of the program that `libraries` finds and that are not in its system. The loader does not look for them there. */
+async function librariesOutside(path: string, places: readonly string[], system: string | undefined): Promise<Map<string, string>> {
+  const scope = places.length === 0 ? null : await LinkScope.open(path, places);
+  if (scope === null || "problem" in scope) return new Map();
+  const root = system === undefined ? null : `${resolve(system)}/`;
+  const [, ...libraries] = scope.libraries;
+  return new Map(libraries.flatMap((library) => {
+    // The loader opens a name with a folder as a path, and it could lead out of the folder of gander.
+    if (library.kind !== "found" || OF_SYSTEM.test(library.name) || library.name.includes("/")) return [];
+    const file = resolve(library.path);
+    return root !== null && file.startsWith(root) ? [] : [[library.name, file]];
+  }));
 }
 
 /** A static program has no loader, and it still reads files of its system and starts its programs. */

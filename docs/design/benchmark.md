@@ -167,12 +167,16 @@ Fixed after round 2, each one a command that did not take what another one takes
 - **`strings program gc` did not show `"gc"`.** Strings of one to three letters are there for who looks for them, when something uses them.
 - **`run --stdin /dev/null` failed.** It works, and so does `<(...)` of a shell.
 
+Fixed after round 3:
+
+- **`run --libraries` needed a folder with libc.** In `dialtone`, `run program --libraries libs` said that `libpulse.so.0` was not there, and it was in `libs`. Now `run` gives the program
+  the libraries that `libraries` finds, and `notes` names them. libc and its parts still come from one system, because they only work with their own loader.
+
 From rounds 2 and 3, not fixed yet. The first ones cost most:
 
 | What | Seen in | Example |
 |---|---|---|
 | Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4, and `update-windows`, 4 of 4 | 80 to 95 rows where only the text of the version is new. Ideas: put rows with the same change together, use the names from tables, and run both functions of a pair with the same inputs |
-| `run --libraries` needs a folder with libc | `dialtone`, 4 of 4 | `run program --libraries libs` says `libpulse.so.0: cannot open shared object file`. `--env LD_LIBRARY_PATH=...` works |
 | `emulate` does not take programs for Windows | both Windows exercises, 8 of 8 | the agents wanted to call one function of the `.exe` |
 | `bytes` does not write a file | `rabbithole`, `sprint`, `database` | the agents turned JSON into a file with Python |
 | Code of the C++ library fills a function | `ledger`, both groups, both rounds | one line for each `std::string::push_back` |

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyGiven, findImage, inContainer } from "./startQemu.ts";
@@ -30,19 +30,28 @@ test("the container gets new copies of the input and of what the peers say, beca
   const [input, answer] = [join(folder, "input"), join(folder, "answer")];
   await Promise.all([Bun.write(input, "1"), Bun.write(answer, "2")]);
   const peers = [{ kind: "serve", protocol: "any", port: 80, files: [answer] }, { kind: "send", protocol: "udp", port: 8080, files: [input, answer] }] as const;
-  const [given, other] = [await copyGiven(join(folder, "running"), input, peers), await copyGiven(join(folder, "running"), null, [])];
-  expect(await Promise.all(["input", "peer0-0", "peer1-0", "peer1-1"].map((name) => Bun.file(join(given, name)).text()))).toEqual(["1", "2", "1", "2"]);
+  const [given, other] = [await copyGiven(join(folder, "running"), input, peers, new Map([["libone.so.1", answer]])), await copyGiven(join(folder, "running"), null, [], new Map())];
+  expect(await Promise.all(["input", "peer0-0", "peer1-0", "peer1-1", "libraries/libone.so.1"].map((name) => Bun.file(join(given, name)).text()))).toEqual(["1", "2", "1", "2", "2"]);
   expect(other).not.toBe(given);
   const { options, command } = inContainer({ path: "/bin/sh", input, peers, system: null }, given, folder);
   expect(options).toContain(`--mount=type=bind,source=${given},target=/given,readonly`);
   expect(command.slice(0, 3)).toEqual(["/usr/x86_64-linux-gnu", "/given/input", "serve any 80 /given/peer0-0\nsend udp 8080 /given/peer1-0 /given/peer1-1"]);
 });
 
+test("another user can read the libraries, and cannot see what else there is", async () => {
+  const library = join(folder, "private.so");
+  await Bun.write(library, "");
+  await chmod(library, 0o600);
+  const given = await copyGiven(join(folder, "running"), null, [], new Map([["private.so", library]]));
+  const modes = await Promise.all(["", "libraries", "libraries/private.so"].map(async (name) => (await stat(join(given, name))).mode & 0o777));
+  expect(modes).toEqual([0o711, 0o755, 0o644]);
+});
+
 test("the input can be /dev/null, or what `<(...)` of a shell gives", async () => {
   const pipe = join(folder, "pipe");
   await Bun.$`mkfifo ${pipe}`;
   const writer = Bun.spawn(["sh", "-c", 'echo hello > "$0"', pipe]); // the shell of Bun would wait here for the reader
-  const given = await copyGiven(join(folder, "running"), pipe, [{ kind: "send", protocol: "any", port: 80, files: ["/dev/null"] }]);
+  const given = await copyGiven(join(folder, "running"), pipe, [{ kind: "send", protocol: "any", port: 80, files: ["/dev/null"] }], new Map());
   expect(await writer.exited).toBe(0);
   expect(await Promise.all(["input", "peer0-0"].map((name) => Bun.file(join(given, name)).text()))).toEqual(["hello\n", ""]);
 });

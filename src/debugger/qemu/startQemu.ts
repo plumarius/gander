@@ -1,5 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
-import { constants, copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, constants, copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type Connected, runCommand } from "../connect.ts";
@@ -32,6 +32,8 @@ export interface QemuProgram {
   loader: string | null;
   /** A folder with the files of a system, such as the root of a firmware image, for its libraries. null: those of Debian. */
   system: string | null;
+  /** Files of other libraries that the program needs, by the names that it uses. */
+  libraries: ReadonlyMap<string, string>;
   /** A folder of gander, for what lives as long as the program. */
   temporary: string;
   /** Gets what the program did, when all ended. null: nobody wants it, and the program is a bit faster. */
@@ -64,7 +66,7 @@ export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
  * Starts a program in QEMU, stopped at its first instruction. It runs in a container without network that can only read
  * the folder of the program and the current one, and it is not a safe place for malware. `say`: gets what takes long.
  */
-export async function startQemu({ path, words, input, variables, peers, isRoot, loader, system, temporary, record, results, onOutput, onWait, onMet, onHeard }: QemuProgram, say: (text: string) => void): Promise<Connected | { problem: string }> {
+export async function startQemu({ path, words, input, variables, peers, isRoot, loader, system, libraries, temporary, record, results, onOutput, onWait, onMet, onHeard }: QemuProgram, say: (text: string) => void): Promise<Connected | { problem: string }> {
   if (system === null && loader !== null && loader !== DEBIAN_LOADER) return { problem: `the program needs ${loader}. Give the folder of its system with --libraries, such as the root of a firmware image` };
   const container = Bun.which("docker") ?? Bun.which("podman");
   if (container === null) {
@@ -73,16 +75,19 @@ export async function startQemu({ path, words, input, variables, peers, isRoot, 
     if (isRoot) return { problem: "to run a program as root, gander needs Docker or Podman" };
     if (peers.length > 0) return { problem: "to talk with a program through the network, gander needs Docker or Podman" };
     if (process.platform !== "linux" || !Bun.which("qemu-x86_64") || !Bun.which("socat")) return { problem: "QEMU needs Docker or Podman. On Linux, qemu-user and socat are enough" };
-    return start(`sh ${[SCRIPT, system ?? DEBIAN, input ?? "/dev/null", "", path, path, String(variables.length), ...variables].map(quote).join(" ")} ${words}`, onOutput);
+    const given = await copyGiven(temporary, null, [], libraries);
+    const all = withLibraries(variables, libraries, given);
+    const started = start(`sh ${[SCRIPT, system ?? DEBIAN, input ?? "/dev/null", "", path, path, String(all.length), ...all].map(quote).join(" ")} ${words}`, onOutput);
+    removeAfter(started, given);
+    return started;
   }
   const image = await prepareImage(container, say);
   if (typeof image !== "string") return image;
-  const given = await copyGiven(temporary, input, peers);
+  const given = await copyGiven(temporary, input, peers, libraries);
+  const all = withLibraries(variables, libraries, "/given");
   const { options, command } = inContainer({ path, input, peers, system }, given, process.cwd());
-  const started = start(`${[container, "run", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=512", ...(isRoot ? ["--user=0:0", ...ROOT.map((name) => `--cap-add=${name}`)] : [`--user=${process.getuid!()}:${process.getgid!()}`]), "--tmpfs=/tmp:exec", "--sysctl=net.ipv4.ip_unprivileged_port_start=0", ...(record === null ? [] : ["--env=GANDER_RECORD=1"]), ...(results === null ? [] : [`--env=GANDER_GET=${results.paths.join("\n")}`]), ...options, image, ...command, String(variables.length), ...variables].map(quote).join(" ")} ${words}`, onOutput);
-  const clean = () => rmSync(given, { recursive: true, force: true });
-  process.once("exit", clean); // gander can end before the container
-  started.ended.then(() => { process.off("exit", clean); clean(); });
+  const started = start(`${[container, "run", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=512", ...(isRoot ? ["--user=0:0", ...ROOT.map((name) => `--cap-add=${name}`)] : [`--user=${process.getuid!()}:${process.getgid!()}`]), "--tmpfs=/tmp:exec", "--sysctl=net.ipv4.ip_unprivileged_port_start=0", ...(record === null ? [] : ["--env=GANDER_RECORD=1"]), ...(results === null ? [] : [`--env=GANDER_GET=${results.paths.join("\n")}`]), ...options, image, ...command, String(all.length), ...all].map(quote).join(" ")} ${words}`, onOutput);
+  removeAfter(started, given);
   return splitProcesses(started, {
     record, onWait,
     take: results && ((files) => results.give(new Map([...files].map(([line, bytes]) => [results.paths[line]!, bytes])))),
@@ -91,18 +96,31 @@ export async function startQemu({ path, words, input, variables, peers, isRoot, 
   });
 }
 
+function removeAfter(started: Connected, folder: string): void {
+  const clean = () => rmSync(folder, { recursive: true, force: true });
+  process.once("exit", clean); // gander can end before the program
+  started.ended.then(() => { process.off("exit", clean); clean(); });
+}
+
+/** The variables of the user are the last ones, so they win. */
+const withLibraries = (variables: readonly string[], libraries: QemuProgram["libraries"], given: string) => (libraries.size === 0 ? variables : [`LD_LIBRARY_PATH=${given}/libraries`, ...variables]);
+
 /**
- * Copies the input and the files of the peers to a new folder. On macOS, a container that gets a file which changed a moment
+ * Copies the input, the files of the peers and the libraries to a new folder. On macOS, a container that gets a file which changed a moment
  * ago can still see its old size, and then the program reads only a part of it. A new file has no old size.
  */
-export async function copyGiven(temporary: string, input: string | null, peers: readonly Peer[]): Promise<string> {
+export async function copyGiven(temporary: string, input: string | null, peers: readonly Peer[], libraries: QemuProgram["libraries"]): Promise<string> {
   await mkdir(temporary, { recursive: true });
   const given = realpathSync(await mkdtemp(join(temporary, "given-")));
-  const files = [...(input === null ? [] : [{ file: input, name: "input" }]), ...peers.flatMap(({ files }, index) => files.map((file, i) => ({ file, name: `peer${index}-${i}` })))];
+  const files = [...(input === null ? [] : [{ file: input, name: "input" }]), ...peers.flatMap(({ files }, index) => files.map((file, i) => ({ file, name: `peer${index}-${i}` }))), ...[...libraries].map(([name, file]) => ({ file, name: join("libraries", name) }))];
+  if (libraries.size > 0) await mkdir(join(given, "libraries"));
   await Promise.all(files.map(async ({ file, name }) => {
     if ((await stat(file)).isFile()) await copyFile(file, join(given, name), constants.COPYFILE_FICLONE); // most disks do not copy the data
     else await writeFile(join(given, name), await readFile(file)); // such as /dev/null, or what `<(...)` of a shell gives
   }));
+  if (libraries.size > 0) { // a program of root can change its user, and it still has to read them
+    await Promise.all([chmod(given, 0o711), chmod(join(given, "libraries"), 0o755), ...[...libraries.keys()].map((name) => chmod(join(given, "libraries", name), 0o644))]);
+  }
   return given;
 }
 

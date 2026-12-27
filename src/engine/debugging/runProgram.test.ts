@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CRASH, qemu, RACING, serverCommand, SIGNALS, SMALL, STORES } from "../../debugger/testServer.ts";
+import { CRASH, PROGRAM, qemu, RACING, serverCommand, SIGNALS, SMALL, STORES } from "../../debugger/testServer.ts";
 import { type Address, hex } from "../../shared/index.ts";
 import { afterPrologue } from "./afterPrologue.ts";
 import { DebugSession } from "./debugSession.ts";
@@ -92,10 +92,10 @@ test("a function on one line of the source has its arguments after the instructi
 });
 
 test("qemu has the arguments of the program, and any other text is a server", async () => {
-  expect(await readServer("qemu a 'b c'", open.image, "/x/a.out", [])).toEqual({ path: "/x/a.out", words: "a 'b c'", input: null, variables: [], peers: [], isRoot: false, loader: "/lib64/ld-linux-x86-64.so.2", system: null, temporary: expect.any(String), record: null, results: null, onOutput: null });
+  expect(await readServer("qemu a 'b c'", open.image, "/x/a.out", [])).toEqual({ path: "/x/a.out", words: "a 'b c'", input: null, variables: [], peers: [], isRoot: false, loader: "/lib64/ld-linux-x86-64.so.2", system: null, libraries: new Map(), temporary: expect.any(String), record: null, results: null, onOutput: null });
   expect(await readServer("qemu-x86_64 a", open.image, "/x/a.out", [])).toBe("qemu-x86_64 a");
   expect(await readServer("box:5000", open.image, "/x/a.out", [])).toBe("box:5000");
-  expect((await qemuProgram(open.image, "/x/a.out", [folder])).system).toBeNull(); // it does not have the loader
+  expect((await qemuProgram(open.image, PROGRAM, [folder])).system).toBeNull(); // it does not have the loader
   const { image } = await openProgram(STORES); // a static program has no loader, and it can start other programs of the system
   await mkdir(join(folder, "firmware/etc"), { recursive: true });
   expect((await qemuProgram(image, STORES, [folder, join(folder, "firmware")])).system).toBe(join(folder, "firmware"));
@@ -103,8 +103,8 @@ test("qemu has the arguments of the program, and any other text is a server", as
   await mkdir(join(folder, "root/lib64"));
   await Bun.write(join(folder, "root/lib/ld-2.13.so"), "");
   await symlink("/lib/ld-2.13.so", join(folder, "root/lib64/ld-linux-x86-64.so.2")); // it starts at the root of that system
-  expect((await qemuProgram(open.image, "/x/a.out", [folder, join(folder, "root")])).system).toBe(join(folder, "root"));
-  const systemOf = async (...places: string[]) => (await qemuProgram(open.image, "/x/a.out", places.map((place) => join(folder, place)))).system;
+  expect((await qemuProgram(open.image, PROGRAM, [folder, join(folder, "root")])).system).toBe(join(folder, "root"));
+  const systemOf = async (...places: string[]) => (await qemuProgram(open.image, PROGRAM, places.map((place) => join(folder, place)))).system;
   expect(await systemOf("root/lib")).toBe(join(folder, "root"));
   expect(await systemOf("root/lib/ld-2.13.so")).toBe(join(folder, "root")); // one library is enough
   await mkdir(join(folder, "merged/usr/lib64"), { recursive: true });
@@ -113,4 +113,19 @@ test("qemu has the arguments of the program, and any other text is a server", as
   await symlink("usr/lib64", join(folder, "merged/lib64"));
   expect(await systemOf("merged/usr/lib")).toBe(join(folder, "merged"));
   expect(await systemOf("merged/usr/lib", "root")).toBe(join(folder, "root")); // the user gave this one
+});
+
+test("a program gets the libraries that its system does not have, and never another libc", async () => {
+  const files = join(import.meta.dir, "../../../tests/fixtures/emulation");
+  const [alone, system] = [join(folder, "alone"), join(folder, "whole")];
+  for (const name of ["app", "libshapes.so"]) await cp(join(files, name), join(alone, name));
+  await cp(join(files, "libbase.so.1"), join(system, "usr/lib/libbase.so.1"));
+  await cp(PROGRAM, join(alone, "libc.so.6")); // any file with the name
+  await mkdir(join(system, "lib64"));
+  await Bun.write(join(system, "lib64/ld-linux-x86-64.so.2"), "");
+  const { image } = await openProgram(join(alone, "app"));
+  const given = async (...places: string[]) => [...(await qemuProgram(image, join(alone, "app"), places)).libraries];
+  expect(await given()).toEqual([]);
+  expect(await given(alone)).toEqual([["libshapes.so", join(alone, "libshapes.so")]]);
+  expect(await given(alone, system)).toEqual([["libshapes.so", join(alone, "libshapes.so")]]);
 });
