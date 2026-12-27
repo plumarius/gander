@@ -4,7 +4,7 @@ import type { Edit } from "../edits/editFile.ts";
 import type { OpenImage } from "../openImage.ts";
 import { findTypes } from "../types/findTypes.ts";
 import { sizeOf, shapeOf } from "../values/shape.ts";
-import { placeOf, readSyntax, type SyntaxNode } from "./compiler.ts";
+import { placeOf, readSyntax, surroundingsOf, type SyntaxNode } from "./compiler.ts";
 import { change, type Problem, textOf } from "./declare.ts";
 import { writeTypes } from "./writeSource.ts";
 
@@ -79,9 +79,10 @@ function write(open: OpenImage, record: string, name: string, value: string, oth
 }
 
 /** The members of a record, with their places in the text of its declaration. `end`: the last bracket. */
-async function readFields({ edits, declarations }: OpenImage, record: string, name: string, { members }: RecordType): Promise<{ fields: Field[]; end: number } | Problem> {
+async function readFields(open: OpenImage, record: string, name: string, { members }: RecordType): Promise<{ fields: Field[]; end: number } | Problem> {
+  const { edits, declarations } = open;
   const source = writeTypes(textOf(edits).types);
-  const read = await readSyntax(source, edits.root);
+  const read = await readSyntax(source, surroundingsOf(open));
   if ("problem" in read) return read;
   const mark = `#line 1 "${name}"\n`;
   const start = Buffer.from(source).indexOf(mark) + Buffer.byteLength(mark);
@@ -102,8 +103,8 @@ async function readFields({ edits, declarations }: OpenImage, record: string, na
 }
 
 /** The compiler knows the size of any member, such as `struct server *owner` or `char name[16]`. */
-async function sizeOfMember({ edits }: OpenImage, text: string): Promise<number | Problem> {
-  const read = await readSyntax(`${writeTypes(textOf(edits).types)}\n#line 1 "member"\nenum { ${PROBE} = sizeof(struct { ${text}; }) };`, edits.root);
+async function sizeOfMember(open: OpenImage, text: string): Promise<number | Problem> {
+  const read = await readSyntax(`${writeTypes(textOf(open.edits).types)}\n#line 1 "member"\nenum { ${PROBE} = sizeof(struct { ${text}; }) };`, surroundingsOf(open));
   if ("problem" in read) return read;
   if (read.errors !== "") return { problem: read.errors };
   const valueIn = ({ value, inner = [] }: SyntaxNode): string | undefined => value ?? inner.map(valueIn).find((each) => each !== undefined);

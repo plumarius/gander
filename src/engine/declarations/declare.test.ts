@@ -7,6 +7,7 @@ import { type Author, rename } from "../edits/edit.ts";
 import type { OpenImage } from "../openImage.ts";
 import { describeIncoming } from "../spread/describeIncoming.ts";
 import { spreadDeclarations } from "../spread/spread.ts";
+import { createListing } from "../listing/listing.ts";
 import { openFile } from "../storage/openFile.ts";
 import { findTypes } from "../types/findTypes.ts";
 import { declare, include, loadDeclarations, undeclare } from "./declare.ts";
@@ -20,8 +21,8 @@ const TWICE = address(0x15e0n);
 const CONN = "struct conn { int fd; char *buf; }";
 
 /** `data`: the folder for the edits, so that each test has its own. */
-async function open(data: string, name = "values.so"): Promise<OpenImage> {
-  const file = await openFile(join(import.meta.dir, "../../../tests/fixtures/elf", name), { data: join(folder, data), cache: join(folder, "cache") });
+async function open(data: string, name = "elf/values.so"): Promise<OpenImage> {
+  const file = await openFile(join(import.meta.dir, "../../../tests/fixtures", name), { data: join(folder, data), cache: join(folder, "cache") });
   if ("problem" in file) throw new Error(file.problem);
   for (const _ of file.image.functions.discover());
   await loadDeclarations(file.image);
@@ -41,12 +42,23 @@ test("a type comes after the ones that it needs whole, and a pointer needs none"
 // Without the compiler, there is nothing to test.
 describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
   test("a declaration at a part that the compiler moved away is the one of its function", async () => {
-    const image = await open("part", "cold-stripped.so");
+    const image = await open("part", "elf/cold-stripped.so");
     const [update, part] = [address(0x1050n), address(0x1030n)];
     expect(problemOf(await declare(image, "int update(void *entry, int limit)", part, USER))).toBeNull();
     expect(signatureAt(image, update)).toBe("int update(void *entry, int limit)");
     expect(problemOf(await undeclare(image, part, USER))).toBeNull();
     expect([...image.edits.prototypes.keys()]).toEqual([]);
+  }, 20_000);
+
+  test("in a program for Windows, types have the sizes of Windows and arguments are where Windows puts them", async () => {
+    const image = await open("windows", "pe/library.dll");
+    const text = `struct pair { long long first, second; }; struct entry { struct entry *next; unsigned long used; int unknown; double weight; struct pair pair; };
+      long long update(struct entry *entry, double weight, int used, struct pair pair, long long fifth, struct entry *sixth);`;
+    expect(problemOf(await declare(image, text, null, USER))).toBeNull();
+    const update = image.functions.at(image.names.find("update")[0]!)!;
+    if (update.kind !== "code") throw new Error("it is a stub");
+    const operands = createListing(image, update).flatMap((row) => (row.kind === "instruction" && row.meaning?.operand ? [row.meaning.operand] : []));
+    expect(operands).toEqual(["arg_30", "arg_28", "entry->weight", "entry->used", "entry->pair", "sixth->used", "sixth->pair.first", "entry->pair.second"]);
   }, 20_000);
 
   test("a declaration is there the next time without the compiler, and undo takes it back", async () => {
@@ -103,7 +115,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
   }, 20_000);
 
   test("a header gives types to the imports with its names, and says where each type is", async () => {
-    const image = await open("header", "device.so");
+    const image = await open("header", "elf/device.so");
     const folder = join(import.meta.dir, "../../../tests/fixtures/headers");
     expect(problemOf(await include(image, "device.h", { folders: [], macros: [] }, USER))).toContain("'device.h' file not found");
     expect(problemOf(await include(image, "device.h", { folders: [folder], macros: [] }, USER))).toContain("define DEVICE_EVENTS");

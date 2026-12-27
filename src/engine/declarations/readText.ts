@@ -1,4 +1,4 @@
-import { placeOf, readSyntax, type SyntaxNode } from "./compiler.ts";
+import { placeOf, readSyntax, type Surroundings, type SyntaxNode } from "./compiler.ts";
 import { writeTypes } from "./writeSource.ts";
 
 /** A type or a function that a text in C declares. */
@@ -15,24 +15,24 @@ interface Piece { start: number; end: number; nodes: SyntaxNode[] }
 const INCLUDE = /^[ \t]*#[ \t]*include[ \t]*([<"][^>"]+[>"])[ \t]*(\/\/(?: -[ID] "[^"\n]+")+)?[ \t]*$/gm;
 
 /** Splits a text in C into its declarations. `known`: the types that were declared before, by name. */
-export async function readText(text: string, known: ReadonlyMap<string, string>, root: string | null): Promise<Declaration[] | { problem: string }> {
+export async function readText(text: string, known: ReadonlyMap<string, string>, around: Surroundings): Promise<Declaration[] | { problem: string }> {
   const headers = Array.from(text.matchAll(INCLUDE), ([, header, options]): Declaration => ({ kind: "type", name: `#include ${header}`, text: `#include ${header}${options ? ` ${options}` : ""}` }));
   const rest = text.replace(INCLUDE, "");
   if (/^[ \t]*#/m.test(rest)) return { problem: "gander only keeps the #include lines of the preprocessor" };
   const types = new Map([...known, ...headers.map(({ name, text }) => [name, text] as const)]);
   // The text can have a new version of a type, and the source cannot have both. The first look only finds the names, so
   // it does not matter that types are missing.
-  const alone = await readAfter("", rest, root);
+  const alone = await readAfter("", rest, around);
   if ("problem" in alone) return alone;
   for (const { name } of alone.found) types.delete(name);
-  const { found, errors } = await readAfter(writeTypes(types), rest, root).then((read) => ("problem" in read ? { found: [], errors: read.problem } : read));
+  const { found, errors } = await readAfter(writeTypes(types), rest, around).then((read) => ("problem" in read ? { found: [], errors: read.problem } : read));
   return errors === "" ? [...headers, ...found] : { problem: errors };
 }
 
-async function readAfter(before: string, text: string, root: string | null): Promise<{ found: Declaration[]; errors: string } | { problem: string }> {
+async function readAfter(before: string, text: string, around: Surroundings): Promise<{ found: Declaration[]; errors: string } | { problem: string }> {
   const start = `${before}\n#line 1 "declaration"\n`;
   const source = Buffer.from(`${start}${text}\n;`); // the last one is easy to forget
-  const read = await readSyntax(source.toString(), root);
+  const read = await readSyntax(source.toString(), around);
   if ("problem" in read) return read;
   const found: Declaration[] = [];
   for (const piece of splitPieces(read.nodes, Buffer.byteLength(start))) {
