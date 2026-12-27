@@ -30,11 +30,15 @@ without rights, who cannot read `~/bench`. It has gdb, strace, ltrace, radare2, 
 
 ```sh
 export VM_CONFIG=<ssh config>  GHIDRA=<folder of Ghidra>  JAVA_HOME=<JDK>  TRIAL_PYTHON=<python with z3, numpy and angr>
+export DOCKER_CONTEXT=<what "docker context ls" shows for the one that runs QEMU>
 ```
 
 The hard cases need the compiler for x86-64 with its address sanitizer. They build in a container of Debian 13 too, with `CROSS=x86_64-linux-gnu-`.
 
-Copy the output of both scripts to `~/.cache/gander/benchmark/built` too, but without `checks`.
+The cases for Windows build with zig: `cases/build-windows.sh`, then `finish-windows.sh` on x86-64 Linux, and `try-windows.py` checks `check.py`. No group
+can run them.
+
+Copy the output of these scripts to `~/.cache/gander/benchmark/built` too, but without `checks`.
 
 ## To keep the numbers honest
 

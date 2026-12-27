@@ -1,5 +1,6 @@
 /** What a trial cost and did, from the transcript that Claude Code keeps of the agent. */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { Tools } from "./trial.ts";
 
@@ -39,6 +40,8 @@ export function readWork(file: string, tools: Tools, folder: string): Work {
   const lines: Line[] = readFileSync(file, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
   const usage = new Map<string, Usage>();
   const suspicious: string[] = [];
+  // The rows are in the repo, and the answers are not.
+  const answer = existsSync(join(folder, "answer.txt")) ? readFileSync(join(folder, "answer.txt"), "utf8").trim() : "";
   const models = new Set<string>();
   let refused = false;
   for (const { type, message } of lines) {
@@ -51,7 +54,7 @@ export function readWork(file: string, tools: Tools, folder: string): Work {
       const text = String(part.input?.command ?? JSON.stringify(part.input));
       // Claude Code keeps a long answer of a tool in a file, and the agent reads it there.
       const paths = text.replaceAll(folder, "").replace(/\S*\/tool-results\b\S*/g, "");
-      if (OUTSIDE.test(`${part.name} ${paths}`) || OTHERS[tools].test(paths) || /\/state\/|\.\.\/(?!bin\b)[a-z]|scratchpad/.test(paths)) suspicious.push(`${part.name}: ${text.slice(0, 300)}`);
+      if (OUTSIDE.test(`${part.name} ${paths}`) || OTHERS[tools].test(paths) || /\/state\/|\.\.\/(?!bin\b)[a-z]|scratchpad/.test(paths)) suspicious.push(`${part.name}: ${(answer ? text.replaceAll(answer, "<answer>") : text).slice(0, 300)}`);
     }
   }
   const sum = (key: keyof Usage) => [...usage.values()].reduce((total, one) => total + (one[key] ?? 0), 0);

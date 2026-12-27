@@ -12,6 +12,8 @@ export interface Case {
   readonly source: string;
   readonly about: string;
   readonly question: string;
+  /** What its programs run on. Linux when it is not here. */
+  readonly system?: "linux" | "windows";
   readonly files: readonly { readonly name: string; readonly url: string; readonly sha256: string }[];
   /** The folder that cases/build.sh makes for it. Its answer is checked by running it. */
   readonly built?: string;
@@ -19,7 +21,7 @@ export interface Case {
   readonly flag?: string;
 }
 
-export const CASES: readonly Case[] = list;
+export const CASES: readonly Case[] = list as readonly Case[];
 export const CACHE = join(homedir(), ".cache/gander/benchmark");
 /** What cases/build.sh wrote, copied from Linux. */
 export const BUILT = join(CACHE, "built");

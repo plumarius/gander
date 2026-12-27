@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-struct Entry { int day; long cents; std::string category, note; bool cleared; };
+struct Entry { int day; int64_t cents; std::string category, note; bool cleared; };
 
 class Writer {
 public:
@@ -114,7 +114,7 @@ public:
     w.number(places.size());
     for (auto &[name, place] : places) place = next++, w.text(name);
     w.number(entries.size());
-    std::vector<long> before(places.size());
+    std::vector<int64_t> before(places.size());
     for (size_t at = 0; at < entries.size(); at += BLOCK) {
       size_t to = std::min(entries.size(), at + BLOCK);
       Writer block;
@@ -122,7 +122,7 @@ public:
       std::string note;
       for (size_t i = at; i < to; i++) block.integer(entries[i].day - day), day = entries[i].day;
       for (size_t i = at; i < to; i++) block.number(places[entries[i].category]);
-      for (size_t i = at; i < to; i++) { long &last = before[places[entries[i].category]]; block.integer(entries[i].cents - last); last = entries[i].cents; }
+      for (size_t i = at; i < to; i++) { int64_t &last = before[places[entries[i].category]]; block.integer(entries[i].cents - last); last = entries[i].cents; }
       unsigned cleared = 0;
       for (size_t i = at; i < to; i++) cleared |= unsigned(entries[i].cleared) << (i - at);
       block.fixed(cleared, 2);
@@ -151,7 +151,7 @@ public:
       if (names.size() > 1 && !(names[names.size() - 2] < names.back())) throw std::runtime_error("the categories have no order");
     }
     std::vector<Entry> entries;
-    std::vector<long> before(names.size());
+    std::vector<int64_t> before(names.size());
     std::vector<bool> used(names.size());
     for (uint64_t left = r.number(); left > 0;) {
       size_t count = std::min<uint64_t>(left, BLOCK), size = r.number(), from = r.place();
@@ -200,25 +200,25 @@ int main(int count, char **words) try {
     entries = format->read(bytes);
   } else if (command == "list") throw std::runtime_error("there is no such file");
   if (command == "list") {
-    long sum = 0;
+    long long sum = 0;
     for (const Entry &e : entries) {
       sum += e.cents;
-      printf("%04d-%02d-%02d %c %12ld  ", e.day / 372 + 1970, e.day / 31 % 12 + 1, e.day % 31 + 1, e.cleared ? '*' : ' ', e.cents);
+      printf("%04d-%02d-%02d %c %12lld  ", e.day / 372 + 1970, e.day / 31 % 12 + 1, e.day % 31 + 1, e.cleared ? '*' : ' ', (long long)e.cents);
       std::cout << std::flush << e.category << "  " << e.note << std::endl;
     }
-    printf("%zu entries, %ld\n", entries.size(), sum);
+    printf("%zu entries, %lld\n", entries.size(), sum);
     return 0;
   }
   if (command == "add") {
     if (count < 7) throw std::runtime_error("something is missing");
-    entries.push_back({day_of(words[3]), atol(words[4]), words[5], words[6], count > 7});
+    entries.push_back({day_of(words[3]), atoll(words[4]), words[5], words[6], count > 7});
   } else {
     std::string line;
     while (std::getline(std::cin, line)) {
       std::vector<std::string> parts;
       for (size_t at = 0;;) { size_t tab = line.find('\t', at); parts.push_back(line.substr(at, tab - at)); if (tab == std::string::npos) break; at = tab + 1; }
       if (parts.size() < 5) throw std::runtime_error("a line has five parts");
-      entries.push_back({day_of(parts[0]), atol(parts[1].c_str()), parts[2], parts[3], parts[4] == "1"});
+      entries.push_back({day_of(parts[0]), atoll(parts[1].c_str()), parts[2], parts[3], parts[4] == "1"});
     }
   }
   std::ofstream out(words[2], std::ios::binary);

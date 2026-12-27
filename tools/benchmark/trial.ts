@@ -2,7 +2,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { copyFiles, findCase } from "./cases.ts";
+import { type Case, copyFiles, findCase } from "./cases.ts";
 
 export type Tools = "gander" | "usual";
 
@@ -51,11 +51,12 @@ VM_CONFIG=${needed("VM_CONFIG")}
 GHIDRA=${needed("GHIDRA")}
 PYTHON=${needed("TRIAL_PYTHON")}
 export JAVA_HOME=${needed("JAVA_HOME")}
+export DOCKER_CONTEXT=${needed("DOCKER_CONTEXT")}
 note() { printf '%s\\t%s\\t%s\\t%s\\n' "$(date +%s)" "$(basename "$PWD")" "$1" "$(printf %s "$2" | tr '\\n\\t' '  ' | cut -c1-500)" >> "$STATE/commands.tsv"; }
 `);
   const one = findCase(trial.case);
   await copyFiles(one, folder);
-  writeFileSync(join(folder, "TASK.md"), task(one.question, folder, trial.tools));
+  writeFileSync(join(folder, "TASK.md"), task(one, folder, trial.tools));
   writeFileSync(trialsFile(root), `${JSON.stringify([...trials, { id, ...trial }], null, 1)}\n`);
   return folder;
 }
@@ -64,9 +65,11 @@ function fail(message: string): never {
   throw new Error(message);
 }
 
-const task = (question: string, folder: string, tools: Tools) => `# Task
+const PROGRAMS = { linux: "x86-64 Linux ELF files", windows: "x86-64 PE files for Windows. No tool here can run them, so read them" };
 
-A reversing exercise, from a public contest or made for this trial. The programs are x86-64 Linux ELF files.
+const task = ({ question, system = "linux" }: Case, folder: string, tools: Tools) => `# Task
+
+A reversing exercise, from a public contest or made for this trial. The programs are ${PROGRAMS[system]}.
 
 ${question}
 

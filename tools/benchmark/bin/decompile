@@ -17,12 +17,15 @@ if [ $# = 0 ]; then
 elif [ "$1" = all ]; then
   cat "$c"
 else
+  missing=0
   for name; do
-    # An address shows the function that has it.
-    awk -v want="$name" '
+    # An address shows the function that has it. A name such as f looks like an address too, so the names are first.
+    named=$(awk -v want="$name" '/^\/\/\/\/ / && $3 == want { print 1; exit }' "$c")
+    awk -v want="$name" -v named="$named" '
       function number(text,  i, n) { n = 0; text = tolower(text); sub(/^0x/, "", text); for (i = 1; i <= length(text); i++) n = n * 16 + index("0123456789abcdef", substr(text, i, 1)) - 1; return n }
-      /^\/\/\/\/ / { if (want ~ /^(0x)?[0-9a-fA-F]+$/) keep = number($2) <= number(want) && number(want) <= number($NF); else keep = ($3 == want) }
+      /^\/\/\/\/ / { if (!named && want ~ /^(0x)?[0-9a-fA-F]+$/) keep = number($2) <= number(want) && number(want) <= number($NF); else keep = ($3 == want) }
       keep { lines[count++] = $0 }
-      END { for (i = 0; i < count; i++) print lines[i]; if (!count) { print "no function " want; exit 1 } }' "$c"
+      END { for (i = 0; i < count; i++) print lines[i]; if (!count) { print "no function " want; exit 1 } }' "$c" || missing=1
   done
+  exit $missing
 fi
