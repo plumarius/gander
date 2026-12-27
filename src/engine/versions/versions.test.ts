@@ -131,6 +131,11 @@ test("a function with a new feature flag is first, and the functions that read t
   expect(await flagsOf({ Feature_2__private_IsEnabledDeviceUsage: "0x1310" }, "rebuilt-new.so", await open("rebuilt-old.so"))).toEqual([["0x11e0"], ["0x1350"], ["0x1310"], ["0x1110"]]);
 });
 
+test("a function without any instruction can be compared", async () => {
+  const [old, next] = [await open("rebuilt-old.so", { 0x12f0: [0x06] }), await open("rebuilt-old.so")]; // no instruction starts with 06
+  expect(compareVersions(old, next, matchVersions(old, next))).toContainEqual(expect.objectContaining({ from: address(0x12f0n), to: address(0x12f0n), same: 0, count: 0, added: 46 }));
+});
+
 test("the flags that few functions have are first", async () => {
   const old = await open("fixed-old.so", {}, { thing: "0x5000" });
   // `element` calls `trace` and not `ext`, which all the others call.

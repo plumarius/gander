@@ -58,7 +58,7 @@ function stepsOf(places: Int32Array, before: readonly Instruction[], after: read
 /** Which new register has the value of each old one before each line. One that is not there has none, or not the same one in all the paths. */
 function valuesAt(steps: readonly Step[], next: readonly (readonly number[])[]): (Map<string, string> | undefined)[] {
   const states: (Map<string, string> | undefined)[] = [new Map(ORDER.map((register) => [register, register]))];
-  const waiting = [0];
+  const waiting = steps.length > 0 ? [0] : []; // what gander took for a function can have no instruction
   for (let index = waiting.pop(); index !== undefined; index = waiting.pop()) {
     const state = new Map(states[index]);
     const { reads, made, loses, losesNow, losesBefore } = steps[index]!;
