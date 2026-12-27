@@ -1,7 +1,7 @@
 {
   "name": "gander",
   "version": "0.0.0",
-  "description": "A terminal tool for reading, debugging and emulating binaries",
+  "description": "A terminal tool to read, debug, emulate and fuzz binaries, for security researchers and their LLM agents",
   "license": "MIT",
   "repository": {
     "type": "git",

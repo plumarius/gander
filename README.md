@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/gander-logo-dark.svg">
+    <img alt="gander: Take a proper gander." src="docs/assets/logo/gander-logo.svg" width="320">
+  </picture>
+</p>
+
 # gander
 
 > It's not propaganda, it's a proper gander at your binaries.
