@@ -4,7 +4,7 @@ import { type Address, address } from "../../shared/index.ts";
 /** What a register can hold, as far as a jump table needs it. Two equal objects are the same value. */
 export type Value =
   /** `added`: the number that the code added last to another value to get this one. A subtraction has a negative one. */
-  | { kind: "unknown"; id: number; added: bigint }
+  | { kind: "unknown"; id: number; added: bigint; byteOf: ByteTable | null }
   | { kind: "address"; at: Address }
   /** The address of one entry of a table. The table is at 0 until the code adds its address. */
   | { kind: "entryAddress"; table: Address; index: Value; scale: number }
@@ -12,6 +12,9 @@ export type Value =
   | { kind: "entry"; table: Address; index: Value; width: number }
   /** An entry plus a fixed address. */
   | { kind: "sum"; base: Address; entry: Value & { kind: "entry" } };
+
+/** Where a byte came from: a table with one for each value of the index. */
+interface ByteTable { table: Address; index: Value }
 
 const REGISTERS = 16;
 let nextId = 0;
@@ -24,7 +27,7 @@ interface Place { key: string; base: Value | null; displacement: bigint; width: 
 
 const NOWHERE = address(0n);
 const move = (at: Address, distance: bigint) => address(BigInt.asUintN(64, at + distance));
-const unknown = (added = 0n): Value => ({ kind: "unknown", id: nextId++, added });
+const unknown = (added = 0n, byteOf: ByteTable | null = null): Value => ({ kind: "unknown", id: nextId++, added, byteOf });
 
 /** The values on one path through a function. */
 export class PathValues {
@@ -107,7 +110,7 @@ export class PathValues {
     const at = this.locate(from);
     if (at.kind === "entryAddress") return at.scale === width ? { kind: "entry", table: at.table, index: at.index, width } : unknown();
     const place = this.placeOf(from, width);
-    if (!place) return unknown();
+    if (!place) return unknown(0n, width === 1 ? this.byteTable(from) : null);
     let known = this.loads.get(place.key);
     if (!known) this.loads.set(place.key, known = { ...place, value: unknown() });
     return known.value;
@@ -124,6 +127,14 @@ export class PathValues {
     const base = register === null ? null : this.register(register);
     if (index !== null || (base !== null && base.kind !== "unknown")) return null;
     return { key: `${base?.id ?? ""}+${displacement}`, base, displacement, width };
+  }
+
+  /** For an address and an index, in any order. */
+  private byteTable({ base, index, scale, displacement }: Operand): ByteTable | null {
+    if (base === null || index === null || scale !== 1) return null;
+    const [one, other] = [this.register(base), this.register(index)];
+    if (one.kind === "address") return { table: move(one.at, displacement), index: other };
+    return other.kind === "address" ? { table: move(other.at, displacement), index: one } : null;
   }
 
   /** After a write, only the places next to it, at a distance from the same value, are sure to be as before. */

@@ -195,6 +195,7 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsL
           else {
             const table = findJumpTable(instruction, values);
             const targets = table && targetsOf(table);
+            if (table?.bytes) walk.data.push(table.bytes);
             if (targets) choose({ from: offset, table: table.address, size: table.limit.kind === "exact" ? "checked" : "inferred", targets, first: firstValue(table, targets.length), otherwise: table.otherwise }, values);
             else {
               walk.computedJumps.push(offset);
