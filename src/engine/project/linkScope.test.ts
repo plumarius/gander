@@ -46,6 +46,16 @@ test("an export that no library has is not the same as a library that is not the
   expect((await linksOf(app, [folder])).missing).toEqual({ kind: "exportNotFound" });
 });
 
+test("in Windows only the library of an import gives it, or the one that this library names, and the case of a name does not matter", async () => {
+  const folder = join(FIXTURES, "../../pe");
+  const links = join(folder, "links");
+  expect(await linksOf(join(folder, "library.dll"), [links])).toMatchObject({
+    open_log: { kind: "linked", target: { path: join(links, "store.dll"), address: 0x180001000n } },
+    "#7": { kind: "linked", target: { path: join(links, "Log.dll"), address: 0x180001000n } }, // there it also has a name
+    late: { kind: "libraryNotFound", libraries: ["late.dll"] },
+  });
+});
+
 test("a link in the root of a system does not leave it", async () => {
   const { folder, app, greet } = await system("links");
   expect((await linksOf(app, [folder])).greet).toEqual({ kind: "libraryNotFound", libraries: ["libgreet.so.1"] });

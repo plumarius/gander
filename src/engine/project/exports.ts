@@ -4,21 +4,44 @@ import type { Address } from "../../shared/index.ts";
 /** Something that a library gives to other files. `address` is null when it is a thread variable, or another thing without an address. */
 interface Export { address: Address | null; version: ImageSymbol["version"] }
 
+/** The same thing in another library, such as `RtlAllocateHeap` of `NTDLL.dll`. */
+interface Forward { library: string; name: string }
+
 /** What a library gives to other files. */
 export class Exports {
   private readonly byName = new Map<string, Export[]>();
 
+  private readonly forwards = new Map<string, Forward>();
+  /** The names of the numbers of a PE library. */
+  private readonly numbered: ReadonlyMap<string, string>;
+
   constructor(image: Image) {
+    const pe = image.details.format === "pe" ? image.details.pe : null;
+    this.numbered = pe?.numbered ?? new Map();
+    for (const { name, to } of pe?.forwarders ?? []) {
+      const dot = to.lastIndexOf(".");
+      this.forwards.set(name, { library: `${to.slice(0, dot)}.dll`, name: to.slice(dot + 1) });
+    }
     for (const { name, address, version, binding, table } of image.symbols) if (table === "dynamic" && binding !== "local") this.add(name, { address, version });
     for (const { name, table } of elfOf(image)?.otherSymbols ?? []) if (table === "dynamic") this.add(name, { address: null, version: null });
   }
 
   /** The export that the system uses for an import. These are the rules of glibc. */
   find({ name, from }: Import): Export | undefined {
-    const found = this.byName.get(name);
+    const found = this.byName.get(this.numbered.get(name) ?? name);
     if (from.kind === "named") return found?.find(({ version }) => version === null || version.name === from.version);
     // A program that asks for no version is from before the library had many, so the first one goes before the newest.
     return found?.find(({ version }) => version === null || version.isFirst) ?? found?.find(({ version }) => version!.isDefault);
+  }
+
+  /** The libraries that have what this one only names. The system loads each one when somebody asks for it. */
+  get others(): Set<string> {
+    return new Set(Array.from(this.forwards.values(), ({ library }) => library));
+  }
+
+  /** null: this library has it, or does not know it. */
+  forwarderOf(name: string): Forward | null {
+    return this.forwards.get(this.numbered.get(name) ?? name) ?? null;
   }
 
   private add(name: string, entry: Export): void {

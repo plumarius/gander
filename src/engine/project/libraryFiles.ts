@@ -27,7 +27,7 @@ export class LibraryReader {
   }
 }
 
-/** Every file in a folder, by its name. */
+/** Every file in a folder, by its name in lowercase. */
 interface FolderIndex { root: string; byName: ReadonlyMap<string, readonly string[]> }
 
 /** Finds the files of libraries, only where the user says. It never looks in the folders of this computer by itself. */
@@ -52,11 +52,11 @@ export class LibraryFiles {
     return new LibraryFiles(reader, chosen, await Promise.all(folders));
   }
 
-  /** The files that can be a library. A file that the user chose goes before those in the folders. */
-  async find(name: string): Promise<readonly LibraryFile[]> {
-    const chosen = this.chosen.filter(({ path, image }) => basename(path) === name || image.ownName === name);
+  /** The files that can be a library. A file that the user chose goes before those in the folders. `isSame`: how the system compares two names. */
+  async find(name: string, isSame: (one: string, other: string) => boolean): Promise<readonly LibraryFile[]> {
+    const chosen = this.chosen.filter(({ path, image }) => isSame(basename(path), name) || (image.ownName !== null && isSame(image.ownName, name)));
     if (chosen.length > 0) return chosen;
-    const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(name) ?? []).map((path) => resolveInside(root, path))));
+    const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(name.toLowerCase()) ?? []).filter((path) => isSame(basename(path), name)).map((path) => resolveInside(root, path))));
     const found = new Map<string, LibraryFile>();
     for (const path of new Set(paths)) {
       if (path === null || !(await stat(path)).isFile()) continue;
@@ -75,10 +75,11 @@ async function indexFolder(root: string, recursive: boolean): Promise<FolderInde
     const inner: Promise<void>[] = [];
     for (const entry of entries) {
       const path = join(folder, entry.name);
-      const known = byName.get(entry.name);
+      const name = entry.name.toLowerCase();
+      const known = byName.get(name);
       if (entry.isDirectory()) inner.push(...(recursive ? [addFolder(path)] : []));
       else if (known) known.push(path);
-      else byName.set(entry.name, [path]);
+      else byName.set(name, [path]);
     }
     await Promise.all(inner);
   };
