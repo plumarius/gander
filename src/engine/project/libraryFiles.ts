@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { type Image, loadImage } from "../../loaders/index.ts";
+import { type Image, loadImage, type Platform } from "../../loaders/index.ts";
 import { resolveInside } from "./resolveInside.ts";
 
 export interface LibraryFile { path: string; image: Image }
@@ -32,10 +32,10 @@ interface FolderIndex { root: string; byName: ReadonlyMap<string, readonly strin
 
 /** Finds the files of libraries, only where the user says. It never looks in the folders of this computer by itself. */
 export class LibraryFiles {
-  private constructor(private readonly reader: LibraryReader, private readonly chosen: readonly LibraryFile[], private readonly folders: readonly FolderIndex[]) {}
+  private constructor(private readonly system: Platform["system"], private readonly reader: LibraryReader, private readonly chosen: readonly LibraryFile[], private readonly folders: readonly FolderIndex[]) {}
 
   /** `places`: files, and folders to search with all that is in them. The folder of the program is searched too, but not the ones in it. */
-  static async open(program: string, places: readonly string[], reader: LibraryReader): Promise<LibraryFiles | { problem: string }> {
+  static async open(program: string, { system }: Platform, places: readonly string[], reader: LibraryReader): Promise<LibraryFiles | { problem: string }> {
     const chosen: LibraryFile[] = [];
     const folders = [indexFolder(dirname(program), false)];
     for (const place of places) {
@@ -49,19 +49,24 @@ export class LibraryFiles {
       if ("problem" in read) return { problem: `${place}: ${read.problem}` };
       chosen.push({ path: place, image: read.image });
     }
-    return new LibraryFiles(reader, chosen, await Promise.all(folders));
+    return new LibraryFiles(system, reader, chosen, await Promise.all(folders));
   }
 
-  /** The files that can be a library. A file that the user chose goes before those in the folders. `isSame`: how the system compares two names. */
-  async find(name: string, isSame: (one: string, other: string) => boolean): Promise<readonly LibraryFile[]> {
-    const chosen = this.chosen.filter(({ path, image }) => isSame(basename(path), name) || (image.ownName !== null && isSame(image.ownName, name)));
+  /** The system compares two names of files in this way: Windows does not look at the case. */
+  isSame(one: string, other: string): boolean {
+    return this.system === "windows" ? one.toLowerCase() === other.toLowerCase() : one === other;
+  }
+
+  /** The files that can be a library of this system. A file that the user chose goes before those in the folders. */
+  async find(name: string): Promise<readonly LibraryFile[]> {
+    const chosen = this.chosen.filter(({ path, image }) => image.platform.system === this.system && (this.isSame(basename(path), name) || (image.ownName !== null && this.isSame(image.ownName, name))));
     if (chosen.length > 0) return chosen;
-    const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(name.toLowerCase()) ?? []).filter((path) => isSame(basename(path), name)).map((path) => resolveInside(root, path))));
+    const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(name.toLowerCase()) ?? []).filter((path) => this.isSame(basename(path), name)).map((path) => resolveInside(root, path))));
     const found = new Map<string, LibraryFile>();
     for (const path of new Set(paths)) {
       if (path === null || !(await stat(path)).isFile()) continue;
       const read = await this.reader.read(path);
-      if (!("problem" in read) && !found.has(read.content)) found.set(read.content, { path, image: read.image });
+      if (!("problem" in read) && read.image.platform.system === this.system && !found.has(read.content)) found.set(read.content, { path, image: read.image });
     }
     return [...found.values()];
   }

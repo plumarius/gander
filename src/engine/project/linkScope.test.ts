@@ -82,6 +82,9 @@ test("the user chooses between different files with the same name", async () => 
   await writeFile(join(folder, "bin/libgreet.so.1"), "not a library");
   expect((await linksOf(app, [folder])).greet).toMatchObject({ kind: "linked" });
 
+  await cp(join(FIXTURES, "../../pe/links/store.dll"), join(folder, "windows/libgreet.so.1")); // of another system, so it is not one
+  expect((await linksOf(app, [folder])).greet).toMatchObject({ kind: "linked" });
+
   const other = join(folder, "other/libgreet.so.1");
   await cp(join(FIXTURES, "libcount.so"), other);
   const link = (await linksOf(app, [folder])).greet;
