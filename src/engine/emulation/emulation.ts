@@ -15,6 +15,7 @@ import { placeHooks } from "./hooks.ts";
 import { HEAP, importIndex, isInLibc, RETURN, STACK_TOP } from "./layout.ts";
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
+import { placesOf } from "./linker.ts";
 import { loadLibc } from "./ownLibc.ts";
 import { placeFiles } from "./placeFiles.ts";
 import type { Setting } from "./setting.ts";
@@ -79,12 +80,13 @@ export class Emulation {
   static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null, files: all = [{ open, name: "" }] }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
     const files = await placeFiles(all);
     const own = files.find((file) => file.open === open)!;
-    const { base, chosen } = own;
-    const memory = placeMemory(given, base);
+    const { chosen } = own;
+    const placeOfOwn = placesOf(files, own);
+    const memory = placeMemory(given, placeOfOwn);
     const convention = conventionAt(open, start);
     const call = prepareCall(open.signatures.at(start), given, convention, (i) => {
       const argument = given[i]!;
-      return argument.kind === "address" ? argument.at + base : placeOf(i);
+      return argument.kind === "address" ? placeOfOwn(argument.at) : placeOf(i);
     });
     if ("problem" in call) return call;
     const channel = startEmulator();
@@ -118,8 +120,8 @@ export class Emulation {
     }
     if (convention.language === "Go") await addGoroutine(target);
     for (const setting of settings) {
-      const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(setting.to + base);
-      if (!(await target.write(emulation.toProgram(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
+      const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(placeOfOwn(setting.to));
+      if (!(await target.write(placeOfOwn(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
     }
     await emulation.prepare(own.toProgram(chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
     const ranges = files.flatMap((file) => file.writable);

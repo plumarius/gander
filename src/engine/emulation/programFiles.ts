@@ -6,8 +6,8 @@ import type { OpenImage } from "../openImage.ts";
 import { type Library, LinkScope } from "../project/linkScope.ts";
 import type { ProgramFile } from "./emulatedFile.ts";
 
-/** The libc of the system with its parts, and what loads a program. gander has its own libc, because this one needs the start that only the system gives it. */
-const OF_SYSTEM = /^(ld|ld64|libc|libm|libmvec|libpthread|libdl|librt|libutil|libresolv|libanl)[-.]/;
+/** The libc of the system with its parts, and what loads a program. gander has its own libc, because this one needs the start that only the system gives it. A program can have its own `libutil.so`, without a number. */
+const OF_SYSTEM = /^(ld(64|-[^/]*)?\.so(\.\d+)?|libc\.musl-.*|lib(c|m|dl)\.so(\.\d+)?|lib(mvec|pthread|rt|util|resolv|anl)\.so\.\d+)$/;
 
 /** `libz.so.1:inflate`. The name of a function of C++ can have a `:` too. */
 const IN_LIBRARY = /^([^:]*\.so[^:]*):([^:].*)$/;
@@ -64,10 +64,17 @@ export class ProgramFiles {
     return this.files.map((file) => (this.paths.get(file) === path ? { ...file, open } : file));
   }
 
-  /** The libraries that can have an import, and that are not here. */
-  notFound(imported: Import): readonly string[] {
+  /** The libraries that can have an import and are not here, and what the user can do about it. null: none can have it. */
+  whereIs(imported: Import): string | null {
     const link = this.scope.link(imported);
-    return link.kind === "libraryNotFound" ? link.libraries.filter((name) => !OF_SYSTEM.test(name)) : link.kind === "ambiguous" ? [link.library] : [];
+    if (link.kind === "ambiguous") return `${link.library}, and more than one file here has that name. Choose one, such as --libraries ${link.candidates[0]}`;
+    const missing = link.kind === "libraryNotFound" ? link.libraries.filter((name) => !OF_SYSTEM.test(name)) : [];
+    return missing.length === 0 ? null : `${missing.join(", ")}, and then give the folder with --libraries`;
+  }
+
+  /** The libraries of the program that are not here. */
+  get missing(): readonly string[] {
+    return this.scope.libraries.flatMap(({ kind, name }) => (kind !== "found" && !OF_SYSTEM.test(name) ? [name] : []));
   }
 
   private findIn(file: ProgramFile, name: string): { path: string; address: Address } | { problem: string } | null {

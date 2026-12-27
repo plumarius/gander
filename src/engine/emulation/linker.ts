@@ -1,5 +1,5 @@
-import { type Import, WRITES_ADDRESS } from "../../loaders/index.ts";
-import type { Address } from "../../shared/index.ts";
+import { type Image, type Import, WRITES_ADDRESS } from "../../loaders/index.ts";
+import { type Address, address } from "../../shared/index.ts";
 import { Exports } from "../project/exports.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { importAddress } from "./layout.ts";
@@ -15,15 +15,19 @@ export class Linker {
   readonly missing: Import[] = [];
   private readonly places = new Map<string, bigint>();
   private readonly exports: ReadonlyMap<EmulatedFile, Exports>;
+  private readonly resolvers: ReadonlyMap<EmulatedFile, ReadonlySet<Address>>;
 
   constructor(private readonly files: readonly EmulatedFile[]) {
     this.exports = new Map(files.map((file) => [file, new Exports(file.open.image)]));
+    this.resolvers = new Map(files.map((file) => [file, resolversOf(file.open.image)]));
   }
 
   /** The function or the data with a name. `after`: only in the files after this one. */
   find(wanted: Wanted, after: EmulatedFile | null = null): Found | null {
     for (const file of after ? this.files.slice(this.files.indexOf(after) + 1) : this.files) {
       const at = this.exports.get(file)!.find(wanted)?.address;
+      // Without what it chooses, the function that chooses would run as if it were the real one.
+      if (at != null && !file.chosen.has(at) && this.resolvers.get(file)!.has(at)) return null;
       if (at != null) return { file, at: file.toProgram(file.chosen.get(at) ?? at) };
     }
     return null;
@@ -61,4 +65,22 @@ export class Linker {
     this.places.set(key, at);
     return at;
   }
+}
+
+/** The functions that say which one the system has to use for a name. */
+export function resolversOf({ choices, symbols }: Image): Set<Address> {
+  // The other files can use the ones that the system does not call for this file.
+  const given = symbols.filter(({ kind, table }) => kind === "resolver" && table === "dynamic");
+  return new Set([...choices.map(({ resolver }) => resolver), ...given.map(({ address }) => address)]);
+}
+
+/** Where the program has something of a file. When a file before it has a variable with the same name, or a copy of it, all the code uses that one. */
+export function placesOf(files: readonly EmulatedFile[], own: EmulatedFile): (at: Address) => Address {
+  const linker = new Linker(files);
+  const shared = own.open.image.symbols.filter(({ kind, table, binding }) => kind === "data" && table === "dynamic" && binding !== "local");
+  return (at) => {
+    const variable = shared.find((each) => at >= each.address && at < each.address + each.size);
+    const found = variable && linker.find({ name: variable.name, from: { kind: "any" } });
+    return found ? address(found.at + at - variable.address) : own.toProgram(at);
+  };
 }

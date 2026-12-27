@@ -15,3 +15,7 @@ g++ -O1 -static throws.cpp -o throws-static
 gcc -O1 libc.c -o libc
 gcc -O1 -static libc.c -o libc-static
 ./libc >libc.txt
+gcc -O1 -fPIC -shared -Wl,-soname,libutil.so util.c -o libutil.so
+gcc -O1 -fPIC -shared -Wl,-soname,librules.so rules.c ./libutil.so -o librules.so
+gcc -O1 shares.c ./librules.so ./libutil.so -Wl,-rpath,'$ORIGIN' -o shares
+./shares >shares.txt

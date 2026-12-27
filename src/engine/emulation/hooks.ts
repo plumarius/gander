@@ -29,7 +29,7 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
   const replaced = new Map(files.flatMap((file) => {
     // A name that only one library sees is not the one that the user means.
     const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...functionsNamed(open, results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
-    return found.map(([at, entry]) => [file.toProgram(at), entry] as const);
+    return found.map(([at, entry]) => [file.toProgram(file.chosen.get(at) ?? at), entry] as const);
   }));
   const inFiles = [...replaced].map(async ([at, { name }]) => (await add(at, name, true)) || replaced.delete(at));
   await Promise.all([...inFiles, ...imports.map(({ name, kind }, i) => kind !== "data" && add(importAddress(i), name, false))]);
@@ -38,7 +38,7 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
 
 /** The functions with these names that a file gives to the others. */
 export const functionsGiven = ({ image }: OpenImage, names: ReadonlySet<string>): [Address, Import][] =>
-  image.symbols.filter(({ name, kind, table }) => kind === "function" && table === "dynamic" && names.has(name)).map(({ name, address }) => [address, asImport(name)]);
+  image.symbols.filter(({ name, kind, table }) => (kind === "function" || kind === "resolver") && table === "dynamic" && names.has(name)).map(({ name, address }) => [address, asImport(name)]);
 
 /**
  * The functions of a static program that are of its libc. Without `start` and the ones that work with it, because then the user wants to see the real ones.

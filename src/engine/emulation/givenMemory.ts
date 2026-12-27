@@ -9,15 +9,15 @@ export interface GivenMemory { index: number; at: Address; bytes: Uint8Array; ar
 /** The first page is free, so going before the memory stops the program too. */
 export const placeOf = (index: number): Address => address(ARGUMENTS + BigInt(index) * ARGUMENT_SPACING + 0x1000n);
 
-/** Gives an address to the memory of each argument, and after them to what their structs point to. `base`: of the image. */
-export function placeMemory(given: readonly FuzzArgument[], base: bigint): GivenMemory[] {
+/** Gives an address to the memory of each argument, and after them to what their structs point to. `toProgram`: where the program has something of the file. */
+export function placeMemory(given: readonly FuzzArgument[], toProgram: (at: Address) => Address): GivenMemory[] {
   const memory: GivenMemory[] = [];
   let next = given.length;
   const place = (argument: Extract<Argument, { kind: "memory" }>, index: number, of: Pick<GivenMemory, "argument" | "name">) => {
     const bytes = Uint8Array.from(argument.bytes);
     memory.push({ ...of, index, at: placeOf(index), bytes });
     for (const { offset, argument: part } of argument.parts ?? []) {
-      if (part.kind === "address") bytes.set(integerBytes(part.at + base), offset);
+      if (part.kind === "address") bytes.set(integerBytes(toProgram(part.at)), offset);
       if (part.kind !== "memory") continue;
       const inside = next++;
       bytes.set(integerBytes(placeOf(inside)), offset);

@@ -22,7 +22,7 @@ export class EmulatedFile {
     /** Where the copy of its thread variables starts. null: it has none. */
     public threadStart: Address | null,
     /** What each function that chooses gives back, with the addresses of the file. */
-    readonly chosen: ReadonlyMap<Address, Address>,
+    public chosen: ReadonlyMap<Address, Address>,
   ) {}
 
   /** The memory that the program can change: its variables, and those of the thread. */

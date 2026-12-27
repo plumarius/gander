@@ -48,3 +48,14 @@ test.skipIf(!isBuilt)("an exception that the callers can catch is not a finding"
   expect({ places, unfinished }).toEqual({ places: null, unfinished: [] });
   expect(runs).toBeGreaterThan(0);
 });
+
+test.skipIf(!isBuilt)("two bugs in a library are two places", async () => {
+  const program = join(import.meta.dir, "../../../tests/fixtures/emulation/shares");
+  const { places } = answerOf(await gander("fuzz", program, "parse", "input", "--seconds", "2", "--json"));
+  expect(places.map(({ where }: { where: string }) => where)).toEqual(expect.arrayContaining(["librules.so:read_first", "librules.so:read_second"]));
+}, 30_000);
+
+test.skipIf(!isBuilt)("fuzz names the library that is not here", async () => {
+  await Bun.write(join(folder, "shares"), Bun.file(join(import.meta.dir, "../../../tests/fixtures/emulation/shares")));
+  expect(answerOf(await gander("fuzz", "shares", "parse", "input", "--seconds", "0.5", "--json")).note).toContain("librules.so, libutil.so are not here: give the folder with --libraries");
+}, 30_000);

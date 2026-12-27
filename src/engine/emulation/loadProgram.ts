@@ -87,10 +87,12 @@ function linkFile(file: EmulatedFile, placed: Placed, linker: Linker, libc: OwnL
     const to = linker.find(each)?.at ?? (data ? data.address + LIBC : each.optional && !libc?.functions.has(each.name) ? 0n : linker.addMissing(each));
     for (const slot of each.slots) placed.write(slot, to + (addends.get(slot) ?? 0n));
   }
-  for (const { slot, kind, offset, importName } of image.threadSlots) {
-    const found = importName === null ? { file, at: file.threadStart ?? THREAD } : linker.findThreadVariable(importName);
+  for (const { slot, kind, offset, name } of image.threadSlots) {
+    const found = name === null ? { file, at: file.threadStart ?? THREAD } : linker.findThreadVariable(name);
     if (!found) {
-      if (kind === "distance") placed.write(slot, linker.addMissing(image.imports.find(({ name }) => name === importName)!) - THREAD);
+      const wanted = image.imports.find((each) => each.name === name);
+      // The code adds the offset to the place of the image, and that is then the address of the import.
+      if (wanted) placed.write(slot, kind === "offset" ? offset : linker.addMissing(wanted) + (kind === "distance" ? offset - THREAD : 0n));
       continue;
     }
     const start = found.file.threadStart ?? THREAD;

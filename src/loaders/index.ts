@@ -1,4 +1,5 @@
 export { isElf } from "./elf/index.ts";
+export { isThreadVariable } from "./elf/symbols.ts";
 export { type ArchiveMember, isArchive, readArchive } from "./archive/archive.ts";
 export type { Coverage, CoverageKind, CoverageRange } from "./coverage/coverage.ts";
 export type { DebugFunction, DebugInfo, SplitFile } from "./debug/debugInfo.ts";

@@ -84,3 +84,33 @@ test.skipIf(!isBuilt)("a language that is not here gives an error, and a thread 
   expect(await emulate("libc", "threads")).toMatchObject({ stopped: "it calls the import pthread_create" });
   expect(await emulate("libc-static", "threads")).toMatchObject({ stopped: expect.stringMatching(/^it calls clone3\(/) });
 });
+
+// Two files have the same variables, a function chooses with the help of another library, and a library has the name of one of glibc.
+test.skipIf(!isBuilt)("names go to the first file that has them, as on a real system", async () => {
+  const functions = ["set_depth", "add_forty", "get_limit", "trim"];
+  const answers = await Promise.all(functions.map((name) => emulate("shares", name)));
+  expect(answers.map(({ stopped }) => stopped)).toEqual(functions.map(() => "it returned"));
+  expect(`${answers.map(({ result }) => Number(result)).join(" ")}\n`).toBe(await Bun.file(join(FILES, "shares.txt")).text());
+});
+
+test.skipIf(!isBuilt)("--set changes the variable that the code uses, which can be in another file", async () => {
+  expect(await emulate("app", "count_shape", "--set", "shape_count=10")).toMatchObject({ result: "11" }); // the program has a copy
+  expect(await emulate("shares", "lib_limit", "--set", "limit=bytes:09000000")).toMatchObject({ result: "0x9" });
+});
+
+test.skipIf(!isBuilt)("--returns is also for a function that another one chooses", async () => {
+  expect(await emulate("app", "twice", "21", "--returns", "base_double=5")).toMatchObject({ stopped: "it returned", result: "5" });
+});
+
+test.skipIf(!isBuilt)("what is not here has its name: a thread variable, and a function that a missing library helps to choose", async () => {
+  const alone = join(cache, "alone");
+  await Bun.write(join(alone, "libshapes.so"), Bun.file(join(FILES, "libshapes.so")));
+  await Bun.write(join(alone, "librules.so"), Bun.file(join(FILES, "librules.so")));
+  await Bun.write(join(alone, "shares"), Bun.file(join(FILES, "shares")));
+  expect(await emulate(join(alone, "libshapes.so"), "errors_of_base")).toMatchObject({ stopped: "it uses the import base_errors", note: expect.stringContaining("libbase.so.1") });
+  expect(await emulate(join(alone, "shares"), "add_forty")).toMatchObject({ stopped: "it calls the import add" });
+});
+
+test.skipIf(!isBuilt)("a variable of a library is not a function", async () => {
+  expect(await emulate("libshapes.so", "base_ready")).toMatchObject({ error: expect.stringContaining("base_ready") });
+});

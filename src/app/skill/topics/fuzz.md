@@ -19,7 +19,7 @@ again         gander emulate ./a.out parse_header file:fuzz-parse_header/crashes
 - One bug can stop the function at many places, and two bugs at one. Read the code at each place before you count bugs.
 - `again` runs one input alone, so you see it for yourself. gander did it already for each place.
 - No place is not a proof that there is no bug. When few `blocks` ran, give a better `--seed`, or see `unfinished`.
-- `unfinished` is where the function needs something that is not here, or more than 200 MB. The code after it did not run. `--returns` answers for a missing function.
+- `unfinished` is where the function needs something that is not here, or more than 200 MB. The code after it did not run. `--libraries ./lib` gives the libraries of the program, and `--returns` answers for a missing function.
 - An exception of C++ that goes out of the function is not in the answer, because a caller can catch it.
 - The other arguments are yours. A bug that only happens because one of them is wrong, such as a buffer that is too small, is not of the program.
 - What it finds is in the folder `fuzz-<function>`, here, and the next `fuzz` of that function starts from there. After a fix, run it again.

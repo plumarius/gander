@@ -18,7 +18,8 @@
 #include <wchar.h>
 
 /* Nothing starts this libc, so what its start would write is here. */
-struct __libc __libc = {.page_size = 4096};
+static size_t told[] = {AT_PAGESZ, 4096, AT_NULL, 0};
+struct __libc __libc = {.page_size = 4096, .auxv = told};
 size_t __hwcap;
 char *__progname = "program", *__progname_full = "program";
 weak_alias(__progname, program_invocation_short_name);

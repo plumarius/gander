@@ -1,9 +1,7 @@
+import { isThreadVariable } from "../../loaders/index.ts";
 import { hex } from "../../shared/index.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { MAX_THREAD_DATA, THREAD_SIZE } from "./layout.ts";
-
-/** The type of a symbol of ELF for a thread variable, and the section of one that is in another file. */
-const THREAD_VARIABLE = 6, UNDEFINED = 0;
 
 export interface ThreadVariable { file: EmulatedFile; name: string; address: bigint; size: number }
 
@@ -13,7 +11,7 @@ export function threadVariableAt(files: readonly EmulatedFile[], at: bigint): Th
   if (!file) return null;
   const { details } = file.open.image;
   const offset = at - file.threadStart!;
-  const symbol = details.elf.otherSymbols.find(({ type, section, value, size }) => type === THREAD_VARIABLE && section !== UNDEFINED && offset >= value && offset < value + size);
+  const symbol = details.elf.otherSymbols.find(({ type, value, size }) => isThreadVariable({ type }) && offset >= value && offset < value + size);
   return symbol ? { file, name: symbol.name, address: file.threadStart! + symbol.value, size: Number(symbol.size) } : null;
 }
 
