@@ -13,8 +13,8 @@ interface Demangler {
 
 /** How many names to read together. The memory of the module never gets smaller. */
 const BATCH = 20_000;
-/** Only these can be names of C++ or Rust, so most files of C never load the module. */
-const ENCODED = /^_[ZR]/;
+/** Only these can be names of C++ or Rust, so most files of C never load the module. Those of Microsoft start with `?`. */
+const ENCODED = /^(_[ZR]|\?)/;
 
 let demangler: Demangler | null = null;
 
@@ -24,12 +24,17 @@ export function withSourceNames<Named extends { name: string }>(things: readonly
   return things.map((thing) => ({ ...thing, sourceName: found.get(thing.name) ?? thing.name }));
 }
 
-/** What the name of a function of C++ says about it. It does not say what it returns, and also not that a method is static. */
+/** What the name of a function of C++ says about it. Only the names of Microsoft say what it returns, and that a method is static. */
 export interface Prototype {
   /** The class or the namespace that it is in, such as `gfx::Shape`. "" for none. */
   scope: string;
-  /** Only a method of an object can have such a name. "constructor": or a destructor. "method": `const`, `&` or another word is after its parameters. null: the name does not prove it. */
-  proof: "constructor" | "method" | null;
+  /**
+   * Only a method of an object can have such a name. "constructor": or a destructor. "method": `const`, `&` or another word is after its parameters.
+   * "static": it has no object. null: the name does not prove it.
+   */
+  proof: "constructor" | "method" | "static" | null;
+  /** The caller gives a place for the result. null: the name does not say it. */
+  hasResultPlace: boolean | null;
   /** The types of the parameters, as C++ writes them. */
   parameters: readonly string[];
 }
@@ -40,10 +45,15 @@ export function readPrototypes(names: readonly string[]): Map<string, Prototype>
     // `Box<(3 < 2)>`: these are not brackets.
     // `[](auto &item) {}`: LLVM and GCC do not agree on what the short names in the rest of the symbol mean.
     if (/ [<>]|->|operator|'lambda/.test(text)) return [];
-    const [scope, proof, parameters] = text.split("\n") as [string, string, string];
-    return [[name, { scope, proof: proof === "c" ? "constructor" : proof === "q" ? "method" : null, parameters: splitParameters(parameters) }] as const];
+    const [scope, proof, place, parameters] = (name.startsWith("?") ? asOthers(text) : text).split("\n") as [string, string, string, string];
+    return [[name, { scope, proof: PROOFS[proof] ?? null, hasResultPlace: place === "" ? null : place === "y", parameters: splitParameters(parameters) }] as const];
   }));
 }
+
+const PROOFS: Record<string, Prototype["proof"]> = { c: "constructor", q: "method", s: "static" };
+
+/** Microsoft writes the same types in another way, such as `unsigned __int64 *const`. */
+const asOthers = (text: string) => text.replace(/ (?=[*&])/g, "").replace(/([*&])const/g, "$1 const").replace(/__int64/g, "long long").replace(/`anonymous namespace'/g, "(anonymous namespace)");
 
 /** `(int, std::map<int, char> const&)` has two. */
 function splitParameters(text: string): string[] {

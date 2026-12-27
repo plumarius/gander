@@ -21,13 +21,15 @@ export class FunctionNames {
   private readonly symbols: ReadonlyMap<Address, readonly ImageSymbol[]>;
   private readonly prototypes: Map<string, Prototype>;
   private readonly declared: ReadonlySet<string>;
+  private readonly lengths: ReadonlySet<number>;
 
   constructor(private readonly open: OpenImage, types: TypeTable) {
     const { image, classes } = open;
     this.declared = new Set([...recordsOf(types).keys()].map(lastPart));
+    this.lengths = new Set([...this.declared].map(({ length }) => length));
     this.symbols = Map.groupBy(image.symbols.filter(({ kind }) => kind === "function"), ({ address }) => address);
     // The others are most of a large program.
-    this.prototypes = readPrototypes(image.symbols.filter(({ kind, name }) => kind === "function" && name.startsWith("_Z") && this.hasDeclared(name)).map(({ name }) => name));
+    this.prototypes = readPrototypes(image.symbols.filter(({ kind, name }) => kind === "function" && /^(_Z|\?)/.test(name) && this.hasDeclared(name)).map(({ name }) => name));
     const names = [...this.prototypes.values()].flatMap(({ scope, parameters }) => [scope, ...parameters.map(targetOf)]);
     this.classes = new Set([...names, ...classes.all.map(({ name }) => name)].filter((name) => this.declared.has(lastPart(name))));
   }
@@ -59,7 +61,7 @@ export class FunctionNames {
     if (isOwn || this.open.functions.realStart(start) !== start) return null;
     const [prototype, ...others] = symbols.map(({ name }) => this.prototypeOf(name));
     if (!prototype || !others.every((other) => Bun.deepEquals(other, prototype))) return null;
-    return { scope: prototype.scope, isVirtual: scope === prototype.scope, prototype, isForBase: symbols.every(({ name }) => /CI?[24]/.test(name)) };
+    return { scope: prototype.scope, isVirtual: scope === prototype.scope, prototype, isForBase: symbols.every(({ name }) => /^_Z.*CI?[24]/.test(name)) };
   }
 
   namesAt(start: Address): string[] {
@@ -77,6 +79,8 @@ export class FunctionNames {
   }
 
   private hasDeclared(encoded: string): boolean {
+    // `?area@Shape@@QEBAHPEAUBox@@@Z`: `@` ends each name, and letters for its type can be before it.
+    if (encoded.startsWith("?")) return encoded.split("@").some((part) => [...this.lengths].some((length) => this.declared.has(part.slice(-length))));
     return [...encoded.matchAll(/\d{1,3}(?!\d)/g)].some(({ 0: size, index }) => {
       const from = index + size.length;
       // The first digits can be of something else.

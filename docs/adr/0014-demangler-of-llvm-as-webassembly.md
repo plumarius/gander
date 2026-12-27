@@ -20,7 +20,9 @@ the whole function, and gander does not.
 
 ## Consequences
 
-- LLVM also reads the names of Microsoft, in one more file of the same folder, for when gander opens files of Windows.
+- LLVM also reads the names of Microsoft, with two more files of the same folder. Our file leaves out what LLVM adds and the names of Linux do not have, such as
+  `public: virtual int __cdecl`. A variable of a function is `Shape::next()::count`, and LLVM has all the types of the function there. The rest is as IDA and
+  WinDbg write it, such as `` Square::`vftable'{for `Shape'} ``. It read all the names of `uDWM.dll`, `dwmcore.dll` and `win32kfull.sys` that `llvm-undname` reads.
 - The names are untrusted. One can be made to need all the stack or gigabytes of text. WebAssembly stops then, and gander
   reads the others again without that one, which stays as it is in the file.
 - Two functions with other parameters have the same readable name. The name of the symbol tells them apart.
