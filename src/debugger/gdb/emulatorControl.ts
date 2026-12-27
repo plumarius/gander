@@ -32,7 +32,8 @@ export interface FuzzSetup {
   isText: boolean;
   /** The registers and the memory that get how many there are. */
   sizes: readonly (string | Address)[];
-  code: { start: Address; size: bigint };
+  /** Where the files are. The fuzzer looks for new code in the first one. */
+  files: readonly { start: Address; size: bigint }[];
   /** The function ends when it goes there. */
   end: Address;
   /** Two runs with the same number do the same. */
@@ -98,9 +99,9 @@ export class EmulatorControl {
   }
 
   /** The program is only for a fuzzer after this. */
-  async startFuzzer({ at, longest, isText, sizes, code, end, random }: FuzzSetup): Promise<boolean> {
+  async startFuzzer({ at, longest, isText, sizes, files, end, random }: FuzzSetup): Promise<boolean> {
     const places = sizes.map((place) => (typeof place === "string" ? `register:${this.numberOf(place).toString(16)}` : `memory:${digits(place)}`));
-    const parts = [`at:${digits(at)}`, `longest:${longest.toString(16)}`, `code:${digits(code.start)},${digits(code.size)}`, `end:${digits(end)}`, `random:${random.toString(16)}`, ...(isText ? ["zero"] : []), ...places];
+    const parts = [`at:${digits(at)}`, `longest:${longest.toString(16)}`, ...files.map(({ start, size }) => `code:${digits(start)},${digits(size)}`), `end:${digits(end)}`, `random:${random.toString(16)}`, ...(isText ? ["zero"] : []), ...places];
     return this.change("fuzz", parts.join(";"));
   }
 

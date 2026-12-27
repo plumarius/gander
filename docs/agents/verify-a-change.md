@@ -3,7 +3,7 @@
 Passing CI is not a review, and unit tests are not a live check. Every change goes
 through these steps, in this order, before its pull request opens.
 
-1. Run `bun run typecheck` and `bun run test`. Look at the number of skipped tests:
+1. Run `bun run typecheck`, `bun run lint` and `bun run test`. Look at the number of skipped tests:
    [CONTRIBUTING.md](../../CONTRIBUTING.md#set-up) says what each one needs. Then commit.
 2. Run `/code-review` and fix what it finds. Do this for code another agent wrote too.
 3. Review the diff a second time with exactly this prompt, and apply what it finds:
@@ -30,7 +30,7 @@ Text-only changes need only step 1.
 An example of "Checks":
 
 ```
-checks:   typecheck, bun run test (42 passed, 0 skipped)
+checks:   typecheck, lint, bun run test (42 passed, 0 skipped)
 review:   2 bugs fixed; second review found nothing to remove
 live:     opened /bin/ls, 3 steps, all as expected
 compared: llvm-objdump agrees on all 146 imports

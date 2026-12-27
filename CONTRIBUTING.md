@@ -28,12 +28,13 @@ bun run build       # the emulator
 git config core.hooksPath scripts/hooks
 ```
 
-The last line turns on the pre-push hook. It runs the typecheck and the tests
-before every push.
+The last line turns on the pre-push hook. It runs the typecheck, the lint and the
+tests before every push.
 
 ```sh
 bun run start ./a.out
 bun run typecheck
+bun run lint
 bun run test
 ```
 
@@ -45,6 +46,9 @@ counts them as `skip`:
 | The emulator and the fuzzer | `bun run build` |
 | Types written in C | [zig](https://ziglang.org) 0.17 in the `PATH` |
 | Programs in QEMU | Docker, and the image that `bun run start run ./a.out` builds the first time |
+
+`bun run lint` finds likely mistakes with [Biome](https://biomejs.dev). It does not
+format the code. [biome.jsonc](biome.jsonc) has the rules that are off, with the reasons.
 
 CI runs all of them. [Verify a change](docs/agents/verify-a-change.md) says when
 to also compare gander with the corpus, a set of rare files.

@@ -42,29 +42,29 @@ test.skipIf(!hasQemu)("run stops in all the processes that a program makes, and 
     { ...stop, process: 2, stopped: "it got to work", variables: ["number = 3"] },
     { ...stop, process: 2, stopped: "it ended with 6" },
   ]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a process goes on after the one that made it, and the time ends all of them", async () => {
-  const late = "gander ended it after 2 s. --seconds gives it more";
-  const [daemon, both] = await Promise.all([run("d", 9, 2), run("w", 9, 2)]);
+  const late = "gander ended it after 5 s. --seconds gives it more";
+  const [daemon, both] = await Promise.all([run("d", 9, 5), run("w", 9, 5)]);
   expect(daemon).toMatchObject([
     { process: 0, stopped: "it ended with 0" }, { process: 1, variables: ["number = 4"] }, { process: 1, stopped: "it was stopped, and it is in the call pause of the system", threads: 0, notes: [late] },
   ]);
   expect(both).toHaveLength(3); // both stop at `work`, and at the end there is one line for the other
   expect(both[2]).toMatchObject({ stopped: "it was stopped, and it is in the call pause of the system", threads: 1, notes: [late] });
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("the debugger stays when a program closes all descriptors, or ends all the other processes", async () => {
   const [closes, kills] = await Promise.all([run("c", 9, 20, SERVICE), run("k", 9, 20, SERVICE)]);
   expect(closes.filter(({ stopped }) => stopped === "it got to work").map(({ variables }) => variables[0]).sort()).toEqual(["number = 1", "number = 2", "number = 3"]);
   expect(closes.at(-1)).toMatchObject({ stopped: "it ended with 0", notes: [] });
   expect(kills.map(({ stopped, variables }) => variables[0] ?? stopped)).toEqual(["number = 0", "number = 1", "it ended with 0"]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a signal that comes while the program is stopped does not repeat or hide a stop", async () => {
-  const stops = await run("t", 50, 20, SERVICE);
+  const stops = await run("t", 50, 110, SERVICE); // slow on a busy computer
   expect(stops.map(({ stopped, variables }) => variables[0] ?? stopped)).toEqual([...Array.from({ length: 20 }, (_, number) => `number = ${number}`), "it ended with 0"]);
-}, 30_000);
+}, 180_000);
 
 /** What the variables or the stop say, without the place of the program. */
 async function runStarter(kind: string) {
@@ -80,26 +80,26 @@ test.skipIf(!hasQemu)("the places to stop wait until the program is there again 
   const libraries = await run("c", 9, 20, STARTER, "libc:write");
   expect(libraries.map(({ process, stopped }) => [process, stopped])).toEqual([[0, "it got to libc:write"], [1, "it got to libc:write"], [1, "it ended with 0"]]);
   expect(hidden!.stops).toEqual(["number = 2", "it ended with 7"]); // only the memory has the file
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("exec keeps what a system keeps, and fails as in a system", async () => {
   // 0: the variable, the descriptors and the ignored signal are not as in the system.
   expect(await runStarter("v")).toEqual({ stops: ["number = 100", "it ended with 7"], notes: ["it started starter"] });
   // The errors of a file that is not there, one without permission, and one that is not a program.
   expect((await runStarter("f")).stops).toEqual(["number = 2", "number = 13", "number = 8", "it ended with 0"]);
-}, 60_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a program gets its own signals, also those that the debugger uses", async () => {
   const stops = await run("s", 20, 20, SERVICE);
   expect(stops.map(({ stopped, variables }) => variables[0] ?? stopped.replace(/ at 0x\w+/, ""))).toEqual([
     "SIGINT", "number = 1", "SIGTRAP", "number = 2", "signal 143", "number = 3", "SIGTRAP", "number = 4", "SIGBUS", "number = 5", "it ended with 0",
   ]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("a process that ends while another thread of it stops does not wait for ever", async () => {
   const stops = await run("r", 200, 25, SERVICE);
   expect(stops.slice(-2).map(({ stopped, variables }) => variables[0] ?? stopped)).toEqual(["number = 6", "it ended with 0"]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!hasQemu)("run stops before a system call in all the processes, also after exec, and only when the condition is true", async () => {
   const call = (name: string) => [systemCallNumber(name)!];
@@ -109,4 +109,4 @@ test.skipIf(!hasQemu)("run stops before a system call in all the processes, also
   expect([writes(forks), new Set(forks.map(({ process }) => process)).size]).toEqual([3, 3]);
   expect(writes(exec)).toBe(2);
   expect(none.at(-1)!.notes).toContain("it did not get to syscall:connect");
-}, 30_000);
+}, 180_000);

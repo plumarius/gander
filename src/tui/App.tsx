@@ -34,6 +34,7 @@ export function App({ project }: { project: Project }) {
   const Right = { uses: UseList, frame: FrameList }[workspace.right];
   const layout = layOut(width, { functionsShown, usesShown, sideShown: runner.view !== null || stacks.shown !== null });
   const memoryHeight = runner.memory.at === null ? 0 : Math.floor((height - 1) * MEMORY_PART);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `layout` is another object in each draw, and only these two of its numbers matter
   useEffect(() => workspace.setLayout(layout), [workspace, layout.main, layout.uses]);
   return (
     <box width={width} height={height} flexDirection="column" backgroundColor={theme.background}>

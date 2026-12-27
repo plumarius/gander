@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import type { Image } from "../../loaders/index.ts";
+import { address } from "../../shared/index.ts";
 import { Code } from "../code/code.ts";
 import { at, discover } from "./testDiscover.ts";
 
@@ -11,7 +12,7 @@ function startsOf(pieces: readonly string[], padding = "cc", image?: Partial<Ima
 
 test("a function that nothing calls is found after the padding", () => {
   // The last one touches the one before it.
-  const pieces = ["c3", "31c0 c3", "4831c0".repeat(5) + "c3", "c3"];
+  const pieces = ["c3", "31c0 c3", `${"4831c0".repeat(5)}c3`, "c3"];
   expect(startsOf(pieces)).toEqual([0, 16, 32, 48]);
   expect(startsOf(pieces, "00")).toEqual([0, 16, 32, 48]);
   expect(startsOf(["c3", "31c0 c3"], "90")).toEqual([0, 16]);
@@ -63,6 +64,32 @@ test("a function that only a pointer leads to can jump to such a part", () => {
   const hex = `c3 ${"cc".repeat(15)} 4889d8 c3 ${"cc".repeat(12)} 06 53 5b ebeb`;
   expect(discover(hex, { fixedAddress: true }, BigUint64Array.of(at(33))).map(({ address }) => address)).toEqual([0, 16, 33].map(at));
   expect(discover(hex).map(({ address }) => address)).toEqual([at(0)]); // without the pointer
+});
+
+test("a function whose address the code stores is found when it touches the one before it", () => {
+  // 0: mov qword ptr [0x2000], 32; 11: call 16. 16: xor eax, eax, and so on until the ret at 31
+  const startsWith = (last: string, stored = "20100000") => {
+    const hex = `48c705f50f0000 ${stored} e800000000 ${"31c0".repeat(7)} 90 c3 ${last}`;
+    return discover(hex, { fixedAddress: true }, new BigUint64Array(1)).map(({ address }) => address);
+  };
+  expect(startsWith("31c0 c3")).toEqual([0, 16, 32].map(at));
+  expect(startsWith("31c0 c3", "01000000")).toEqual([0, 16].map(at)); // it stores another number
+  expect(startsWith("31c0 31c0 c3", "22100000")).toEqual([0, 16].map(at)); // it is not at a multiple of 16
+});
+
+test("a number in the code does not split a function, and a label of a computed jump is not one", () => {
+  const starts = (hex: string) => discover(hex, { fixedAddress: true }, new BigUint64Array(1)).map(({ address }) => address);
+  // 0: mov qword ptr [0x2000], 48; 11: ret. 16: xor eax, eax, and so on until the ret at 56. Nothing calls it
+  expect(starts(`48c705f50f0000 30100000 c3 90909090 ${"31c0".repeat(20)} c3`)).toEqual([0, 16].map(at));
+  // 0: mov qword ptr [0x2000], 16; 11: mov rax, [rdi]; 14: jmp rax. 16: xor eax, eax; ret
+  expect(starts("48c705f50f0000 10100000 488b07 ffe0 31c0 c3")).toEqual([at(0)]);
+});
+
+test("an import stub whose address the code stores is not tried again and again", () => {
+  // 0: mov qword ptr [0x2008], 16; 15: ret. 16: jmp [0x2000]
+  const imports: Image["imports"] = [{ name: "f", sourceName: "f", kind: "function", optional: false, from: { kind: "any" }, slots: [address(0x2000n)] }];
+  const found = discover("48c705fd0f0000 10100000 90909090 c3 ff25ea0f0000", { fixedAddress: true, imports }, new BigUint64Array(2));
+  expect(found.map(({ kind }) => kind)).toEqual(["code", "stub"]);
 });
 
 test("the part of a stub that runs only the first time is not a function", () => {

@@ -69,8 +69,10 @@ export function evaluate(expression: Uint8Array, { registers, load, frame, toRun
       value = startValue?.(expression[at]! - 0x50); // the reader only keeps the ones with a register
       at += size;
     } else if (code === 0x9c) value = frame;
-    else if (code === 0x13 && stack.length > 1) value = (stack.pop(), stack.pop());
-    else if (code === 0x14) value = stack.at(-2);
+    else if (code === 0x13 && stack.length > 1) {
+      stack.pop();
+      value = stack.pop();
+    } else if (code === 0x14) value = stack.at(-2);
     else if (code === 0x15 && at < expression.length) value = stack.at(-1 - expression[at++]!);
     else if (code === 0x16 && stack.length > 1) value = stack.splice(-2, 1)[0];
     else if (code === 0x10) value = leb(false);

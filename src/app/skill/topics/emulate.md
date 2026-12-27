@@ -9,6 +9,17 @@ gander emulate ./a.out parse_option '{u32:2 text:size {u8:1 zeros:64}}'     # a 
 gander emulate ./a.out next_token --set position=3 --set 0x4020=text:hello    # global variables
 ```
 
+A function can be in a library that comes with the program. Name the program, not the library, because a library can use what the program has:
+
+```sh
+gander emulate ./a.out parse_header text:hello --libraries ./lib      # one that the program takes from a library, or that only a library has
+gander emulate ./a.out libfoo.so.1:parse_header text:hello            # when more than one file has the name
+```
+
+The libraries in the folder of the program need no `--libraries`. All of them are in the memory, linked as on a real system, except libc, which is
+the one of gander. `file` says that the function is in a library, and then the names in the arguments, in `--set` and in the answer are of that
+library. Something of another file has its name before it, as in `libbar.so:count = 0x4` or `a.out:config`. `fuzz` takes the same functions.
+
 An argument is a number, `text:...`, `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`
 before negative numbers, and the options before the `--`.
 A struct is `'{...}'` with its members, each one where C puts it: `u8:`, `u16:`, `u32:` and `u64:` with a number, `skip:12` for 12 bytes of zeros,
@@ -16,19 +27,22 @@ and any argument, which has 8 bytes. `text:`, `zeros:`, a name and another `{...
 stops it at that instruction, and so does memory after `free`. gander does not see one member of a struct written over another: compare
 the offsets that changed with the members. The answer has only the parts of an argument that changed, such as
 `argument 1+0x48`. In a static program, `strlen` and others choose the best code for the processor: `emulate` runs the chosen one.
-The functions of libc that it imports run too, with the code of musl, and `output` has what the program prints.
+The functions of libc that it imports run too, with the code of musl, which gives a program of glibc the results of glibc. A static program runs from its
+start to `main` first, because its libc prepares there what its functions use. `output` has what the program prints.
 gander also does the `malloc`, `calloc`, `realloc` and `free` of the file itself, except when you emulate one of them. The constructors
-of the file run before the function, and `constructors` says which ones could not finish. The clock starts in 2026, and each instruction takes a nanosecond.
+of the file and of its libraries run before the function, which can take some seconds in a large program of C++, and `constructors` says which ones could not finish. The clock starts in 2026, and each instruction takes a nanosecond. The time zone is UTC, `getrandom` gives the same bytes in each run, and there is only one thread: the function stops when it makes another one.
 The answer says why the function stopped:
 
 - `it returned`, with the result and what it changed.
+- `it throws std::runtime_error "bad header", and does not catch it`: an exception of C++ goes out of the function, and `where` is the `throw`. One that the
+  function catches does not stop it. It is not a bug by itself: look at who catches it in the callers. `fuzz` does not list these.
 - `it reads 0x0, and it cannot`: a bad access, and `where` says where.
 - `it writes argument 1+0x40, and argument 1 has 64 bytes`: it goes over the end.
 - `it reads 0x7f8000000025 (malloc), right after the 5 bytes that malloc gave`: the same for memory of `malloc`.
 - `free gets 0x7f8000000020 (malloc), which is free already`: the program frees it twice.
 - `memset uses more memory than the emulator gives`: more than 200 MB. Often a size is wrong.
-- `it uses the import _rtld_global_ro`: data of another library, which is not here.
-- `it calls the import EVP_sha256`: a function of a library that is not libc. Give its result with `--returns`.
+- `it uses the import _rtld_global_ro`: data of another library, which is not here. `note` says which one can have it.
+- `it calls the import EVP_sha256`: a function of a library that is not here. Give its folder with `--libraries`, or a result with `--returns`.
   The function then only gets the number: an import that also writes memory did not write it.
 - `it calls the import abort`, `exit` or `__chk_fail`: the program ends itself. `__chk_fail` is a write over the end that the compiler checks.
 - `fopen calls open("notes.txt", 0x8000) of the system`: `fopen` is what the function called. Give the result of the system call:

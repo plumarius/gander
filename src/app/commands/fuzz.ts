@@ -2,8 +2,7 @@ import { availableParallelism } from "node:os";
 import { type FoundPlace, fuzz, type FuzzArgument, parseFuzzArgument, quoteWord } from "../../engine/index.ts";
 import { Item } from "../output.ts";
 import type { RunCommand, RunOptions } from "./command.ts";
-import { readAll, readSetup } from "./emulationSetup.ts";
-import { findFunctionByText } from "./findFunction.ts";
+import { readAll, readStart } from "./emulationStart.ts";
 import { FuzzFolder, readSeeds } from "./fuzzFolder.ts";
 
 const USUAL_SECONDS = 60;
@@ -15,15 +14,14 @@ export const fuzzCommands: Record<string, RunCommand> = {
     needs: "emulator",
     summary: "Run one function many times with other bytes, to find those that make it read or write where it should not",
     args: "<function> <argument ...>",
-    options: ["seed", "seconds", "set", "returns", "stdin"],
-    run: async (opened, [name, ...texts], options) => {
-      const entry = findFunctionByText(opened, name!);
-      if ("problem" in entry) return entry;
+    options: ["seed", "seconds", "set", "returns", "stdin", "libraries"],
+    run: async (file, [name, ...texts], options) => {
+      const start = await readStart(file, name!, options);
+      if ("problem" in start) return start;
+      const { opened, entry, setup } = start;
       const given = readAll(texts, (text) => parseFuzzArgument(text, opened.names));
       if ("problem" in given) return given;
       if (given.filter(({ kind }) => kind === "input").length !== 1) return { problem: "one argument has to be input, or text, which has a zero after it. Those are the bytes that change, and size is how many there are" };
-      const setup = await readSetup(opened, options);
-      if ("problem" in setup) return setup;
       const seeds = await readSeeds(options.seeds);
       if ("problem" in seeds) return seeds;
       const folder = new FuzzFolder(name!);
@@ -51,24 +49,25 @@ export const fuzzCommands: Record<string, RunCommand> = {
           inputs: new Item({ count: inputs, folder: folder.inputs }, `${inputs} that run new code, in ${folder.inputs}. The next fuzz here starts from them`),
           again: first ? againText(name!, texts, given, options, first) : null,
           constructors: failedConstructors.map(({ why }) => why),
-          note: noteOf(places.length, unfinished.length, result.notSeen),
+          note: noteOf(places.length, unfinished.length, result.notSeen, start.program.missing),
         }),
       };
     },
   },
 };
 
-function noteOf(places: number, unfinished: number, notSeen: number): string {
+function noteOf(places: number, unfinished: number, notSeen: number, missing: readonly string[]): string {
   const stops = unfinished > 0 ? ". What is unfinished hides the code after it. --returns gives a result to a function or a system call that is not here, such as --returns getpid=5" : "";
-  return `${places > 0 ? "one bug can have many places" : "nothing found. That does not say that there is no bug: look at how many blocks ran"}${notSeen > 0 ? `. There are ${notSeen} more, with fewer inputs` : ""}${stops}`;
+  const libraries = unfinished > 0 && missing.length > 0 ? `. ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not here: give the folder with --libraries` : "";
+  return `${places > 0 ? "one bug can have many places" : "nothing found. That does not say that there is no bug: look at how many blocks ran"}${notSeen > 0 ? `. There are ${notSeen} more, with fewer inputs` : ""}${stops}${libraries}`;
 }
 
 /** The command that runs one of the inputs alone. */
-function againText(name: string, texts: readonly string[], given: readonly FuzzArgument[], { path, settings, results, input }: RunOptions, file: { path: string; size: number }): string {
+function againText(name: string, texts: readonly string[], given: readonly FuzzArgument[], { path, chosenLibraries, settings, results, input }: RunOptions, file: { path: string; size: number }): string {
   const words = texts.map((text, i) => {
     const argument = given[i]!;
     return argument.kind === "size" ? String(file.size) : argument.kind === "input" ? `${argument.isText ? "textfile" : "file"}:${file.path}` : text;
   });
-  const options = [...settings.flatMap((text) => ["--set", text]), ...results.flatMap((text) => ["--returns", text]), ...(input === null ? [] : ["--stdin", input])];
+  const options = [...chosenLibraries.flatMap((place) => ["--libraries", place]), ...settings.flatMap((text) => ["--set", text]), ...results.flatMap((text) => ["--returns", text]), ...(input === null ? [] : ["--stdin", input])];
   return ["gander", "emulate", path, name, ...options, ...(words.some((word) => word.startsWith("-")) ? ["--"] : []), ...words].map((word) => (/^[\w./:=+@%,-]+$/.test(word) ? word : quoteWord(word))).join(" ");
 }

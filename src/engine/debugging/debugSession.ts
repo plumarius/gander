@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { ConnectionEnded, numberOf, type Output, type QemuProgram, type StopReason } from "../../debugger/index.ts";
-import { type Address, address, endsSoon, hex } from "../../shared/index.ts";
+import { type Address, address, endsSoon } from "../../shared/index.ts";
 import type { FindFile, ModuleFiles } from "../crash/core/moduleFiles.ts";
 import type { OpenImage } from "../openImage.ts";
 import { keyOf, type Location } from "../project/linkScope.ts";

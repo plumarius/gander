@@ -20,7 +20,7 @@ interface Help {
 }
 
 /** A command that only needs what the loader reads, so it is fast on a large file. */
-export interface ImageCommand extends Help { needs: "image"; run(image: Image): Rows | Report }
+export interface ImageCommand extends Help { needs: "image"; run(image: Image, args: readonly string[]): Rows | Report }
 
 /** `remove`: the user takes something away and does not write it. `libraries`: the files and folders where they can be. `headers`: how to read one. `own`: without what comes from known libraries. `analyzeAgain`: the file with the corrections of now. `openOther`: opens one more file. */
 export interface FileOptions { path: string; remove: boolean; libraries: readonly string[]; headers: HeaderOptions; own: boolean; analyzeAgain(): Promise<OpenImage>; openOther(path: string): Promise<OpenImage | Problem> }
@@ -28,8 +28,8 @@ export interface FileOptions { path: string; remove: boolean; libraries: readonl
 /** A command that needs the functions of the file and its debug information. */
 export interface CodeCommand extends Help { needs: "code"; run(opened: OpenImage, args: readonly string[], author: Author, options: FileOptions): Rows | Report | Problem | Promise<Rows | Report | Problem> }
 
-/** `path`: the file as the user wrote it. `seconds`: null when the user did not say it. `input`: the file for stdin. `seeds`: files and folders with inputs. `results`: such as `getpid=5`, for functions and system calls that do not run. `settings`: such as `count=3`, for what is in the image. */
-export interface RunOptions { path: string; seconds: number | null; input: string | null; seeds: readonly string[]; results: readonly string[]; settings: readonly string[] }
+/** `path`: the file as the user wrote it. `libraries`: the files and folders where they can be, and `chosenLibraries`, only those that the user wrote. `openLibrary`: opens one for its names, and `openOther`, one more file with all its functions. `seconds`: null when the user did not say it. `input`: the file for stdin. `seeds`: files and folders with inputs. `results`: such as `getpid=5`, for functions and system calls that do not run. `settings`: such as `count=3`, for what is in the image. */
+export interface RunOptions { path: string; libraries: readonly string[]; chosenLibraries: readonly string[]; openLibrary(path: string): Promise<OpenImage | Problem>; openOther(path: string): Promise<OpenImage | Problem>; seconds: number | null; input: string | null; seeds: readonly string[]; results: readonly string[]; settings: readonly string[] }
 
 /** A command that runs code of the file, in the emulator. */
 export interface RunCommand extends Help { needs: "emulator"; run(opened: OpenImage, args: readonly string[], options: RunOptions): Promise<Report | Problem> }

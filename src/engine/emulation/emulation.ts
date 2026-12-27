@@ -9,18 +9,22 @@ import { integerBytes, readInteger } from "../run/integers.ts";
 import { registerValue } from "../run/liveValues.ts";
 import type { FuzzArgument } from "./argument.ts";
 import { prepareCall, type SizePlace } from "./call.ts";
-import { chooseFunctions } from "./choose.ts";
 import { type FailedConstructor, runConstructors } from "./constructors.ts";
+import type { EmulatedFile, ProgramFile } from "./emulatedFile.ts";
 import { placeHooks } from "./hooks.ts";
-import { HEAP, IMAGE, importIndex, isInLibc, RETURN, STACK_TOP, startOfThreadData, THREAD } from "./layout.ts";
+import { HEAP, importIndex, isInLibc, RETURN, STACK_TOP } from "./layout.ts";
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
+import { placesOf } from "./linker.ts";
 import { loadLibc } from "./ownLibc.ts";
+import { placeFiles } from "./placeFiles.ts";
 import type { Setting } from "./setting.ts";
 
 /** Why an emulated function does not run now. */
 export type EmulationStop =
   | { kind: "returned" }
+  /** An exception goes out of the function, to the code that called it. */
+  | { kind: "threw" }
   /** It needs something from another library, which is not here. */
   | { kind: "import"; import: Import; how: "call" | "data"; by?: string }
   /** `by`: the function of libc that the program called, and that did it. */
@@ -32,6 +36,8 @@ export interface EmulationOptions {
   settings?: readonly Setting[];
   /** What the function reads from the standard input. */
   input?: Uint8Array | null;
+  /** The program and its libraries, in the order in which the system looks for a name. One of them has the function. Without it, there is only that file. */
+  files?: readonly ProgramFile[];
 }
 
 /** A function of our libc that runs in the place of an import. `registers`: those that the program had when it called it, and `steps`, how many instructions it ran before. */
@@ -55,29 +61,34 @@ export class Emulation {
   failedConstructors: readonly FailedConstructor[] = [];
 
   private constructor(
-    private readonly open: OpenImage, readonly target: Target, private readonly base: bigint,
+    readonly target: Target,
+    /** The one of the function. */
+    private readonly own: EmulatedFile,
+    /** The program and its libraries, in the order in which the system looks for a name. */
+    readonly files: readonly EmulatedFile[],
     /** What the user gave. */
     readonly memory: readonly GivenMemory[],
-    /** What the program can ask for, in the order of `importAddress`. The last ones are those of our libc. */
+    /** What the program can ask for and no file has, in the order of `importAddress`. */
     readonly imports: readonly Import[],
     /** Where a fuzzer writes how many bytes it gives. */
     readonly sizes: readonly SizePlace[],
-    /** The functions of the file that do not run, because the emulator does something else there. */
+    /** The functions of the files that do not run, because the emulator does something else there. */
     readonly replaced: ReadonlyMap<Address, Import>,
   ) {}
 
   /** Gets a function ready to run its first instruction. For one that chooses, such as `strlen` in a static program, that is the first one of the chosen function. */
-  static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
+  static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null, files: all = [{ open, name: "" }] }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
     if (open.image.platform.system !== "linux") return { problem: "gander can only emulate programs for Linux" };
-    const base = open.image.fixedAddress ? 0n : IMAGE;
-    const memory = placeMemory(given, base);
+    const files = await placeFiles(all);
+    const own = files.find((file) => file.open === open)!;
+    const placeOfOwn = placesOf(files, own);
+    const memory = placeMemory(given, placeOfOwn);
     const convention = conventionAt(open, start);
     const call = prepareCall(open.signatures.at(start), given, convention, (i) => {
       const argument = given[i]!;
-      return argument.kind === "address" ? argument.at + base : placeOf(i);
+      return argument.kind === "address" ? placeOfOwn(argument.at) : placeOf(i);
     });
     if ("problem" in call) return call;
-    const chosen = await chooseFunctions(open, base);
     const channel = startEmulator();
     if ("problem" in channel) return channel;
     const target = await Target.connect(channel);
@@ -85,11 +96,12 @@ export class Emulation {
       target.close();
       return { problem };
     };
-    const libc = await loadLibc();
-    if (!(await loadProgram(open, target, base, chosen, libc))) return fail("the parts of the file cannot be in memory together");
+    const libc = await loadLibc(files[0]!.open.image);
+    const imports = await loadProgram(files, target, libc);
+    if (!imports) return fail("the parts of the file cannot be in memory together");
 
     const { emulator } = target;
-    const threadStart = startOfThreadData(open.image);
+    const { threadStart } = files[0]!;
     await emulator.startHeap(HEAP);
     if (threadStart !== null) await emulator.setThreadStart(threadStart);
     if (input) await emulator.setInput(input);
@@ -97,9 +109,8 @@ export class Emulation {
       const number = systemCallNumber(name);
       if (number !== null) await emulator.setResult(number, result);
     }
-    const imports = [...open.image.imports, ...libc.image.imports];
-    const replaced = await placeHooks(open, target, { start: chosen.get(start) ?? start, base, chosen, imports, libc, results });
-    const emulation = new Emulation(open, target, base, memory, imports, call.sizes, replaced);
+    const replaced = await placeHooks(open, target, { start: own.chosen.get(start) ?? start, files, imports, libc, results });
+    const emulation = new Emulation(target, own, files, memory, imports, call.sizes, replaced);
     if (convention.language !== "Go") emulation.failedConstructors = await runConstructors(open, emulation, start);
 
     for (const { at, bytes } of memory) {
@@ -109,36 +120,43 @@ export class Emulation {
     }
     if (convention.language === "Go") await addGoroutine(target);
     for (const setting of settings) {
-      const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(setting.to + base);
-      if (!(await target.write(emulation.toProgram(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
+      const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(placeOfOwn(setting.to));
+      if (!(await target.write(placeOfOwn(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
     }
-    await emulation.prepare(chosen.get(start) ?? start, call.registers, call.stack, call.resultSize);
-    const ranges = open.image.mappings.filter(({ permissions }) => permissions.write).map(({ address: at, size }) => ({ at: emulation.toProgram(at), size }));
-    if (threadStart !== null) ranges.push({ at: threadStart, size: THREAD - threadStart });
+    await emulation.prepare(own.toProgram(own.chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
+    const ranges = files.flatMap((file) => file.writable);
     emulation.writable = await Promise.all(ranges.map(async ({ at, size }) => ({ at, bytes: (await target.read(at, Number(size)))! })));
     await emulator.begin();
     [emulation.steps, emulation.stop] = [0, { kind: "step" }];
     return emulation;
   }
 
-  /** The next instruction is now the first one of a function, as after a call. `resultSize`: how many bytes of the stack it needs for its results. */
+  /** The next instruction is now the first one of a function, as after a call. `start`: in the memory of the program. `resultSize`: how many bytes of the stack it needs for its results. */
   async prepare(start: Address, registers: ReadonlyMap<string, Uint8Array>, stack: readonly bigint[] = [], resultSize = 0): Promise<void> {
     // The address to return to is 8 bytes before a multiple of 16.
     const entries = [RETURN, ...stack];
     const top = address(STACK_TOP - BigInt(Math.ceil(entries.length / 2) * 16 + Math.ceil(resultSize / 16) * 16) - 8n);
     await this.target.write(top, Buffer.concat(entries.map(integerBytes)));
-    for (const [name, value] of [...registers, ["rsp", integerBytes(top)], ["rip", integerBytes(this.toProgram(start))]] as const) await this.target.setRegister(name, value);
+    for (const [name, value] of [...registers, ["rsp", integerBytes(top)], ["rip", integerBytes(start)]] as const) await this.target.setRegister(name, value);
   }
 
-  /** The address in the file. null: it is not in the image. */
+  /** The address in the file of the function. null: it is not in it. */
   toImage(at: bigint): Address | null {
-    const found = address(at - this.base);
-    return this.open.memory.mappingOf(found) ? found : null;
+    return this.own.toImage(at);
   }
 
   toProgram(at: Address): Address {
-    return address(at + this.base);
+    return this.own.toProgram(at);
   }
+
+  /** What an address is of, among the program and its libraries. */
+  readonly fileAt = (at: bigint): { file: EmulatedFile; at: Address } | null => {
+    for (const file of this.files) {
+      const inFile = file.toImage(at);
+      if (inFile !== null) return { file, at: inFile };
+    }
+    return null;
+  };
 
   /** Runs until something stops it. */
   async run(seconds: number): Promise<void> {
@@ -179,8 +197,8 @@ export class Emulation {
   /** Runs one instruction, and all that it calls. */
   async stepOver(): Promise<void> {
     const { at, stack } = await this.place();
-    const position = at === null ? null : this.open.code.positionOf(at);
-    const instruction = position === null ? undefined : this.open.code.block(position)[0];
+    const position = at === null ? null : this.own.open.code.positionOf(at);
+    const instruction = position === null ? undefined : this.own.open.code.block(position)[0];
     if (instruction?.flow.kind !== "call") return this.step();
     await this.runTo(address(at! + BigInt(instruction.size)), stack);
   }
@@ -253,7 +271,7 @@ export class Emulation {
   /** What does not run its own code at an address, as an import. */
   private importAt(at: Address): Import | undefined {
     const index = importIndex(at);
-    return index === null ? this.replaced.get(address(at - this.base)) : this.imports[index];
+    return index === null ? this.replaced.get(at) : this.imports[index];
   }
 
   private async record(stopping: Promise<TargetStop>): Promise<void> {
@@ -273,6 +291,8 @@ export class Emulation {
   private describe(reason: StopReason): EmulationStop {
     if (reason.kind !== "badAccess") return reason;
     if (reason.how === "execute" && reason.address === RETURN) return { kind: "returned" };
+    // What looks for the `catch` reads the code of each caller.
+    if (reason.how === "read" && reason.address === RETURN) return { kind: "threw" };
     const found = importIndex(reason.address) === null ? undefined : this.importAt(reason.address);
     return found ? { kind: "import", import: found, how: reason.how === "execute" ? "call" : "data" } : reason;
   }

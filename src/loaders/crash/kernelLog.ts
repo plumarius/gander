@@ -6,7 +6,7 @@ const PREFIX = /^(?:.*? kernel: )?(?:<\d+>)?(?:\[ *\d+\.\d+\])?(?:\[ *[CT]\d+\])
 /** `put+0x3/0x10 [crash_mod 5c0f...]`, with the address before it in Linux before 4.10. A question mark: the address was on the stack, and nobody knows if it is a call. */
 const PLACE = /^(\? )?(?:\[<([0-9a-f]+)>\] +)?(\? )?([^\s+]+)\+0x([0-9a-f]+)\/0x[0-9a-f]+(?: \[([\w-]+)(?: ([0-9a-f]{40}))?[^\]]*\])?$/;
 /** Where it stopped: `RIP: 0010:put+0x3/0x10 [crash_mod]`, or `RIP: 0010:[<ffffffffa0000003>]  [<ffffffffa0000003>] put+0x3/0x10 [crash_mod]`. */
-const STOPPED = /^R?IP(?:: (?:0010:)?|  +)(?:\[<[0-9a-f]+>\] +(?=\[))?(.*?)(?: +RSP.*)?$/;
+const STOPPED = /^R?IP(?:: (?:0010:)?| {2,})(?:\[<[0-9a-f]+>\] +(?=\[))?(.*?)(?: +RSP.*)?$/;
 /** The part of the kernel that called the next ones, such as `<TASK>` and `<IRQ>`. */
 const MARK = /^(?:<+\/?[A-Z#]+[\d>]*>+ *)+/;
 const ABOUT = /^(?:BUG|WARNING|INFO|UBSAN|Oops|kernel BUG|general protection|divide error|invalid opcode|stack segment|double fault|Unable to handle|(?:Allocated|Freed) by|Kernel panic)/;

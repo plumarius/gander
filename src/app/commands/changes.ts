@@ -1,7 +1,7 @@
 import { type ChangedFunction, compareVersions, type DiffLine, diffFunction, type FunctionDiff, type OpenImage, pairVersions, type VersionChange } from "../../engine/index.ts";
 import { type Address, hex, signedHex } from "../../shared/index.ts";
 import { instructionOf, instructionText, notesOf } from "./codeLine.ts";
-import type { CodeCommand, Problem } from "./command.ts";
+import type { CodeCommand } from "./command.ts";
 import { Item, type Report, type Row } from "../output.ts";
 import { findFunctionByText } from "./findFunction.ts";
 import { namedItem } from "./items.ts";

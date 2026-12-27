@@ -67,6 +67,11 @@ pub fn write(cpu: &mut Cpu, number: usize, value: &[u8]) -> bool {
     true
 }
 
+/// Says where the thread is that runs.
+pub fn set_thread(cpu: &mut Cpu, at: u64) {
+    cpu.write_var(find(cpu, "FS_OFFSET"), at);
+}
+
 fn find(cpu: &Cpu, name: &str) -> pcode::VarNode {
     cpu.arch.sleigh.get_varnode(name).expect("Ghidra describes the register")
 }

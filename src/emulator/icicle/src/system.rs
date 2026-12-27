@@ -3,12 +3,16 @@ use std::rc::Rc;
 
 use icicle_vm::cpu::Cpu;
 
-use crate::{memory::{self, Fault}, world::{Rules, World}};
+use crate::{memory::{self, Fault}, registers, world::{Rules, World}};
 
 /// The errors that Linux gives, as negative numbers.
+const NOT_FOUND: i64 = -2;
+const NO_MEMORY: i64 = -12;
 const BAD_ADDRESS: i64 = -14;
+const BAD_ARGUMENT: i64 = -22;
 const NOT_FOR_TERMINALS: i64 = -25;
 const CANNOT_SEEK: i64 = -29;
+const UNKNOWN_CALL: i64 = -38;
 
 /// The input, the output and the errors are a terminal, so the program writes its text at once.
 const LAST_TERMINAL: u64 = 2;
@@ -21,6 +25,8 @@ const ROWS_AND_COLUMNS: [u8; 8] = [24, 0, 80, 0, 0, 0, 0, 0];
 const STAT_SIZE: usize = 144;
 const KIND: usize = 24;
 const TERMINAL_KIND: u32 = 0o020620;
+/// How many bytes to write at once. With one, glibc keeps no text that the function printed without the end of the line.
+const BLOCK_SIZE: usize = 56;
 /// Of what the kernel knows about a signal: the handler, the options, where the handler returns to, and the other signals.
 const ACTION_SIZE: u64 = 32;
 /// Of `struct iovec`: where some bytes are, and how many.
@@ -32,6 +38,26 @@ const FUTEX_WAKE: u64 = 1;
 /// The clock starts at the first second of 2026, and each instruction takes a nanosecond. So two runs of a program see the same times.
 const START_OF_TIME: u64 = 1_767_225_600;
 const SECOND: u64 = 1_000_000_000;
+
+/// Memory that a program asks for: with code, only for itself and not from a file, and at an address that it chooses.
+const EXECUTABLE: u64 = 4;
+const PRIVATE_AND_EMPTY: u64 = 0x22;
+const AT_AN_ADDRESS: u64 = 0x10_0010;
+const PAGE: u64 = 0x1000;
+const SET_THREAD: u64 = 0x1002;
+const NO_LIMIT: u64 = u64::MAX;
+const STACK_LIMIT: (u64, u64) = (3, 0x80_0000);
+const FILES_LIMIT: (u64, u64) = (7, 1024);
+/// The size of each text of `struct utsname`.
+const NAME_SIZE: usize = 65;
+const SYSTEM_NAMES: [&str; 6] = ["Linux", "computer", "6.1.0", "#1 SMP", "x86_64", "(none)"];
+/// Where the file of the program is.
+const PROGRAM_PATH: &[u8] = b"/program";
+/// Without it, the time zone is UTC. libc always looks for it, and no caller can see that it is not there.
+const TIME_ZONE: &[u8] = b"/etc/localtime";
+/// What one `getrandom` gives.
+const MOST_RANDOM: u64 = 0x1_0000;
+const LONGEST_PATH: u64 = 4096;
 
 /// None: gander does not know the answer.
 pub fn answer(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, arguments: [u64; 4]) -> Result<Option<u64>, Fault> {
@@ -60,8 +86,8 @@ fn know(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, 
             Some(write(world, cpu, &parts)?) // writev
         }
         3 => is_terminal.then_some(0), // close
-        5 if is_terminal => Some(describe_terminal(cpu, b)?), // fstat
-        262 if is_terminal && memory::read_byte(cpu, b)? == 0 => Some(describe_terminal(cpu, c)?), // newfstatat, without a path
+        5 if is_terminal => Some(describe_terminal(cpu, a, b)?), // fstat
+        262 if is_terminal && memory::read_byte(cpu, b)? == 0 => Some(describe_terminal(cpu, a, c)?), // newfstatat, without a path
         8 => is_terminal.then_some(CANNOT_SEEK), // lseek
         16 if is_terminal => match b {
             TERMINAL_SETTINGS => Some(0),
@@ -98,8 +124,86 @@ fn know(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, 
         }
         186 => Some(THREAD_ID),                             // gettid
         202 if b & FUTEX_KINDS == FUTEX_WAKE => Some(0),    // futex. No other thread waits
+        9 if c & EXECUTABLE == 0 && d & PRIVATE_AND_EMPTY == PRIVATE_AND_EMPTY && d & AT_AN_ADDRESS == 0 && b != 0 => Some(match b.checked_next_multiple_of(PAGE) {
+            Some(size) => match world.heap.allocate(cpu, size, PAGE) {
+                0 => NO_MEMORY,
+                at => at as i64,
+            },
+            None => NO_MEMORY,
+        }), // mmap
+        10 if c & EXECUTABLE == 0 => Some(0), // mprotect. The program can still do what it could before
+        11 => {
+            // A part of a block stays.
+            if world.heap.size_of(a).is_ok_and(|size| b.checked_next_multiple_of(PAGE) == Some(size)) {
+                world.heap.free(cpu, a)?;
+            }
+            Some(0) // munmap
+        }
+        12 => Some(world.heap.move_break(cpu, &mut world.break_size, a) as i64), // brk
+        63 => {
+            let mut names = [0; SYSTEM_NAMES.len() * NAME_SIZE];
+            for (place, name) in names.chunks_mut(NAME_SIZE).zip(SYSTEM_NAMES) {
+                place[..name.len()].copy_from_slice(name.as_bytes());
+            }
+            memory::write(cpu, a, &names)?;
+            Some(0) // uname
+        }
+        97 => Some(tell_limit(cpu, a, b)?),            // getrlimit
+        302 if c == 0 => Some(tell_limit(cpu, b, d)?), // prlimit64
+        89 => read_link(cpu, a, b, c)?,                // readlink
+        267 => read_link(cpu, b, c, d)?,               // readlinkat
+        2 | 4 | 6 | 21 => find_file(cpu, a)?,          // open, stat, lstat and access
+        257 | 262 | 269 => find_file(cpu, b)?,         // openat, newfstatat and faccessat
+        158 if a == SET_THREAD => {
+            registers::set_thread(cpu, b);
+            Some(0)
+        }
+        158 => Some(BAD_ARGUMENT), // arch_prctl
+        218 => Some(THREAD_ID),    // set_tid_address
+        273 => Some(0),            // set_robust_list
+        334 => Some(UNKNOWN_CALL), // rseq, which old systems do not have
+        318 => {
+            // They only have to look like chance, and be the same in each run.
+            let mut state = cpu.icount();
+            let bytes: Vec<u8> = (0..b.min(MOST_RANDOM)).map(|_| mix(&mut state)).collect();
+            memory::write(cpu, a, &bytes)?;
+            Some(bytes.len() as i64) // getrandom
+        }
         _ => None,
     })
+}
+
+/// SplitMix64.
+fn mix(state: &mut u64) -> u8 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut value = *state;
+    value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    (value >> 56) as u8
+}
+
+fn tell_limit(cpu: &mut Cpu, kind: u64, to: u64) -> Result<i64, Fault> {
+    let limit = [STACK_LIMIT, FILES_LIMIT].iter().find(|(known, _)| *known == kind).map_or(NO_LIMIT, |(_, limit)| *limit);
+    if to != 0 {
+        memory::write(cpu, to, &limit.to_le_bytes())?;
+        memory::write(cpu, to + 8, &NO_LIMIT.to_le_bytes())?;
+    }
+    Ok(0)
+}
+
+/// Only the program knows which file it is.
+fn read_link(cpu: &mut Cpu, path: u64, to: u64, size: u64) -> Result<Option<i64>, Fault> {
+    if memory::read_text(cpu, path, LONGEST_PATH)? != b"/proc/self/exe" {
+        return Ok(None);
+    }
+    let path = &PROGRAM_PATH[..PROGRAM_PATH.len().min(size as usize)];
+    memory::write(cpu, to, path)?;
+    Ok(Some(path.len() as i64))
+}
+
+/// None: only the user knows if there is such a file.
+fn find_file(cpu: &mut Cpu, path: u64) -> Result<Option<i64>, Fault> {
+    Ok((memory::read_text(cpu, path, LONGEST_PATH)? == TIME_ZONE).then_some(NOT_FOUND))
 }
 
 fn read(rules: &Rules, world: &mut World, cpu: &mut Cpu, parts: &[(u64, u64)]) -> Result<Option<i64>, Fault> {
@@ -128,9 +232,12 @@ fn parts_at(cpu: &mut Cpu, at: u64, count: u64) -> Result<Vec<(u64, u64)>, Fault
     (0..count).map(|i| Ok((memory::read_word(cpu, at + i * PART_SIZE)?, memory::read_word(cpu, at + i * PART_SIZE + 8)?))).collect()
 }
 
-fn describe_terminal(cpu: &mut Cpu, to: u64) -> Result<i64, Fault> {
+fn describe_terminal(cpu: &mut Cpu, number: u64, to: u64) -> Result<i64, Fault> {
     let mut about = [0; STAT_SIZE];
     about[KIND..KIND + 4].copy_from_slice(&TERMINAL_KIND.to_le_bytes());
+    if number != INPUT {
+        about[BLOCK_SIZE] = 1;
+    }
     memory::write(cpu, to, &about)?;
     Ok(0)
 }

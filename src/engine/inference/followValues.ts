@@ -1,4 +1,3 @@
-import type { Address } from "../../shared/index.ts";
 import type { CodeFunction } from "../discovery/function.ts";
 import type { OpenImage } from "../openImage.ts";
 import { findCalled } from "./called.ts";

@@ -164,13 +164,14 @@ export class EmulationSession implements Run {
     const { target, stop, steps } = emulation;
     const registers = await emulation.registers();
     this.live.stopped(new PageMemory(target));
-    const at = await findPlace(open, emulation, registerValue(registers, "rip"), registerValue(registers, "rsp"));
+    const at = await findPlace(emulation, registerValue(registers, "rip"), registerValue(registers, "rsp"));
+    const inFile = at && emulation.toImage(at);
     this.calls = stop.kind === "returned" ? [] : await readEmulatedCalls(open, emulation, registers, this.files);
     this.variablesOfCalls.stopped(this.calls.map(({ state }) => state));
     const isPaused = stop.kind === "step" || stop.kind === "breakpoint";
     return {
       kind: "emulator",
-      at: at && { path: this.path, address: at },
+      at: inFile && { path: this.path, address: inFile },
       stopped: await stopText(open, emulation, at),
       isBad: !isPaused && stop.kind !== "returned",
       waitsFor: stop.kind === "import" && stop.how === "call" ? stop.import.sourceName : stop.kind === "systemCall" ? systemCallOf(await target.registers()).name : null,

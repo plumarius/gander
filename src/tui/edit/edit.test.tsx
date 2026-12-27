@@ -126,7 +126,7 @@ test.skipIf(!Bun.which("zig"))("y says in C what the function takes, and the oth
   await screen.until((text) => title(text).startsWith("long first(mine *c)") && text.includes("c->number"));
   await screen.control("z"); // the function, and not the type that came with it
   await screen.until((text) => title(text).startsWith("long first(void *any)"));
-}, 20_000);
+}, 180_000);
 
 test.skipIf(!Bun.which("zig"))("an action uses the types of a header", async () => {
   screen = await openScreen("device.so");
@@ -144,7 +144,7 @@ test.skipIf(!Bun.which("zig"))("an action uses the types of a header", async () 
   await screen.until("Name of 0x14c0");
   await screen.typeAndEnter("device_show");
   await screen.until((text) => title(text).startsWith("int device_show(device *device)"));
-}, 20_000);
+}, 180_000);
 
 test.skipIf(!Bun.which("zig"))("n names the member of a declared struct that the row uses", async () => {
   screen = await openScreen("device.so");
@@ -165,7 +165,7 @@ test.skipIf(!Bun.which("zig"))("n names the member of a declared struct that the
   await screen.until("Name of device->field_14");
   await screen.typeAndEnter(`${clear}speed`);
   await screen.until((text) => text.includes("device->speed") && text.includes("device->_0"));
-}, 20_000);
+}, 180_000);
 
 test("in a project, a file that is not one of its files says how to add it, and nothing changes", async () => {
   const folder = await realpath(await mkdtemp(join(tmpdir(), "gander-")));

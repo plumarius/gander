@@ -20,6 +20,7 @@ export class Watches {
   private readonly watched = new Map<string, Watched & { bytes: Uint8Array | null }>();
   /** The threads that did not do their write yet. QEMU stops before the instruction, and a processor after it. */
   private readonly pending = new Set<string | null>();
+  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: `take` reads it, from another object
   private heap: { code: HeapCode; uses: ReadonlySet<HeapUse> } | null = null;
   private last: (Watched & { before: Uint8Array | null; call: number | null }) | null = null;
 

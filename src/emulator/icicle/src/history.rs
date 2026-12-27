@@ -7,6 +7,8 @@ use crate::world::World;
 
 /// A snapshot has a list of all the pages, so one for each change would need too much memory.
 const CHANGES_PER_SNAPSHOT: usize = 1000;
+/// Without one, each constructor that fails would run again all that the ones before it did.
+const STEPS_PER_SNAPSHOT: u64 = 10_000;
 
 #[derive(Clone)]
 pub enum Change {
@@ -37,8 +39,9 @@ impl History {
         self.moments.is_empty()
     }
 
-    pub fn needs_snapshot(&self) -> bool {
-        self.moments.last().is_none_or(|last| self.changes.len() - last.changes >= CHANGES_PER_SNAPSHOT)
+    /// `steps`: how many ran until now.
+    pub fn needs_snapshot(&self, steps: u64) -> bool {
+        self.moments.last().is_none_or(|last| self.changes.len() - last.changes >= CHANGES_PER_SNAPSHOT || steps - last.steps >= STEPS_PER_SNAPSHOT)
     }
 
     pub fn add_snapshot(&mut self, steps: u64, state: State) {

@@ -11,7 +11,7 @@ import { createNode, type Node, offsetOf, readGlobal, type Source } from "./node
 import { registersRead } from "../code/registersRead.ts";
 import { RETURN_ADDRESS, stackRuleAt } from "./stackRule.ts";
 import { isShared, type SharedStack } from "./sharedStack.ts";
-import { copyState, isSameState, mergeStates, RBP, REGISTERS, RSP, slotOf, stackAfter, type State } from "./state.ts";
+import { isSameState, mergeStates, RBP, REGISTERS, RSP, slotOf, stackAfter, type State } from "./state.ts";
 import { pointedBy, sizeOfTyped } from "./typed.ts";
 import type { Step, ValueFlow } from "./valueFlow.ts";
 

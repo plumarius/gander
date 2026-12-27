@@ -1,8 +1,8 @@
-import { elfOf, type Image, type Import, type ImageSymbol } from "../../loaders/index.ts";
+import { elfOf, type Image, type Import, type ImageSymbol, isThreadVariable } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 
-/** Something that a library gives to other files. `address` is null when it is a thread variable, or another thing without an address. */
-interface Export { address: Address | null; version: ImageSymbol["version"] }
+/** Something that a library gives to other files. `address` is null when it is a thread variable, or another thing without an address. `threadOffset`: from the start of the thread variables of the library. */
+interface Export { address: Address | null; threadOffset: bigint | null; version: ImageSymbol["version"] }
 
 /** The same thing in another library, such as `RtlAllocateHeap` of `NTDLL.dll`. */
 interface Forward { library: string; name: string }
@@ -22,12 +22,12 @@ export class Exports {
       const dot = to.lastIndexOf(".");
       this.forwards.set(name, { library: `${to.slice(0, dot)}.dll`, name: to.slice(dot + 1) });
     }
-    for (const { name, address, version, binding, table } of image.symbols) if (table === "dynamic" && binding !== "local") this.add(name, { address, version });
-    for (const { name, table } of elfOf(image)?.otherSymbols ?? []) if (table === "dynamic") this.add(name, { address: null, version: null });
+    for (const { name, address, version, binding, table } of image.symbols) if (table === "dynamic" && binding !== "local") this.add(name, { address, threadOffset: null, version });
+    for (const { name, table, type, value } of elfOf(image)?.otherSymbols ?? []) if (table === "dynamic") this.add(name, { address: null, threadOffset: isThreadVariable({ type }) ? value : null, version: null });
   }
 
   /** The export that the system uses for an import. These are the rules of glibc. */
-  find({ name, from }: Import): Export | undefined {
+  find({ name, from }: Pick<Import, "name" | "from">): Export | undefined {
     const found = this.byName.get(this.numbered.get(name) ?? name);
     if (from.kind === "named") return found?.find(({ version }) => version === null || version.name === from.version);
     // A program that asks for no version is from before the library had many, so the first one goes before the newest.

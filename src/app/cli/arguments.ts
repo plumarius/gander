@@ -32,6 +32,7 @@ const isOption = (name: string): name is OptionName => Object.hasOwn(OPTIONS, na
 
 function unknown(name: string, written: string): string {
   if (/^-\d/.test(written)) return `${written} looks like an option. Put -- before negative numbers, such as -- ${written}`;
+  if (/^-[^-]./.test(written) || !written.startsWith("--")) return `there is no option ${written}. A text that starts with - goes after --, such as -- -word`;
   const [near] = written.startsWith("--") ? suggest(name, Object.keys(OPTIONS)) : [];
   return `there is no option ${written}${near ? `. Did you mean --${near}?` : ""}`;
 }

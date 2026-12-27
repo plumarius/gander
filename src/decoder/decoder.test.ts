@@ -97,7 +97,7 @@ test("a push says which number it has", () => {
 });
 
 test("a long block continues where the last part ended", () => {
-  const code = load("90".repeat(300) + "c3");
+  const code = load(`${"90".repeat(300)}c3`);
   const first = code.block(0);
   const last = first.at(-1)!;
   expect(last.flow).toEqual({ kind: "next" });

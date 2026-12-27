@@ -1,69 +1,147 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/gander-logo-dark.svg">
+    <img alt="gander: Take a proper gander." src="docs/assets/logo/gander-logo.svg" width="320">
+  </picture>
+</p>
+
 # gander
 
-A terminal tool for reading, debugging and emulating binaries. It is at an early stage:
-it reads files, emulates one function, and debugs programs on Linux.
+> It's not propaganda, it's a proper gander at your binaries.
 
-- [What it does](docs/design/product.md)
-- [Roadmap](docs/design/roadmap.md)
-- [Decisions](docs/adr/)
-- [Examples: find what a Windows update fixed](docs/examples/README.md)
+A terminal tool for security researchers, and their LLM agents, to read, debug, emulate and fuzz programs without
+their source. It shows assembly with names, types and meanings. It never changes the file.
 
-## Try it
+![The code of parse_record at the call to memcpy that broke the heap, next to the calls of an ASan log](docs/example/crash.png)
 
-`bun src/app/main.ts ./a.out` opens the screen. The rest are commands. It opens x86-64 files for now: ELF and PE. Of the PDB of a PE file it only reads the names, when it is next to the file. Only programs for Linux can run or be emulated. Types, variables and lines of source come from DWARF. Add `--json` to get JSON.
+It is at an early stage. It opens x86-64 files: programs, libraries, objects and kernel modules of Linux (ELF), and
+programs, libraries and drivers of Windows (PE), with the names of the PDB next to them. Only programs for Linux run or
+get emulated. It does not decompile, and [that is a decision](docs/adr/0001-no-decompiler.md).
 
-```sh
-bun src/app/main.ts info ./a.out
-bun src/app/main.ts imports ./a.out --json
-bun src/app/main.ts functions ./a.out
-bun src/app/main.ts function ./a.out main
-bun src/app/main.ts help function                              # each command has its own help
-bun src/app/main.ts switches ./a.out
-bun src/app/main.ts type ./a.out "std::string"
-bun src/app/main.ts variables ./a.out main
-bun src/app/main.ts ./a.out --crash asan.txt    # the screen, with the code of each call in a crash log
-bun src/app/main.ts crash ./a.out core --libraries ./rootfs    # the calls of each thread in a core dump
-```
+## Install
 
-`links` says which function of which library each import is. `--libraries` is where to look for them:
+gander runs from its source, with [Bun](https://bun.sh):
 
 ```sh
-bun src/app/main.ts links ./rootfs/bin/httpd --libraries ./rootfs
+git clone https://github.com/plumarius/gander.git
+cd gander
+bun install
+bun link           # makes the command gander
+gander ./a.out     # opens the screen
 ```
 
-On the screen, `--libraries` lets a click on a call to an import open its library.
+Some commands need more:
 
-In the folder of a project, which `gander project new` makes, `bun src/app/main.ts` without a file shows its files to choose one.
+| For | You need |
+|---|---|
+| `emulate` and `fuzz` | [Rust](https://rustup.rs), and `bun run build` once |
+| `run` and `--debug qemu` | Docker. The first run builds an image |
+| `declare` and `include`, for types in C | [zig](https://ziglang.org) 0.17 in the `PATH` |
 
-`--debug` runs a program on Linux step by step, through `gdbserver`:
+## One bug, five commands
+
+[records.c](docs/example/records.c) reads records from stdin: a kind, a length and a name. The name has room for 16
+bytes, and nothing checks that. The outputs below are real, and some are shortened. To follow them, compile it on Linux:
 
 ```sh
-bun src/app/main.ts ./a.out --debug "ssh box gdbserver - ./a.out"
+gcc -g -Og docs/example/records.c -o records-1.0
+gcc -g -Og -DFIXED docs/example/records.c -o records-1.1
+printf '\001\005hello\002\005world' > good.bin
+printf '\001\100%064d' 0 > bad.bin
 ```
 
-`run` runs the whole program in QEMU, on any computer with Docker, and says where it stops:
+**Read a function.** Its signature, who uses it, what it calls, and its code with notes:
+
+```
+$ gander function records-1.0 parse_record
+signature     int parse_record(const uint8_t *input, size_t size, record *out)
+usedBy        call main+0x74
+calls         import void *memcpy(void *restrict dest, const void *restrict src, size_t n)
+code
+  ...
+  0x401184  mov byte ptr [rdx], al                      ; out->kind
+  0x401186  mov byte ptr [rdx + 1], bl                  ; out->length
+  0x401189  lea rsi, [rdi + 2]                          ; &input[2]; src
+  0x40118d  lea rdi, [rdx + 2]                          ; &out->name; dest
+  0x401191  mov rdx, rcx                                ; n
+  0x401194  call 0x401060                               ; import memcpy
+```
+
+**Fuzz it alone.** gander gives the function many inputs in an emulator, without a harness and without the source.
+`zeros:18` is memory for the 18 bytes of a record:
+
+```
+$ gander fuzz records-1.0 parse_record input size zeros:18 --seed good.bin --seconds 10
+places        parse_record+0x2e: memcpy writes argument 3+0x12, and argument 3 has 18 bytes (23589 inputs), ...
+blocks        8 of 8, in the functions that it got to
+runs          3595238
+```
+
+**Run the whole program,** and stop at the first write outside of a block of `malloc`:
+
+```
+$ gander run records-1.0 --at bad-write --stdin bad.bin
+stopped       it writes 48 bytes at 0x4062c2, right after the 18 bytes that malloc gave
+block         0x4062b0, 18 bytes, given to main+0x33
+calls
+  memcpy/memmove  0x1643c0
+  parse_record+0x2e  0x401194
+  main+0x74  0x401228
+  ...
+```
+
+It can also stop at a function, a system call, or a change of a variable, only when a condition is true.
+It runs in QEMU inside a container, so it works on a Mac too.
+
+**Start from a crash.** This opens the screen at the top of this page. `gander crash` prints the same calls:
 
 ```sh
-bun src/app/main.ts run ./a.out --at parse --stdin input.bin -- argument
-bun src/app/main.ts ./a.out --debug qemu    # the same on the screen, step by step
+gcc -g -Og -fsanitize=address docs/example/records.c -o records-asan
+./records-asan < bad.bin 2> asan.txt
+gander records-asan --crash asan.txt
 ```
 
-An LLM agent uses the same commands. `skill` prints the guide for it, and `skill setup` installs a skill for Claude Code that leads to the guide:
+It reads logs of ASan, Valgrind, gdb, systemd, glibc and the Linux kernel, and core dumps.
+
+**Compare two versions,** to see what an update fixed:
+
+```
+$ gander changes records-1.0 records-1.1
+change   kind      old                    new                    note
+changed  function  0x401166 parse_record  0x401166 parse_record  New check: cmp rax, 0x10 (ja). 25 of 27 instructions are the same, and 6 new
+```
+
+[These examples](docs/examples/README.md) do the same with eleven updates of Windows.
+
+## What else it does
+
+- **Names without symbols:** `gander learn` learns the functions of a library, and `inside` says which libraries are
+  inside of a static program. `classes` finds the classes of C++.
+- **Search:** `strings`, `uses` and `offset` find the code that uses something. `routes` says how data from outside, such
+  as from `recv`, gets to a function.
+- **Your notes:** rename, comment, mark, declare types in C, and correct what the analysis got wrong.
+- **Projects:** `gander project new` keeps many files together, such as those of a firmware image. Your notes move to
+  the next version of a file. With `--libraries`, a call to an import leads to its library.
+- **Debugging on Linux:** `gander ./a.out --debug "ssh box gdbserver - ./a.out"` runs the program there, step by step.
+
+`gander help` lists all the commands, and `gander help run` has the options and examples of one.
+
+## For agents
+
+An agent has the same commands as you, and `--json` gives the answers as JSON. This installs a skill for Claude Code:
 
 ```sh
-bun src/app/main.ts skill
-bun src/app/main.ts skill setup
-bun src/app/main.ts function ./a.out main    # all about one function, in one answer
+gander skill setup
 ```
 
-The emulator is a small program in Rust that uses [Icicle](https://github.com/icicle-emu/icicle-emu). The functions of
-libc that a program calls are those of [musl](https://musl.libc.org), which are here already (`src/emulator/libc`). Build the emulator once:
+For another agent, `gander skill` prints the guide.
 
-```sh
-bun run build
-bun src/app/main.ts emulate ./a.out parse_header text:hello 5
-bun src/app/main.ts fuzz ./a.out parse_header input size    # many inputs, to find the ones that break it
-```
+## Design
+
+[What it does](docs/design/product.md) - [Roadmap](docs/design/roadmap.md) - [Decisions](docs/adr/) - [Glossary](GLOSSARY.md)
+
+The emulator uses [Icicle](https://github.com/icicle-emu/icicle-emu), and the functions of libc that a program calls in
+it are those of [musl](https://musl.libc.org).
 
 ## Contributing
 

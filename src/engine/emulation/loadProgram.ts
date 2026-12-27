@@ -1,43 +1,35 @@
 import type { Target } from "../../debugger/index.ts";
-import type { Image, Mapping } from "../../loaders/index.ts";
+import { elfOf, type Image, type Import, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
-import type { OpenImage } from "../openImage.ts";
 import { integerBytes } from "../run/integers.ts";
-import { GOROUTINE, GOROUTINE_SIZE, importAddress, LIBC, STACK, STACK_SIZE, startOfThreadData, THREAD, THREAD_SIZE } from "./layout.ts";
-import { type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
+import type { EmulatedFile } from "./emulatedFile.ts";
+import { FILES, GOROUTINE, GOROUTINE_SIZE, LIBC, STACK, STACK_SIZE, THREAD, THREAD_SIZE } from "./layout.ts";
+import { Linker } from "./linker.ts";
+import { FILES_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
 
 const POINTER_SIZE = 8;
 const PAGE = 0x1000n;
 const DATA = { read: true, write: true, execute: false };
 
 /**
- * Puts the image in the memory of the target, `base` after its own addresses, with a stack. `chosen`: what each function that chooses gives back.
- * `libc`: the one that it uses. false: the image is damaged.
+ * Puts the files in the memory of the target, with a stack. `libc`: the one that they use. Gives what no file has, in the order of `importAddress`.
+ * null: a file is damaged.
  */
-export async function loadProgram({ image, memory }: Pick<OpenImage, "image" | "memory">, target: Target, base: bigint, chosen: ReadonlyMap<Address, Address>, libc: OwnLibc | null): Promise<boolean> {
-  const program = new Placed(image, memory, base);
-  const library = libc && new Placed(libc.image, libc.memory, LIBC);
-  for (const { slot, resolver } of image.choices) {
-    const found = chosen.get(resolver);
-    if (found !== undefined) program.write(slot, found + base);
-  }
-  for (const [i, { name, kind, slots, optional }] of image.imports.entries()) {
-    const data = kind === "function" ? undefined : libc?.data.get(name);
-    // The code asks if an optional import exists. When nobody has it, it does not.
-    const to = data ? data.address + LIBC : optional && !libc?.functions.has(name) ? 0n : importAddress(i);
-    for (const slot of slots) program.write(slot, to);
-  }
-  for (const place of image.threadSlots) {
-    program.write(place.slot, "value" in place ? place.value : importAddress(image.imports.findIndex(({ name }) => name === place.importName)) - THREAD);
-  }
-  if (libc && library) {
-    for (const [i, { slots }] of libc.image.imports.entries()) for (const slot of slots) library.write(slot, importAddress(image.imports.length + i));
-    for (const { at, name, size } of image.copies) {
-      const data = libc.data.get(name);
+export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null): Promise<readonly Import[] | null> {
+  const linker = new Linker(files);
+  const images = new Map(files.map((file) => [file, new Placed(file.open, file.base)]));
+  for (const [file, placed] of images) linkFile(file, placed, linker, libc);
+  const library = libc && new Placed(libc, LIBC);
+  if (libc && library) for (const each of libc.image.imports) for (const slot of each.slots) library.write(slot, linker.addMissing(each));
+  for (const [file, placed] of images) {
+    for (const { at, name, size } of file.open.image.copies) {
+      const found = linker.find({ name, from: { kind: "any" } }, file);
+      if (found) placed.writeBytes(at, images.get(found.file)!.read(address(found.at - found.file.base), Number(size)));
+      const data = found ? undefined : libc?.data.get(name);
       if (!data) continue;
-      program.writeBytes(at, library.read(data.address, Number(size < data.size ? size : data.size)));
-      for (const pointer of libc.image.pointers) if (pointer.to === data.address) library.write(pointer.at, at + base);
+      placed.writeBytes(at, library!.read(data.address, Number(size < data.size ? size : data.size)));
+      for (const pointer of libc!.image.pointers) if (pointer.to === data.address) library!.write(pointer.at, file.toProgram(at));
     }
   }
 
@@ -48,14 +40,64 @@ export async function loadProgram({ image, memory }: Pick<OpenImage, "image" | "
   const ofLibc = libc?.data.get(THREAD_NAME);
   if (library && ofLibc) steps.push(target.write(address(THREAD), library.read(ofLibc.address, Number(ofLibc.size))));
   for (const offset of [0n, 16n]) steps.push(target.write(address(THREAD + offset), integerBytes(THREAD))); // code finds its thread at both places
-  const thread = image.threadData;
-  const start = startOfThreadData(image);
-  if (thread && start !== null) {
-    steps.push(target.emulator.map(start, thread.distance, DATA));
-    // The first values can be pointers, which `program` already has.
-    if (thread.initialized > 0n) steps.push(target.write(start, program.read(thread.start, Number(thread.initialized))));
+  for (const [{ open: { image: { threadData } }, threadStart }, placed] of images) {
+    if (!threadData || threadStart === null) continue;
+    steps.push(target.emulator.map(threadStart, threadData.distance, DATA));
+    // The first values can be pointers, which `placed` already has.
+    if (threadData.initialized > 0n) steps.push(target.write(threadStart, placed.read(threadData.start, Number(threadData.initialized))));
   }
-  return (await Promise.all([...steps, ...program.load(target), ...(library?.load(target) ?? [])])).every(Boolean);
+  if (library) {
+    const list = listFiles(files);
+    library.writeBytes(libc!.data.get(FILES_NAME)!.address, Buffer.concat([FILES, BigInt(list.count)].map(integerBytes)));
+    steps.push(target.emulator.map(address(FILES), BigInt(list.bytes.length), DATA).then(() => target.write(address(FILES), list.bytes)));
+  }
+  const loads = [...images.values(), ...(library ? [library] : [])].flatMap((placed) => placed.load(target));
+  return (await Promise.all([...steps, ...loads])).every(Boolean) ? linker.missing : null;
+}
+
+/** The list of our libc: for each file, how far the system moved it, where its header is, and its name. */
+function listFiles(files: readonly EmulatedFile[]): { count: number; bytes: Uint8Array } {
+  const listed = files.flatMap((file) => {
+    const { header } = file;
+    return header !== null ? [{ file, start: file.toProgram(header) }] : []; // without its header, nobody can read it
+  });
+  const names = listed.map(({ file }) => new TextEncoder().encode(`${file.name}\0`));
+  let at = FILES + BigInt(listed.length * 3 * POINTER_SIZE);
+  const entries = listed.flatMap(({ file, start }, i) => {
+    const entry = [file.base, start, at];
+    at += BigInt(names[i]!.length);
+    return entry;
+  });
+  return { count: listed.length, bytes: Uint8Array.from(Buffer.concat([...entries.map(integerBytes), ...names, new Uint8Array(1)])) };
+}
+
+/** Writes in a file the addresses that the system would write there. */
+function linkFile(file: EmulatedFile, placed: Placed, linker: Linker, libc: OwnLibc | null): void {
+  const { image } = file.open;
+  const addends = new Map(elfOf(image)!.relocations.filter(({ type, addend }) => addend !== 0n && WRITES_ADDRESS.has(type)).map(({ address, addend }) => [address, addend]));
+  for (const { slot, to } of linker.replaced(file)) placed.write(slot, to);
+  for (const { slot, resolver } of image.choices) {
+    const found = file.chosen.get(resolver);
+    if (found !== undefined) placed.write(slot, file.toProgram(found));
+  }
+  for (const each of image.imports) {
+    if (each.slots.length === 0) continue;
+    const data = each.kind === "function" ? undefined : libc?.data.get(each.name);
+    // The code asks if an optional import exists. When nobody has it, it does not.
+    const to = linker.find(each)?.at ?? (data ? data.address + LIBC : each.optional && !libc?.functions.has(each.name) ? 0n : linker.addMissing(each));
+    for (const slot of each.slots) placed.write(slot, to + (addends.get(slot) ?? 0n));
+  }
+  for (const { slot, kind, offset, name } of image.threadSlots) {
+    const found = name === null ? { file, at: file.threadStart ?? THREAD } : linker.findThreadVariable(name);
+    if (!found) {
+      const wanted = image.imports.find((each) => each.name === name);
+      // The code adds the offset to the place of the image, and that is then the address of the import.
+      if (wanted) placed.write(slot, kind === "offset" ? offset : linker.addMissing(wanted) + (kind === "distance" ? offset - THREAD : 0n));
+      continue;
+    }
+    const start = found.file.threadStart ?? THREAD;
+    placed.write(slot, kind === "image" ? start : found.at + offset - (kind === "offset" ? start : THREAD));
+  }
 }
 
 /** The bytes of an image as the system has them after it loads the image, `base` after its own addresses. */
@@ -64,7 +106,10 @@ class Placed {
   /** For places that the file has no bytes for. */
   private readonly late: { address: Address; bytes: Uint8Array }[] = [];
 
-  constructor(private readonly image: Image, memory: Memory, private readonly base: bigint) {
+  private readonly image: Image;
+
+  constructor({ image, memory }: { image: Image; memory: Memory }, private readonly base: bigint) {
+    this.image = image;
     this.parts = image.mappings.map((mapping) => ({ address: mapping.address, bytes: Uint8Array.from(memory.read(mapping.address, Number(mapping.size))) }));
     for (const { at, to } of image.pointers) this.write(at, to + base);
   }

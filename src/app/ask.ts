@@ -17,6 +17,8 @@ async function openCode(path: string, project: Project | null, diagnostics: Diag
   return file;
 }
 
+const imageOf = (path: string, file: OpenFile | Problem) => ("problem" in file ? { problem: `${path}: ${file.problem}` } : file.image);
+
 /** Reads what a command needs of a file, and runs it. */
 export async function ask(command: Command, path: string, args: readonly string[], values: Values, project: Project | null, diagnostics: Diagnostic[]): Promise<Rows | Report | Problem> {
   const author: Author = { by: values.agent ? "agent" : "user", reason: values.reason ?? null };
@@ -31,18 +33,21 @@ export async function ask(command: Command, path: string, args: readonly string[
     const result = await loadFile(path, await Bun.file(path).bytes());
     if (result.kind === "unsupported") return { problem: result.reason };
     diagnostics.push(...result.image.diagnostics);
-    if (command.needs === "image") return command.run(result.image);
+    if (command.needs === "image") return command.run(result.image, args);
     const scope = await LinkScope.open(path, libraries);
     return "problem" in scope ? scope : command.run(result.image, scope, (path) => (project ? shortPath(project.folder, path) : path));
   }
   const file = await openCode(path, project, diagnostics);
   if ("problem" in file) return file;
+  const openOther = async (path: string) => imageOf(path, await openCode(path, project, diagnostics));
   switch (command.needs) {
     case "process": return command.run(file.image, args, path, libraries, {
       at: values.at ?? [], condition: values.if ?? null, reads: values.read ?? [], stops: Number(values.stops ?? 10), seconds: seconds ?? USUAL_SECONDS, input: values.stdin ?? null, variables: values.env ?? [],
       serve: values.serve ?? [], send: values.send ?? [], isRoot: values.root ?? false, server: values.debug ?? null, record: values.record ?? null, gets: values.get ?? [], output: values.output ?? null,
     });
-    case "emulator": return command.run(file.image, args, { path, seconds, input: values.stdin ?? null, seeds: values.seed ?? [], results: values.returns ?? [], settings: values.set ?? [] });
+    case "emulator": return command.run(file.image, args, {
+      path, libraries, chosenLibraries: values.libraries ?? [], openOther, openLibrary: async (path) => imageOf(path, await openFile(path, userFolders(), project)), seconds, input: values.stdin ?? null, seeds: values.seed ?? [], results: values.returns ?? [], settings: values.set ?? [],
+    });
     case "code": {
       const analyzeAgain = async () => {
         const again = file.openAgain();
@@ -50,10 +55,6 @@ export async function ask(command: Command, path: string, args: readonly string[
         const problem = await again.saveAnalysis();
         if (problem) diagnostics.push({ part: "cache", problem });
         return again.image;
-      };
-      const openOther = async (path: string) => {
-        const other = await openCode(path, project, diagnostics);
-        return "problem" in other ? { problem: `${path}: ${other.problem}` } : other.image;
       };
       const answer = await command.run(file.image, args, author, { path, analyzeAgain, openOther, remove: values.remove ?? false, libraries, own: values.own ?? false, headers: { folders: [...(values.headers ?? []), ...(project?.headers ?? [])], macros: [...(project?.macros ?? []), ...(values.define ?? [])] } });
       const problem = await file.saveTexts();

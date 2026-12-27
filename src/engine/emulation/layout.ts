@@ -1,4 +1,3 @@
-import type { Image } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 
 /**
@@ -8,6 +7,9 @@ import { type Address, address } from "../../shared/index.ts";
 
 /** Where an image goes when it can move. At its own addresses, a null pointer would point to it. */
 export const IMAGE = 0x5555_5555_0000n;
+
+/** The libraries that come with the program, one after the other. */
+export const libraryAddress = (index: number): bigint => 0x7d00_0000_0000n + BigInt(index) * 0x1_0000_0000n;
 
 /** The memory that the user gives as arguments. Each one is alone, and the program can use only its bytes. */
 export const ARGUMENTS = 0x7e00_0000_0000n;
@@ -22,24 +24,30 @@ export const IMPORT_SPACING = 0x1_0000n;
 /** The memory that malloc gives. */
 export const HEAP = address(0x7f80_0000_0000n);
 
-/** What `fs` points to. The variables of the thread are before it, and what libc knows about the thread is after it. */
+/** The memory that a program gets from `brk`. */
+export const BREAK = HEAP + 0x60_0000_0000n;
+export const BREAK_SIZE = 0x4000_0000n;
+
+/** What `fs` points to, until the program makes its own thread. The variables of the thread are before it, and what libc knows about the thread is after it. */
 export const THREAD = 0x7ff0_0000_0000n;
 export const THREAD_SIZE = 0x2000n;
 /** More is a damaged file. */
 export const MAX_THREAD_DATA = 0x400_0000n;
 
-/** Where the copy of the thread variables starts. null: there are none. */
-export const startOfThreadData = ({ threadData }: Pick<Image, "threadData">): Address | null => (
-  threadData && threadData.distance > 0n && threadData.distance <= MAX_THREAD_DATA ? address(THREAD - threadData.distance) : null
-);
-
 /** The functions of libc that run for the ones that the program imports. */
 export const LIBC = 0x7ff4_0000_0000n;
 export const isInLibc = (at: bigint): boolean => at >= LIBC && at < GOROUTINE;
 
+/** The list of the files in the memory, which only our libc reads. */
+export const FILES = LIBC + 0x1000_0000n;
+
 /** The goroutine of a function of Go. It is all zeros, so the function thinks that its stack never ends. */
 export const GOROUTINE = 0x7ff8_0000_0000n;
 export const GOROUTINE_SIZE = 0x1000n;
+
+/** The stack of a program from its first instruction to `main`, with its name and what the system tells it. */
+export const START = 0x7ffc_0000_0000n;
+export const START_SIZE = 0x8_0000n;
 
 export const STACK = 0x7fff_0000_0000n;
 export const STACK_SIZE = 0x80_0000n;

@@ -1,5 +1,5 @@
 import { basename, join, resolve } from "node:path";
-import { afterPrologue, findRecorded, isRecording, LibraryStore, LinkScope, type MemoryQuestion, parseCondition, parseMemoryQuestion, type Peer, qemuProgram, quoteWord, type Recorded, runProgram, systemCallNumber, userFolders, type WatchQuestion, writeRecording } from "../../engine/index.ts";
+import { afterPrologue, findRecorded, isRecording, LibraryStore, LinkScope, type MemoryQuestion, type OpenImage, parseCondition, parseMemoryQuestion, type Peer, qemuProgram, quoteWord, type Recorded, runProgram, systemCallNumber, userFolders, type WatchQuestion, writeRecording } from "../../engine/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { ProcessCommand } from "./command.ts";
 import { findAddress } from "./findAddress.ts";
@@ -8,6 +8,17 @@ import { hasFolder, whyNotGiven } from "./givenFiles.ts";
 import { OutputFile } from "./outputFile.ts";
 import { describeStop } from "./stop.ts";
 import { findWatched } from "./watched.ts";
+
+/** `parse+0x45` is in the library when `parse` is an import, and not at a stub after the one of `parse`. So is a place after the name of a library, such as `libz.so.1:0x5100`. */
+function isInLibrary({ names, functions }: OpenImage, text: string): boolean {
+  const [, start, distance] = /^(.+)\+(0x[0-9a-f]+|\d+)$/i.exec(text) ?? [];
+  for (const at of start === undefined ? [] : names.find(start)) {
+    if (functions.importInSlot(at)) return true; // only the place of its address is here
+    const entry = functions.at(at);
+    if (entry?.kind === "stub" && entry.to.kind === "import") return BigInt(distance!) >= BigInt(entry.size);
+  }
+  return /^[^:]+:[^:]/.test(text) && names.find(text).length === 0;
+}
 
 export const runCommands: Record<string, ProcessCommand> = {
   run: {
@@ -39,7 +50,8 @@ export const runCommands: Record<string, ProcessCommand> = {
           continue;
         }
         const isExact = /^0x|^\d+$|[+-](0x[0-9a-f]+|\d+)$/i.test(text); // such as `main+0x12`
-        if (!isExact && opened.names.find(text).length === 0) {
+        const isOutside = isExact ? isInLibrary(opened, text) : opened.names.find(text).length === 0;
+        if (isOutside) {
           stopAt.push({ text, address: null, isImport: false }); // a library can have it, and the process knows which ones there are
           continue;
         }

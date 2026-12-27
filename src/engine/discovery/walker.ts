@@ -12,7 +12,7 @@ import { findGaps, functionsIn, hasNoPadding } from "./gaps.ts";
 import { Jumps } from "./jumps.ts";
 import { Parts } from "./parts.ts";
 import { type Reference, referencesBetween, referencesIn, sortReferences } from "./references.ts";
-import { referencesOfNumbers } from "./numberReference.ts";
+import { numbersAfterCode, referencesOfNumbers } from "./numberReference.ts";
 import { findMain } from "./programStart.ts";
 import type { WalkResult } from "./result.ts";
 import { SortedPositions } from "./sorted.ts";
@@ -79,6 +79,7 @@ export class Walker {
     yield* this.follow(this.add(this.code.positionsOf([this.main]), "call")); // the function before it can seem to go on into it
     const { likely, others } = findPointers(this.code, this.memory, this.stubs, this.image);
     yield* this.followPointers(likely);
+    yield* this.tryPointers(numbersAfterCode(this.walks.values(), this.code, this)); // the gaps only have functions after padding, or after another one that nothing reached
     const parts = yield* this.fillGaps();
     // After the gaps, because the function of a switch can be in one, and then its cases are not functions.
     yield* this.tryPointers(others);
@@ -152,7 +153,7 @@ export class Walker {
     for (;;) {
       const entries = SortedPositions.from(this.entries);
       const found = places.filter((place) => {
-        const walk = this.entries.has(place) ? null : this.walkUnused(place, entries); // an entry runs after an exception
+        const walk = this.entries.has(place) || this.known.has(place) ? null : this.walkUnused(place, entries); // an entry runs after an exception, and a stub is known without a walk
         return walk !== null && behavesLikeFunction(walk, place, this.code);
       });
       if (found.length === 0) return;
@@ -171,8 +172,7 @@ export class Walker {
   private *fillGaps(): Generator<void, number[]> {
     const isPacked = hasNoPadding([...this.starts].filter((start) => !this.stubs.stubAt(start)), this.code);
     const entries = SortedPositions.from(this.entries);
-    const found: number[] = [];
-    const parts: number[] = [];
+    const found: number[] = [], parts: number[] = [];
     for (const gap of findGaps([...this.walks.values()].flatMap(({ ranges }) => ranges), this.code.places())) {
       found.push(...this.stubs.unusedIn(gap));
       for (const { position, walk } of functionsIn(gap, this.code, isPacked, (position) => this.walkUnused(position, entries))) {

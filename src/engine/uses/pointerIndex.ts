@@ -3,6 +3,7 @@ import { type References, referencesBetween, sortReferences } from "../discovery
 import type { Memory } from "../memory.ts";
 
 const POINTER_SIZE = 8;
+const MIN_TEXT = 4;
 const HIGH_WORD = 2n ** 32n;
 
 /** Finds the pointers in the data by what they point to. */
@@ -62,10 +63,23 @@ export class PointerIndex {
       const part = partAt(near, low);
       if (!part) continue;
       while (table < ends.length && ends[table]! <= i) table++;
+      if (isEndOfText(bytes, i)) continue;
       // The tables of the file format, such as the relocations, are not data of the program.
       if (table === ends.length || i < starts[table]!) found.push(first + i, part.first + low - part.low);
     }
   }
+}
+
+const isLetter = (byte: number | undefined) => byte !== undefined && byte >= 0x20 && byte < 0x7f;
+
+/** The last letters of a text and the zeros after them, as `EAD` in `NOT_DEAD`, are a small address. The 4 bytes before a real pointer are almost never letters. */
+function isEndOfText(bytes: Uint8Array, at: number): boolean {
+  let end = at;
+  while (isLetter(bytes[end])) end++;
+  if (end === at || end >= at + POINTER_SIZE) return false;
+  for (let i = end; i < at + POINTER_SIZE; i++) if (bytes[i] !== 0) return false;
+  for (let i = 1; i <= MIN_TEXT; i++) if (!isLetter(bytes[at - i])) return false;
+  return true;
 }
 
 /** The addresses of a mapping that have the same upper 32 bits, and the offset of the first one. */

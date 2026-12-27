@@ -78,7 +78,7 @@ to 104, and no other file gets better. `gofmt` loses 32 functions, because Go do
 `sigaction_handler` of `lighttpd_gcc17.0.0_O2` has a switch, and gander does not reach that function (`0x48d7a0`). So the table of the switch looks like a list of pointers to functions, and four of its cases behave like one:
 they use no register that they did not get, and they leave the stack as it was. Two of them are aligned and were already wrong.
 
-`debian-bookworm/usr/bin/python3.11` still misses 10171 of 2766311 bytes of code. We did not look for the cause.
+`debian-bookworm/usr/bin/python3.11` still misses 8825 of 2766311 bytes of code. We did not look for the cause.
 
 ### 28. Without `.eh_frame`, a function that gets a value in `rbx` counts as a part of the one before it
 

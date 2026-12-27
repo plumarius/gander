@@ -44,6 +44,7 @@ export function FindBox({ start, placeholder, find, onChoose, onClose, width, he
     });
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `type` is another function in each draw, and only a new start searches again
   useEffect(() => type(start.text), [start]);
 
   const choose = (result: Result | undefined) => {

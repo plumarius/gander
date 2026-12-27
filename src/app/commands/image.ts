@@ -4,6 +4,8 @@ import type { ImageCommand } from "./command.ts";
 
 const permissions = ({ read, write, execute }: Image["mappings"][number]["permissions"]) => `${read ? "r" : "-"}${write ? "w" : "-"}${execute ? "x" : "-"}`;
 
+const hasText = ({ name, sourceName }: { name: string; sourceName: string }, text: string) => [name, sourceName].some((each) => each.toLowerCase().includes(text.toLowerCase()));
+
 export const imageCommands: Record<string, ImageCommand> = {
   info: {
     needs: "image", inProject: "eachFile",
@@ -45,15 +47,17 @@ export const imageCommands: Record<string, ImageCommand> = {
   },
   symbols: {
     needs: "image", inProject: "eachFile",
-    summary: "The names that the file gives to addresses",
-    run: ({ symbols }) => symbols.map(({ address, size, kind, binding, table, name, sourceName, version }) => ({
+    summary: "The names that the file gives to addresses. With a text, those that have it",
+    args: "[text]",
+    run: ({ symbols }, [text = ""]) => symbols.filter((symbol) => hasText(symbol, text)).map(({ address, size, kind, binding, table, name, sourceName, version }) => ({
       address: hex(address), size: Number(size), kind, binding, table, version: version?.name ?? null, name, sourceName: sourceName === name ? null : sourceName,
     })),
   },
   imports: {
     needs: "image", inProject: "eachFile",
-    summary: "What the file takes from other libraries",
-    run: ({ imports }) => imports.map(({ name, sourceName, kind, optional, from, slots }) => ({
+    summary: "What the file takes from other libraries. With a text, the names that have it",
+    args: "[text]",
+    run: ({ imports }, [text = ""]) => imports.filter((entry) => hasText(entry, text)).map(({ name, sourceName, kind, optional, from, slots }) => ({
       name, sourceName: sourceName === name ? null : sourceName, kind, optional,
       library: from.kind === "any" ? null : from.library,
       version: from.kind === "named" ? from.version : null,

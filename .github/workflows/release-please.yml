@@ -1,14 +1,12 @@
 # Keeps one release PR open, "chore(main): release X.Y.Z", with the next version
 # and its CHANGELOG.md section, built from the commit messages (see AGENTS.md).
-# Merging that PR makes the tag and the GitHub release.
+# Merging that PR makes the tag and a draft of the GitHub release. The release
+# is public only when it has the packages of all systems, because
+# scripts/install.sh downloads them from the last one.
 #
 # The release PR is made with the default GITHUB_TOKEN, so its CI runs wait
 # for approval ("Approve workflows to run"). They are optional: the PR only
 # changes CHANGELOG.md and the version.
-#
-# To build and attach files to each release, add jobs after this one with
-# `needs: release-please` and
-# `if: needs.release-please.outputs.release_created == 'true'`.
 name: release-please
 on:
   push:
@@ -36,3 +34,25 @@ jobs:
     steps:
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+
+  package:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/package.yml
+    permissions:
+      contents: write # attach the packages
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  publish:
+    name: Publish the release
+    needs: [release-please, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the draft becomes public
+    steps:
+      - run: gh release edit "$TAG" --draft=false --latest --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}

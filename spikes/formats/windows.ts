@@ -1,5 +1,5 @@
 // PROTOTYPE. The convention of Windows x64: each argument has one of four places, for both kinds of registers.
-import { type Convention, type Placed } from "../../src/engine/inference/convention.ts";
+import type { Convention, Placed } from "../../src/engine/inference/convention.ts";
 import { isRecord, shapeOfTyped, sizeOfTyped, type Typed } from "../../src/engine/inference/typed.ts";
 import type { Signature } from "../../src/engine/signatures/signatures.ts";
 

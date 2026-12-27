@@ -5,7 +5,6 @@ import { stackRuleAt } from "../../../src/engine/inference/stackRule.ts";
 import { RSP } from "../../../src/engine/inference/state.ts";
 import { type Node, offsetOf } from "../../../src/engine/inference/node.ts";
 import { CallFrames, CoreDump, loadImage, readDebugInfo } from "../../../src/loaders/index.ts";
-import type { Address } from "../../../src/shared/index.ts";
 
 /** How often gander knows where the stack is, and the same as `.eh_frame`. */
 export interface StackMeasure {
@@ -50,7 +49,7 @@ export async function measureStack(path: string): Promise<StackMeasure | null> {
     const isIncomplete = hasIncompleteRules(steps);
     for (const [at, step] of steps) {
       if (offsetOf(step.stack) === null) {
-        const cause = causeOf(step.stack, at);
+        const cause = causeOf(step.stack);
         result.causes[cause] = (result.causes[cause] ?? 0) + 1;
       }
       const rule = stackRuleAt(frames, at);
@@ -89,7 +88,7 @@ export async function measureStack(path: string): Promise<StackMeasure | null> {
         makers.set(next[1].stack, `${mnemonic} ${operands.replaceAll(/0x[0-9a-f]+|\b\d+\b/g, "N")}`);
       }
     });
-    return (node: Node, at: Address): string => {
+    return (node: Node): string => {
       const seen = new Set([node]);
       for (const each of seen) {
         const maker = makers.get(each);

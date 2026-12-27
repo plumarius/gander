@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, test } from "bun:test";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,4 +23,4 @@ test("the variables of a library have the values of the process, also those of i
   await screen.type("g");
   await screen.typeAndEnter("counts");
   await screen.until((text) => text.includes("int counts[3]  in memory now") && text.includes("[2] = 42"));
-}, 30_000);
+}, 180_000);

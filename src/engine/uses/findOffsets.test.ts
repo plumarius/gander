@@ -15,7 +15,7 @@ const usesOf = (offset: bigint) => findOffsets(open, offset).map(({ address, how
 
 test("an offset gives the code that writes, reads or computes that place, and not the one of the stack", () => {
   expect(usesOf(0x28n)).toEqual([
-    "write 16 writes", "write 4 writes+0x4",
+    "write 4 writes+0x4", "write 16 writes",
     "read 4 reads", "read 1 reads+0x3", "read 8 free_register",
     "address null others", "add null others+0x4",
   ]);
@@ -23,4 +23,9 @@ test("an offset gives the code that writes, reads or computes that place, and no
 
 test("an offset can be before the register", () => {
   expect(usesOf(-0x28n)).toEqual(["read 8 before"]);
+});
+
+test("an offset that does not fit in one byte is found without reading all the code", () => {
+  const uses = usesOf(0x400n);
+  expect(uses).toEqual([expect.stringMatching(/^read 4 far$/), expect.stringMatching(/^read 64 far\+/), "read 8 far_free_register", expect.stringMatching(/^read 8 far\+0x6$/), expect.stringMatching(/^add null far\+/)]);
 });

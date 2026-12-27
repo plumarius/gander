@@ -7,7 +7,7 @@ import { LINUX } from "../image/platform.ts";
 import type { EncodedSymbol } from "../image/symbol.ts";
 import { withSourceNames } from "../names/sourceNames.ts";
 import type { LoadResult } from "../loadImage.ts";
-import { CHOSEN, type ElfRelocation } from "./details.ts";
+import { CHOSEN } from "./details.ts";
 import { readConstructors } from "./constructors.ts";
 import { type Dynamic, DynamicTag, readDynamic } from "./dynamic.ts";
 import { readDynamicSymbols } from "./dynamicSymbols.ts";
@@ -96,7 +96,7 @@ export function loadElf(bytes: Uint8Array): LoadResult {
     constructors: readConstructors(file, dynamic, elfSections, mappings, pointers),
     copies: describeCopies(dynamicSymbols, relocations),
     threadData,
-    threadSlots: describeThreadSlots(threadData, dynamicSymbols, relocations),
+    threadSlots: describeThreadSlots(dynamicSymbols, relocations),
     debugSections: describeDebugSections(file, elfSections),
     details: { format: "elf", elf: {
       interpreter: readInterpreter(file, segments),

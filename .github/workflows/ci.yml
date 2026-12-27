@@ -32,6 +32,7 @@ jobs:
           version: 0.17.1
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - run: bun run lint
       - run: bun run build
       # The first time that zig compiles, it also compiles parts of its own, and
       # that takes longer than a test can wait.
@@ -72,4 +73,4 @@ jobs:
       # shellcheck is installed on GitHub's Ubuntu runners. The scripts that
       # build the files of the tests are not here: each one ran once, and its
       # result is in the repo.
-      - run: git ls-files -z 'src/*.sh' 'tools/qemu/*.sh' scripts/hooks/pre-push | xargs -0 shellcheck -s sh
+      - run: git ls-files -z 'src/*.sh' 'tools/qemu/*.sh' 'tools/release/*.sh' scripts/install.sh scripts/hooks/pre-push | xargs -0 shellcheck -s sh

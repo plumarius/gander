@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 import { existsSync, statSync } from "node:fs";
 import { libraryPlaces, NOT_THERE, type Project, shortPath } from "../engine/index.ts";
 import type { Diagnostic } from "../shared/index.ts";

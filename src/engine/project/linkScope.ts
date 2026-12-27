@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { type Image, type Import, type Module, type Platform } from "../../loaders/index.ts";
+import type { Image, Import, Module, Platform } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { Exports } from "./exports.ts";
 import { LibraryFiles, LibraryReader } from "./libraryFiles.ts";

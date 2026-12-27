@@ -1,5 +1,5 @@
 import type { Target } from "../../debugger/index.ts";
-import { type Address } from "../../shared/index.ts";
+import type { Address } from "../../shared/index.ts";
 
 /** The 8 bytes of a register or of the memory. */
 export function integerBytes(value: bigint): Uint8Array {

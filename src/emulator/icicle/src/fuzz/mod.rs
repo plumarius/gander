@@ -46,8 +46,8 @@ pub struct Setup {
     /// A zero goes after them, as in a text of C.
     pub ends_with_zero: bool,
     pub sizes: Vec<SizePlace>,
-    /// The addresses of the program.
-    pub code: Range<u64>,
+    /// The addresses of each file. The fuzzer looks for new code in the first one.
+    pub code: Vec<Range<u64>>,
     /// The function ends when it goes there.
     pub end: u64,
     /// Two runs with the same number do the same.
@@ -97,7 +97,7 @@ impl Fuzzer {
         if !program.vm.cpu.mem.map_memory_len(setup.at, size, Mapping { perm: perm::MAP | perm::INIT, value: 0 }) {
             return None;
         }
-        let coverage = Coverage::new(&mut program.vm, setup.code.clone());
+        let coverage = Coverage::new(&mut program.vm, setup.code[0].clone());
         let comparisons = Comparisons::new(&mut program.vm);
         // What was translated before does not count anything.
         program.vm.code.flush_code();
@@ -119,7 +119,7 @@ impl Fuzzer {
 
     /// The code that ran, as ranges of addresses. Icicle only translates what the program gets to.
     pub fn reached(&self, program: &Program) -> Vec<Range<u64>> {
-        program.vm.code.blocks.iter().filter(|block| self.setup.code.contains(&block.start)).map(|block| block.start..block.end).collect()
+        program.vm.code.blocks.iter().filter(|block| self.setup.code[0].contains(&block.start)).map(|block| block.start..block.end).collect()
     }
 
     /// Goes on for some time, or until someone interrupts it.

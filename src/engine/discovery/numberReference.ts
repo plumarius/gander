@@ -43,7 +43,21 @@ export function indexedReference({ access, operation }: Instruction, code: Code,
 
 /** The code uses something through `indexedReference`, so the address can be a bit before what it reads. */
 export function isIndexed(code: Code, memory: Memory, { from, to }: Reference): boolean {
-  return memory.fixedAddress && indexedReference(code.block(from)[0]!, code, memory) === memory.addressOf(to);
+  const at = memory.addressOf(to);
+  // To decode is slow, and a function can have thousands of uses.
+  return memory.fixedAddress && code.isData(at) && indexedReference(code.block(from)[0]!, code, memory) === at;
+}
+
+/**
+ * Where the numbers in the code point to, when it is right after the code of a function and a compiler can put another one there. Farther away,
+ * a size or a flag can point to the middle of a function that nothing reached yet. After a jump that gander does not understand, it can be a label of that jump.
+ */
+export function numbersAfterCode(walks: Iterable<Pick<Walk, "codeNumbers">>, code: Code, functions: { startOf(position: number): number | null; walkOf(start: number): Walk }): number[] {
+  const places = new Set([...walks].flatMap(({ codeNumbers }) => codeNumbers.map(({ to }) => to)));
+  return [...places].filter((to) => {
+    const before = code.isAligned(to) ? functions.startOf(to - 1) : null;
+    return before !== null && functions.walkOf(before).computedJumps.length === 0;
+  });
 }
 
 /** The numbers that turned out to be the address of a function, as what uses them. `starts`: where the functions start. */

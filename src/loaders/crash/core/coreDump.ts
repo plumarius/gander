@@ -59,7 +59,7 @@ export class CoreDump {
     if (header?.machine !== X86_64) return { problem: "only core dumps of x86-64 are supported" };
     const segments = readSegments(file, header);
     const notes = segments.filter(({ type }) => type === SegmentType.note).flatMap((segment) => readNotes(file, segment));
-    const system = notes.find(({ owner }) => /^(Free|Net|Open)BSD/.test(owner))?.owner.match(/^\w+/)![0];
+    const system = notes.find(({ owner }) => /^(Free|Net|Open)BSD/.test(owner))?.owner.match(/^\w+/)?.[0];
     if (system) return { problem: `the core dump is from ${system}, and only those of Linux are supported` };
     const of = (kind: number) => notes.filter(({ type }) => type === kind);
     const threads = readThreads(notes);

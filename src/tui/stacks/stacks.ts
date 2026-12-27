@@ -1,6 +1,6 @@
 import { basename } from "node:path";
 import { realPath, type StackView, type UsesSearch } from "../../engine/index.ts";
-import { type Address, hex } from "../../shared/index.ts";
+import { hex } from "../../shared/index.ts";
 import { NO_PROJECT, type Project } from "../model/project.ts";
 import type { Workspace } from "../model/workspace.ts";
 import type { Asked } from "../view/TextInput.tsx";

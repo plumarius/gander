@@ -11,8 +11,12 @@ export interface ThreadData {
 }
 
 /** A place where the system writes how to get to a thread variable. */
-export type ThreadSlot =
-  /** `value`: from the address that the thread register has, or from the start of the copy, or the number of the image. */
-  | { slot: Address; value: bigint }
-  /** From the address that the thread register has to a variable of another library. */
-  | { slot: Address; importName: string };
+export interface ThreadSlot {
+  slot: Address;
+  /** "image": which image has the variable. "offset": from the start of the variables of that image. "distance": from the address that the thread register has. */
+  kind: "image" | "offset" | "distance";
+  /** From the start of the variables of the image, or from the variable of `name`. */
+  offset: bigint;
+  /** The variable, when another file can have it. The first file with that name gives it to all. null: only this image has it. */
+  name: string | null;
+}

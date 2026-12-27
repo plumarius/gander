@@ -41,3 +41,21 @@ start on_stack
 start free_register
   mov rax, qword ptr [rbp + 0x28]
   ret
+# An offset that does not fit in one byte.
+start far
+  mov eax, dword ptr [rdi + 0x400]
+  mov rax, qword ptr [rdi + 0x3fc]
+  vmovups zmm0, zmmword ptr [rdi + 0x400] # one byte, 0x10 times 64
+  vmovups zmmword ptr [rsp + 0x400], zmm0
+  sub rdi, -0x400
+  mov eax, 0x400
+  ret
+start far_on_stack
+  push rbp
+  mov rbp, rsp
+  mov rax, qword ptr [rbp + 0x400]
+  pop rbp
+  ret
+start far_free_register
+  mov rax, qword ptr [rbp + 0x400]
+  ret

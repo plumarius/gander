@@ -21,6 +21,7 @@ export function RunPanel({ runner, width, height }: { runner: Runner; width: num
   const { kind, stopped, isBad, result, steps, registers, stack, threads, calls, output } = view!;
   const active = threads.length > 1 ? threads.find(({ isActive }) => isActive) : undefined;
   const list = useRef<ScrollBoxRenderable>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stop also shows the call again, with the same number
   useEffect(() => list.current?.scrollChildIntoView(idOf(runner.call)), [runner.call, view]);
   return (
     <box width={width} height={height} overflow="hidden" flexDirection="column" backgroundColor={theme.sidebar}>

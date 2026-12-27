@@ -1,26 +1,22 @@
-import { elfOf, type Image } from "../../loaders/index.ts";
+import { elfOf, isThreadVariable } from "../../loaders/index.ts";
 import { hex } from "../../shared/index.ts";
-import { MAX_THREAD_DATA, THREAD, THREAD_SIZE } from "./layout.ts";
+import type { EmulatedFile } from "./emulatedFile.ts";
+import { MAX_THREAD_DATA, THREAD_SIZE } from "./layout.ts";
 
-/** The type of a symbol of ELF for a thread variable, and the section of one that is in another file. */
-const THREAD_VARIABLE = 6, UNDEFINED = 0;
-
-export interface ThreadVariable { name: string; address: bigint; size: number }
+export interface ThreadVariable { file: EmulatedFile; name: string; address: bigint; size: number }
 
 /** The variable of the thread at an address of the emulated program. null: the file does not say its name. */
-export function threadVariableAt(image: Image, at: bigint): ThreadVariable | null {
-  const { threadData } = image;
-  if (!threadData) return null;
-  const start = THREAD - threadData.distance;
-  const offset = at - start;
-  const symbol = elfOf(image)?.otherSymbols.find(({ type, section, value, size }) => type === THREAD_VARIABLE && section !== UNDEFINED && offset >= value && offset < value + size);
-  return symbol ? { name: symbol.name, address: start + symbol.value, size: Number(symbol.size) } : null;
+export function threadVariableAt(files: readonly EmulatedFile[], at: bigint): ThreadVariable | null {
+  const file = files.find(({ open, threadStart }) => threadStart !== null && at >= threadStart && at < threadStart + open.image.threadData!.size);
+  if (!file) return null;
+  const offset = at - file.threadStart!;
+  const symbol = elfOf(file.open.image)?.otherSymbols.find(({ type, value, size }) => isThreadVariable({ type }) && offset >= value && offset < value + size);
+  return symbol ? { file, name: symbol.name, address: file.threadStart! + symbol.value, size: Number(symbol.size) } : null;
 }
 
-/** `errno`, or `thread-0x38` when nobody knows the name. null: the address is not of the thread. */
-export function threadText(image: Image, at: bigint): string | null {
-  if (at < THREAD - MAX_THREAD_DATA || at >= THREAD + THREAD_SIZE) return null;
-  const variable = threadVariableAt(image, at);
-  const [name, offset] = variable ? [variable.name, at - variable.address] : ["thread", at - THREAD];
-  return offset === 0n ? name : `${name}${offset < 0n ? "-" : "+"}${hex(offset < 0n ? -offset : offset)}`;
+/** `thread-0x38`: a place in the memory of the thread that has no name. `thread`: where it is. null: the address is not of the thread. */
+export function threadText(at: bigint, thread: bigint): string | null {
+  if (at < thread - MAX_THREAD_DATA || at >= thread + THREAD_SIZE) return null;
+  const offset = at - thread;
+  return offset === 0n ? "thread" : `thread${offset < 0n ? "-" : "+"}${hex(offset < 0n ? -offset : offset)}`;
 }

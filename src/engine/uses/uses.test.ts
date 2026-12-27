@@ -131,3 +131,12 @@ test("a function that calls itself is a use", async () => {
 test("an address without uses gives nothing", async () => {
   expect((await open("hello"))("0x1002940")).toEqual([]);
 });
+
+test("the last letters of a text are not a pointer, in an image that never moves", async () => {
+  // 0x402650 is "P&@", and here it comes after "01234567".
+  const write = (before: string) => (bytes: Uint8Array) => {
+    bytes.set(Buffer.from(`${before}P&@\0\0\0\0\0`), 0x3030);
+  };
+  expect((await open("../debugger/heap", write("01234567")))("main").filter((use) => use.includes("pointer"))).toEqual([]);
+  expect((await open("../debugger/heap", write("\0\0\0\0\0\0\0\0")))("main").filter((use) => use.includes("pointer"))).toEqual(["403038 pointer .rodata+0x38"]);
+});

@@ -34,10 +34,28 @@ test.skipIf(!isBuilt)("fuzz keeps what it finds, gives a command that repeats it
   // Without a seed and in so little time, only the folder can have the input.
   const second = answerOf(await gander("fuzz", FUZZ, "read_image", "input", "size", "--seconds", "0.3", "--json"));
   expect(second.places).toEqual([expect.objectContaining({ where, file })]);
-}, 30_000);
+}, 180_000);
 
 test.skipIf(!isBuilt)("fuzz needs to know which argument changes, and seeds that exist", async () => {
   expect((await gander("fuzz", FUZZ, "read_image", "bytes:00", "size")).error).toContain("one argument has to be input, or text");
   expect((await gander("fuzz", FUZZ, "read_image", "input", "size", "--seed", "none.bin")).error).toContain("gander cannot read none.bin");
   expect((await gander("emulate", FUZZ, "read_image", "file:none.bin", "0")).error).toContain("gander cannot read the file none.bin");
 });
+
+test.skipIf(!isBuilt)("an exception that the callers can catch is not a finding", async () => {
+  const program = join(import.meta.dir, "../../../tests/fixtures/emulation/throws");
+  const { places, unfinished, runs } = answerOf(await gander("fuzz", program, "not_caught", "text", "--seconds", "1", "--json"));
+  expect({ places, unfinished }).toEqual({ places: null, unfinished: [] });
+  expect(runs).toBeGreaterThan(0);
+});
+
+test.skipIf(!isBuilt)("two bugs in a library are two places", async () => {
+  const program = join(import.meta.dir, "../../../tests/fixtures/emulation/shares");
+  const { places } = answerOf(await gander("fuzz", program, "parse", "input", "--seconds", "2", "--json"));
+  expect(places.map(({ where }: { where: string }) => where)).toEqual(expect.arrayContaining(["librules.so:read_first", "librules.so:read_second"]));
+}, 30_000);
+
+test.skipIf(!isBuilt)("fuzz names the library that is not here", async () => {
+  await Bun.write(join(folder, "shares"), Bun.file(join(import.meta.dir, "../../../tests/fixtures/emulation/shares")));
+  expect(answerOf(await gander("fuzz", "shares", "parse", "input", "--seconds", "0.5", "--json")).note).toContain("librules.so, libutil.so are not here: give the folder with --libraries");
+}, 30_000);

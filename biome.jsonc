@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**/*.ts", "**/*.tsx"], "maxSize": 5000000 },
+  // Biome only lints here. It neither formats the code nor sorts the imports.
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  // Each rule that is off has its reason. The rest of the recommended ones are on.
+  "linter": {
+    "domains": { "react": "none", "test": "recommended" },
+    "rules": {
+      "preset": "recommended",
+      // They are about web pages, and this draws on a terminal.
+      "a11y": "off",
+      "complexity": {
+        // Math.min and Math.max do not take a bigint, and addresses and sizes are one.
+        "useMathMinMax": "off",
+        // `x && x.y` keeps a null, and `x?.y` makes it undefined, which leaves the field out of the JSON.
+        "useOptionalChain": "off",
+        // The keys of a table are in hexadecimal, as in the document that they come from.
+        "useSimpleNumberKeys": "off"
+      },
+      "correctness": {
+        // `return this.say(problem)` ends a method that gives nothing.
+        "noVoidTypeReturn": "off"
+      },
+      "style": {
+        // With noUncheckedIndexedAccess, `list[i]!` says that the index is good.
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        // `while ((match = pattern.exec(text)))`
+        "noAssignInExpressions": "off",
+        // Binaries and terminals have control characters.
+        "noControlCharactersInRegex": "off",
+        // It also reports local names such as `valueOf`, which hide nothing that the code uses.
+        "noShadowRestrictedNames": "off",
+        // `list.forEach((each) => set.add(each))` gives a value that nothing reads.
+        "useIterableCallbackReturn": { "level": "error", "options": { "checkForEach": false } }
+      }
+    }
+  },
+  "overrides": [
+    {
+      // Only these files have components. In the others, a name such as `useCorrections` is not a hook.
+      "includes": ["**/*.tsx"],
+      "linter": {
+        "domains": { "react": "recommended" },
+        // The rows that have an index as their key keep no state, and nothing sorts them again.
+        "rules": { "suspicious": { "noArrayIndexKey": "off" } }
+      }
+    },
+    {
+      // They read the output of other tools, which has no types.
+      "includes": ["tools/**", "spikes/**"],
+      "linter": { "rules": { "suspicious": { "noExplicitAny": "off" } } }
+    }
+  ]
+}

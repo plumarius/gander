@@ -27,6 +27,7 @@ table: `gander uses ./a.out .data.rel.ro+0x138` says which code uses it.
 
 Start with `gander classes ./a.out`: the names of the classes, what they come from, and their virtual functions
 in order. `Shape::virtual_2` is the function at place 2 of the table of `Shape`, which the code calls with `call qword ptr [rax + 0x10]`.
+`gander classes ./a.out Shape` only gives the ones whose name has `Shape`, and all that come from them.
 Two classes with the same base have the same function at the same place, so when you know one, `rename` the others too.
 
 ## A program with its libraries inside

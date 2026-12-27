@@ -6,7 +6,7 @@
 # It runs the same checks as CI, so a broken push stops here instead of on
 # GitHub. Skip it once with `git push --no-verify`.
 #
-# Every push: typecheck and tests. They check the files on disk, which are the
+# Every push: typecheck, lint and tests. They check the files on disk, which are the
 # pushed commits only when nothing is left uncommitted.
 #
 # A push to main: also the commit subjects, because release-please reads every
@@ -17,6 +17,7 @@ set -eu
 zero=0000000000000000000000000000000000000000
 
 bun run typecheck
+bun run lint
 
 # The test output is hundreds of lines, and its summary names no test. When a
 # test fails, the last lines name each failing test with its file, so a short

@@ -178,19 +178,20 @@ impl Program {
         }
     }
 
-    /// The instruction of the program that stopped, or the one after the call that got to other code. 0: nobody knows, because the program lost its way. `code`: the addresses of the program.
-    pub fn place(&mut self, code: &Range<u64>) -> u64 {
+    /// The instruction of the program that stopped, or the one after the call that got to other code. 0: nobody knows, because the program lost its way. `code`: the addresses of its files.
+    pub fn place(&mut self, code: &[Range<u64>]) -> u64 {
+        let is_code = |at: u64| code.iter().any(|range| range.contains(&at));
         let at = self.vm.cpu.read_pc();
-        if code.contains(&at) && !self.rules.hooks.contains_key(&at) {
+        if is_code(at) && !self.rules.hooks.contains_key(&at) {
             return at;
         }
         let stack = self.vm.cpu.read_var::<u64>(self.places.stack);
         // A call that `otherwise` answers is the first one outside of the program.
         let mut back = memory::read_word(&mut self.vm.cpu, stack).unwrap_or(0);
-        if !code.contains(&back) && let Some(call) = self.world.calls.iter().rfind(|call| call.stack >= stack) {
+        if !is_code(back) && let Some(call) = self.world.calls.iter().rfind(|call| call.stack >= stack) {
             back = memory::read_word(&mut self.vm.cpu, call.stack).unwrap_or(0);
         }
-        if code.contains(&back) { back } else { 0 }
+        if is_code(back) { back } else { 0 }
     }
 
     pub fn go_to(&mut self, at: u64) {

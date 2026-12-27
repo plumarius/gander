@@ -39,7 +39,7 @@ export function whatChanged(old: OpenImage, next: OpenImage, one: CodeShape, oth
     checks: [...new Map(checks.toReversed().map(({ key, ...check }) => [key, check])).values()].reverse().sort((a, b) => Number(b.isLimit) - Number(a.isLimit)).map(({ text }) => text),
     limits: [...limits],
     uses: [...uses].flatMap((content) => {
-      const [, kind, text] = /^(import|text) ([^]*)$/.exec(content)!;
+      const [, kind, text] = /^(import|text) ([\s\S]*)$/.exec(content)!;
       return isSource(text!) ? [] : [{ kind: kind as "import" | "text", text: text! }];
     }),
     offsets: added.length === gone.length ? offsetsOf(gone.map((index) => [before[index]!, after[places[index]!]])) : null,

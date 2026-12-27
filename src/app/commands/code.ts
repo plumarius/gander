@@ -1,4 +1,4 @@
-import { codePlaceText, countCases, describeValues, findBlocks, findUses, locate, search } from "../../engine/index.ts";
+import { type ClassInfo, codePlaceText, countCases, describeValues, findBlocks, findUses, type Hit, locate, search } from "../../engine/index.ts";
 import { type Address, hex, signedHex } from "../../shared/index.ts";
 import { codeCommand } from "./codeAt.ts";
 import type { CodeCommand } from "./command.ts";
@@ -6,6 +6,23 @@ import { describeLine } from "./describeLine.ts";
 import { findFunctionByText } from "./findFunction.ts";
 import { namedItem } from "./items.ts";
 import { functionCommand } from "./function.ts";
+
+/** In a large program, thousands of long names have the letters of a word far from each other. */
+function withText(hits: readonly Hit[], text: string): readonly Hit[] {
+  const wanted = text.toLowerCase();
+  const exact = hits.filter(({ name, positions }) => positions.length === 0 || name?.toLowerCase().includes(wanted));
+  return exact.length > 0 ? exact : hits;
+}
+
+/** Those whose name has the text, and all the ones that come from them. */
+function classesWith(all: readonly ClassInfo[], text: string): readonly ClassInfo[] {
+  const wanted = new Set(all.flatMap(({ name, bases }) => [name, ...bases]).filter((name) => name.toLowerCase().includes(text.toLowerCase())));
+  for (let count = -1; count !== wanted.size;) {
+    count = wanted.size;
+    for (const { name, bases } of all) if (bases.some((base) => wanted.has(base))) wanted.add(name);
+  }
+  return all.filter(({ name }) => wanted.has(name));
+}
 
 export const codeCommands: Record<string, CodeCommand> = {
   functions: {
@@ -55,17 +72,18 @@ export const codeCommands: Record<string, CodeCommand> = {
   code: codeCommand,
   classes: {
     needs: "code", inProject: "eachFile",
-    summary: "The classes of C++ with virtual functions, also without symbols: what they come from, and their functions in order",
-    run: ({ classes, names }) => classes.all.map(({ name, bases, table, typeInfo, virtual, imported }) => ({
+    summary: "The classes of C++ with virtual functions, also without symbols: what they come from, and their functions in order. With a text, those whose name has it, and those that come from them",
+    args: "[text]",
+    run: ({ classes, names }, [text = ""]) => classesWith(classes.all, text).map(({ name, bases, table, typeInfo, virtual, imported }) => ({
       name, bases, table: table === null ? null : table && hex(table), typeInfo: hex(typeInfo),
       virtual: virtual.map((at, index) => (at === null ? imported[index] ?? "(none)" : namedItem(at, names.ofFunction(at)))),
     })),
   },
   search: {
     needs: "code", inProject: "eachFile",
-    summary: "The functions and data whose name has the letters of the text, best first",
+    summary: "The functions and data whose name has the text, best first. When none has it, those with its letters in the same order",
     args: "<text>",
-    run: (opened, [text]) => search(opened, text!, Infinity).hits.map(({ place, name }) => ({ address: hex(place.at), kind: place.kind === "code" ? "code" : "data", name })),
+    run: (opened, [text]) => withText(search(opened, text!, Infinity).hits, text!).map(({ place, name }) => ({ address: hex(place.at), kind: place.kind === "code" ? "code" : "data", name })),
   },
   switches: {
     needs: "code", inProject: "eachFile",

@@ -8,7 +8,7 @@ export const offsetCommands: Record<string, CodeCommand> = {
   offset: {
     needs: "code", inProject: "eachFile",
     options: ["own"],
-    summary: "The code that uses what is at an offset from a register, such as a member of a struct: 0x150 finds [rbx + 0x150], also as a part of more bytes. The stack is left out. With a kind, only write, read, address or add",
+    summary: "The code that uses what is at an offset from a register, such as a member of a struct: 0x150 finds [rbx + 0x150], also as a part of more bytes, after those that start there. The stack is left out. With a kind, only write, read, address or add",
     args: "<offset> [kind]",
     run: (opened, [text, kind], _, { own }) => {
       const [, sign, number] = OFFSET.exec(text!) ?? [];

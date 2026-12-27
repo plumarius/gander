@@ -1,4 +1,4 @@
-import { type Called, type CallTarget, createListing, describeIncoming, findUses, type KnownPart, locate, markAt, type OpenImage, type Reference, referenceText, typeText } from "../../engine/index.ts";
+import { type Called, type CallTarget, createListing, describeIncoming, findUses, hasTooMuchCode, type KnownPart, locate, markAt, type OpenImage, type Reference, referenceText, typeText } from "../../engine/index.ts";
 import { type Address, hex } from "../../shared/index.ts";
 import type { CodeCommand } from "./command.ts";
 import { instructionOf, instructionText, notesOf } from "./codeLine.ts";
@@ -38,6 +38,7 @@ export const functionCommand: CodeCommand = {
       library: libraryItem(opened.known.at(address)),
       fromOthers: describeIncoming(opened, address).map(({ place, text, isDisagreement }) => `${place}: ${text}${isDisagreement ? " (they disagree, so gander uses none)" : ""}`),
       returns: opened.functions.neverReturns({ kind: "function", address }) ? "never" : null,
+      note: found.kind === "code" && hasTooMuchCode(found) ? "it has more than 100 KB of code, so gander does not follow its values: places of the stack have no names, and calls through registers no targets" : null,
       mark: mark && new Item({ ...mark }, `${mark.mark}, by the ${mark.by}${mark.why ? `: ${mark.why}` : ""}`),
       source: describeLine(opened.debugFunctions.get(address)?.declared ?? null),
       usedBy: uniqueItems(findUses(opened, locate(opened, address)!).map((use) => useItem(opened, use))),

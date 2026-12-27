@@ -115,7 +115,7 @@ export class Running {
   /** Answers the engine of a library. null: nothing runs, or it has no libraries. */
   async share({ about, ask }: ShareQuestion): Promise<unknown> {
     const shared = (await this.run)?.shared as Record<string, (...ask: unknown[]) => unknown> | null | undefined;
-    return (await shared?.[about]!(...ask)) ?? null;
+    return (shared && (await shared[about]!(...ask))) ?? null;
   }
 
   /** The answer to a question of this engine. */
