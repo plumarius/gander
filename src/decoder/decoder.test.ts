@@ -54,6 +54,11 @@ test("the instructions of a switch say what they do with the registers", () => {
   ]);
 });
 
+test("a system call changes the register of its result, and the two that the processor uses", () => {
+  // syscall; int 0x80
+  expect(load("0f05 cd80").block(0).map(({ writes }) => writes)).toEqual([0b1000_0000_0011, 1]);
+});
+
 test("each instruction that changes memory says so", () => {
   const writes = (hex: string) => load(hex).block(0).map(({ writesMemory }) => writesMemory);
   // movups [rdi], xmm0; vmovups [rdi], zmm5; movq [rdi], xmm0; lock cmpxchg [rdi], ecx; sete [rdi]; fstp qword [rdi]; stmxcsr [rdi]
