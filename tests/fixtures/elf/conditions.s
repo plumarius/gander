@@ -200,6 +200,45 @@ function formats
   ret
 end formats
 
+# It reads one place before and after a write.
+function changed
+  mov eax, dword ptr [rdi + 8]
+  mov dword ptr [rdi + 8], esi
+  cmp eax, dword ptr [rdi + 8]
+  jge 1f
+  movzx ecx, byte ptr [rdi]
+  mov byte ptr [rdi], sil
+  movzx edx, byte ptr [rdi]
+  cmp cl, dl
+  jne 1f
+  xor eax, eax
+  test eax, eax
+  je 1f
+  nop
+1:
+  ret
+end changed
+
+# The first argument is still there, and rdx has something that is not an argument.
+function fails
+  lea rsi, [rip + text]
+  xor eax, eax
+  call logs
+  ret
+end fails
+
+# x - x, when the place changes in between.
+function difference
+  mov eax, dword ptr [rdi]
+  mov dword ptr [rdi], esi
+  sub eax, dword ptr [rdi]
+  and eax, 7
+  je 1f
+  nop
+1:
+  ret
+end difference
+
 .section .rodata
 .Linput: .asciz "%*d %f %[^,]"
 text: .asciz "%d of them"

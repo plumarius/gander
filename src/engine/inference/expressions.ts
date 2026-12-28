@@ -6,10 +6,9 @@ import type { OpenImage } from "../openImage.ts";
 import { addExpressions, computeExpression, type Expression, expressionText, isComputed, multiply, named, takeBits } from "./expression.ts";
 import { nameOfPlace } from "./frame.ts";
 import { type Node, offsetOf } from "./node.ts";
-import { REGISTERS } from "./state.ts";
 import { sizeOfTyped } from "./typed.ts";
 import type { History, Registers, ValueFlow } from "./valueFlow.ts";
-import { nameOfRegister } from "./variables.ts";
+import { nameIn } from "./variables.ts";
 
 const MAX_DEPTH = 4;
 /** In letters. For a longer one, the register that has it says more. */
@@ -79,6 +78,11 @@ export class Expressions {
 
   isWrittenBy(register: Register, at: Address, writer: Address): boolean {
     return this.history.before.get(at)!.writtenBy[register] === writer;
+  }
+
+  /** The register itself. null: at `at` it has something else than at `from`. */
+  nameOf(register: Register, from: Address, at: Address, width: number): string | null {
+    return this.history.before.get(from)!.nodes[register] === this.history.before.get(at)!.nodes[register] ? nameIn(register, width) : null;
   }
 
   /** How many bytes of a register can be something else than 0. 8 when nothing says it. */
@@ -203,7 +207,14 @@ export class Expressions {
     // A shift to the right brings down the bytes above, so it needs all that the instruction has.
     if (!arithmetic || arithmetic.width < 4 || (arithmetic.operator === "shiftRight" && arithmetic.width > place.width)) return null;
     const [left, right] = [this.side(arithmetic.left, at, place), this.side(arithmetic.right, at, place)];
-    return left && right && computeExpression(arithmetic.operator, left, right);
+    if (!left || !right || (this.isReadTwice(arithmetic.left, arithmetic.right, at) && expressionText(left) === expressionText(right))) return null;
+    return computeExpression(arithmetic.operator, left, right);
+  }
+
+  /** With one text for two values, `u8[rbx] - u8[rbx]` would be 0. */
+  private isReadTwice(left: Side, right: Side, at: Address): boolean {
+    const { nodes } = this.history.before.get(at)!;
+    return left.kind !== "number" && right.kind !== "number" && !(left.kind === "register" && right.kind === "register" && nodes[left.register] === nodes[right.register]);
   }
 
   private side(side: Side, at: Address, { now, width, depth }: Place): Expression | null {
@@ -284,11 +295,4 @@ export class Expressions {
   private hasAnyWidth(node: Node): boolean {
     return node.claims.length === 0 && !node.declared && (this.names.has(node) || node.source.kind === "stackSlot" || this.flow.start.includes(node));
   }
-}
-
-/** The name of the part of a register that an instruction with so many bytes uses, such as `eax` and `r8d`. */
-function nameIn(register: Register, width: number): string {
-  const name = nameOfRegister(register);
-  if (width > 4) return name;
-  return register < REGISTERS / 2 ? name.replace("r", "e") : `${name}d`;
 }

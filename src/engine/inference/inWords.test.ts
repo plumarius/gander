@@ -41,6 +41,16 @@ test("a jump after an operation asks about its result, and one after a call says
   expect(valuesOf(made, "results").conditions).toEqual(["arg1 - arg2 != 0", "arg1 < arg2 unsigned", "arg2 == arg3", "i32[arg4] < 0"]);
 });
 
+test("a value from before a write has its register, because the place has another one now", () => {
+  // Both sides would be `i32[arg1 + 8]`, and then `u8[arg1]`.
+  expect(valuesOf(made, "changed").conditions).toEqual(["eax >= i32[arg1 + 8] signed", "u8(ecx) != u8(edx)", "0 == 0"]);
+  expect(valuesOf(made, "difference").conditions).toEqual(["eax == 0"]);
+});
+
+test("a function with `...` also gets the arguments that its caller did not touch, before the ones it prepares", () => {
+  expect(valuesOf(made, "fails").calls).toEqual(["arg1, &text, ..."]);
+});
+
 test("the text says how many bytes a value has", () => {
   // The last one is the result of the system call, which is not the 0x3c that was in the register before it.
   expect(valuesOf(made, "widths").conditions).toEqual(["u32(u8[arg1]*0x20 - 3) == arg2", "i8[arg1 + 1] == 7", "u32(r8d) == arg3", "rax == 0x3c"]);
@@ -66,7 +76,7 @@ test("two jumps can use one comparison, and a place where several paths meet has
 
 test("a call to a function without a signature has the registers that its code reads", () => {
   // `first` only gives its first argument to `second`. `logs` has `...`, and the code before the call prepares two arguments.
-  expect(valuesOf(made, "calls").calls).toEqual(["arg1, arg1 + arg2*4", "first()@151c, 0x20", "&var_10", "&text, 1, ...", "arg1"]);
+  expect(valuesOf(made, "calls").calls).toEqual(["arg1, arg1 + arg2*4", "first()@15bc, 0x20", "&var_10", "&text, 1, ...", "arg1"]);
 });
 
 test("a call to a function with a signature uses the names of the variables", () => {
