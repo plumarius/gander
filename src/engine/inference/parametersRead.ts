@@ -4,10 +4,15 @@ import type { CallTarget, CodeFunction } from "../discovery/function.ts";
 import type { OpenImage } from "../openImage.ts";
 import { maskOf } from "../code/callRegisters.ts";
 import { argumentsOf, conventionAt, isStackProbe, STACK_PROBE } from "./convention.ts";
+import { followCalls } from "./followValues.ts";
 import { readGraph } from "./graph.ts";
+import { offsetOf } from "./node.ts";
+import { RETURN_ADDRESS } from "./stackRule.ts";
 import { hasTooMuchCode } from "./tooMuchCode.ts";
 
+/** On Linux, a function that needs it takes more arguments after the ones with a name. For those that `keepsOthers` finds, the bit is only a mark. */
 const RAX = 1;
+const WORD = 8;
 /** How many calls to follow, for a function that only gives its arguments to another one. A third one finds few more, and takes longer. */
 const MAX_DEPTH = 2;
 
@@ -15,7 +20,7 @@ const MAX_DEPTH = 2;
 export interface ParametersRead {
   /** The registers of its arguments. The code can leave some without a use, but not the last one. null: on Windows, one that it does not read can be in a vector register. */
   registers: readonly (Register | null)[];
-  /** It takes more after the ones with a name, as printf does. The caller says in `al` how many of them are in vector registers, but not on Windows. */
+  /** It takes more after the ones with a name, as printf does. The caller says in `al` how many of them are in vector registers, but on Windows it does not. */
   isVariadic: boolean;
 }
 
@@ -35,8 +40,7 @@ export class ParametersReader {
     const needed = this.neededBy(entry, 0);
     const last = convention.arguments.findLastIndex((register) => (needed >> register) & 1);
     const registers = convention.arguments.slice(0, last + 1);
-    if (convention.byPosition) return { registers: registers.map((register) => ((needed >> register) & 1 ? register : null)), isVariadic: false };
-    return { registers, isVariadic: (needed & RAX) !== 0 };
+    return { registers: convention.byPosition ? registers.map((register) => ((needed >> register) & 1 ? register : null)) : registers, isVariadic: (needed & RAX) !== 0 };
   }
 
   /** The registers that must have a value when the function starts, with one bit for each. */
@@ -46,7 +50,8 @@ export class ParametersReader {
     if (before !== undefined) return before;
     known.set(entry.address, 0); // for a function that calls itself
     const calls = new Map(entry.calls.map(({ from, to }) => [from, this.neededByCall(to, depth)]));
-    const changed = maskOf(conventionAt(this.open, entry.address).changedByCalls);
+    const convention = conventionAt(this.open, entry.address);
+    const changed = maskOf(convention.changedByCalls);
     const blocks = readGraph(this.open.code, this.open.functions, entry);
     const atStart = blocks.map(() => 0);
     const atEnd = blocks.map(() => 0);
@@ -69,9 +74,32 @@ export class ParametersReader {
         waiting.add(from);
       }
     }
-    const found = atStart[blocks.findIndex(({ first }) => first === entry.address)] ?? 0;
+    const read = atStart[blocks.findIndex(({ first }) => first === entry.address)] ?? 0;
+    const found = this.keepsOthers(entry, read) ? read | RAX : convention.byPosition ? read & ~RAX : read;
     known.set(entry.address, found);
     return found;
+  }
+
+  /**
+   * A function with `...` keeps the registers after the ones with a name in places that follow each other, and takes the address of
+   * the first argument on the stack. On Windows that place is next to the ones of the registers, so it can take the first of those.
+   */
+  private keepsOthers(entry: CodeFunction, needed: number): boolean {
+    const { arguments: registers, byPosition } = conventionAt(this.open, entry.address);
+    if (!((needed >> registers.at(-1)!) & 1) || (!byPosition && needed & RAX)) return false; // most functions, and to follow the values takes longer
+    const { steps, stackAddresses } = followCalls(this.open, entry).flow;
+    const places = new Map<Register, number>();
+    for (const { instruction: { operation }, base } of steps.values()) {
+      if (operation.kind !== "store" || operation.from === null || operation.width !== WORD || operation.at.index !== null) continue;
+      const start = base && offsetOf(base);
+      if (start !== null && !places.has(operation.from)) places.set(operation.from, start + Number(operation.at.displacement));
+    }
+    const last = places.get(registers.at(-1)!);
+    if (last === undefined) return false;
+    const placeOf = (i: number) => last - WORD * (registers.length - 1 - i);
+    const first = registers.findLastIndex((register, i) => places.get(register) !== placeOf(i)) + 1;
+    if (!byPosition) return first > 0 && stackAddresses.has(RETURN_ADDRESS);
+    return placeOf(0) === RETURN_ADDRESS && registers.some((_, i) => i > 0 && i >= first && stackAddresses.has(placeOf(i)));
   }
 
   private neededByCall(to: CallTarget, depth: number): number {

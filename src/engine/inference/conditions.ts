@@ -1,6 +1,6 @@
 import type { Condition, Instruction, Side } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
-import { type Expression, expressionText, numberText, takeBits } from "./expression.ts";
+import { type Expression, expressionText, named, numberText, takeBits } from "./expression.ts";
 import type { Expressions } from "./expressions.ts";
 import type { GraphBlock } from "./graph.ts";
 import type { ValueFlow } from "./valueFlow.ts";
@@ -58,7 +58,16 @@ function readCondition(condition: Condition, { address: from, instruction }: Pla
   const compared = (): JumpCondition | null => {
     const [comparison, sign] = AFTER_COMPARE[condition] ?? [];
     const [a, b] = [sideText(left, sign ?? null), sideText(right, sign ?? null)];
-    return comparison && a !== null && b !== null ? { left: a, comparison, right: b, sign: b === "0" && sign === "signed" ? null : sign! } : null;
+    if (!comparison || a === null || b === null) return null;
+    // The code read one place twice, and `u8[rbx] != u8[rbx]` would say that nothing can change it.
+    if (a === b && !isConstant(a)) {
+      const [first, second] = [left, right].map((side) => {
+        const name = side.kind === "register" ? expressions.nameOf(side.register, from, at, width) : a;
+        return name && side.kind === "register" && width < 4 ? expressionText(takeBits(named(name), width * 8, sign === "signed")) : name;
+      });
+      return first && second ? { left: first, comparison, right: second, sign: sign! } : null;
+    }
+    return { left: a, comparison, right: b, sign: b === "0" && sign === "signed" ? null : sign! };
   };
   switch (operator) {
     case "compare": return compared();
@@ -93,6 +102,9 @@ function sideOf(side: Exclude<Side, { kind: "number" }>, from: Address, at: Addr
   const hasSign = sign === "signed" && value?.kind === "bits" && value.bits === width * 8;
   return value && (isCut || hasSign) ? takeBits(value, width * 8, sign === "signed") : value;
 }
+
+/** A number or the address of a variable. */
+const isConstant = (text: string) => /^[&\d-]/.test(text);
 
 const textOf = (expression: Expression | null) => expression && (expression.kind === "bitwise" ? `(${expressionText(expression)})` : expressionText(expression));
 

@@ -11,6 +11,7 @@ const RCX = 1;
 const decoder = await openDecoder();
 const library = await open("library.dll");
 const shapes = await open("shapes.dll");
+const emulate = await open("emulate.dll");
 
 async function open(name: string): Promise<OpenImage> {
   const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe", name)).bytes();
@@ -43,4 +44,11 @@ test("a call gives its arguments by position, and a number with a fraction takes
 test("the size of a large frame in rax is not an argument, and the arguments are still there after the call that gets it", () => {
   expect(callsIn(library, "again")).toEqual(["", ""]);
   expect(new ParametersReader(library).of(codeOf(library, "large").address)).toEqual({ registers: [RCX], isVariadic: false });
+});
+
+test("a function with `...` keeps its registers next to the arguments on the stack, and its callers do not need all of them", () => {
+  // int say(const char *format, ...) and word sum(word a, word b, word c, word d, word e, word f)
+  const reader = new ParametersReader(emulate);
+  expect(reader.of(codeOf(emulate, "say").address)!.isVariadic).toBe(true);
+  expect(reader.of(codeOf(emulate, "sum").address)).toEqual({ registers: [RCX, 2, 8, 9], isVariadic: false });
 });

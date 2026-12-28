@@ -71,3 +71,10 @@ function mostCommon(all: readonly number[]): number | null {
   const groups = [...Map.groupBy(all, (each) => each).values()];
   return groups.sort((a, b) => b.length - a.length)[0]?.[0] ?? null;
 }
+
+/** The name of the part of a register that an instruction with so many bytes uses, such as `eax` and `r8d`. */
+export function nameIn(register: Register, width: number): string {
+  const name = nameOfRegister(register);
+  if (width > 4) return name;
+  return register < 8 ? name.replace("r", "e") : `${name}d`;
+}

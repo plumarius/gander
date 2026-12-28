@@ -1,3 +1,4 @@
+import type { Register } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { CallTarget, CodeFunction } from "../discovery/function.ts";
 import { describePointer } from "../listing/reference.ts";
@@ -57,6 +58,16 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
     return signature.function.variadic ? [...texts, ...afterFormat(signature.function, known, at)] : texts;
   };
 
+  /** The ones that a function with `...` gets. The others can have anything, because it keeps all of them. */
+  const preparedOf = (all: readonly (Register | null)[], at: Address) => {
+    const isPrepared = (register: Register | null) => register !== null && expressions.isPrepared(register, at);
+    // In `fail(self, "no memory")`, the first one can still be there from the start of the function.
+    const first = all.findIndex((register) => register === null || flow.calls.get(at)?.registers[register] !== flow.start[register]);
+    if (first < 0 || !isPrepared(all[first]!)) return [];
+    const end = all.findIndex((register, i) => i > first && !isPrepared(register));
+    return end < 0 ? all : all.slice(0, end);
+  };
+
   const found = new Map<Address, readonly string[]>();
   for (const [at, to] of targetsOf(entry, flow)) {
     const step = flow.steps.get(at);
@@ -68,9 +79,7 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
     }
     const parameters = to.kind === "function" ? reader.of(to.address) : null;
     if (!parameters) continue;
-    // The others can have anything, because a function with `...` keeps all of them.
-    const count = parameters.isVariadic ? parameters.registers.findIndex((register) => register !== null && !expressions.isPrepared(register, at)) : -1;
-    const registers = count < 0 ? parameters.registers : parameters.registers.slice(0, count);
+    const registers = parameters.isVariadic ? preparedOf(parameters.registers, at) : parameters.registers;
     found.set(at, [...registers.map((register) => (register === null ? NOT_KNOWN : inRegister(register, at, null))), ...(parameters.isVariadic ? [MORE] : [])]);
   }
   return found;
