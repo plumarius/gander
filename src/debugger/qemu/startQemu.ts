@@ -1,8 +1,9 @@
 import { realpathSync, rmSync } from "node:fs";
-import { chmod, constants, copyFile, mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, constants, copyFile, lchown, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type Connected, runCommand } from "../connect.ts";
+import { callerOfSudo, findBubblewrap, GUIDE, inBubblewrap, type Isolated, MAX_PROCESSES, type Unpacked, type User, userOf } from "./bubblewrap.ts";
 import { splitProcesses } from "./processes.ts";
 import type { Recorded } from "./recorded.ts";
 
@@ -53,40 +54,39 @@ export interface QemuProgram {
 const DEBIAN = "/usr/x86_64-linux-gnu";
 const DEBIAN_LOADER = "/lib64/ld-linux-x86-64.so.2";
 /** What root needs to be another user and to work with the files of others. Docker gives these ones, and more, without asking. */
-const ROOT = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID", "SYS_CHROOT"];
+const OF_ROOT = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID", "SYS_CHROOT"];
 /** Folders that the container has for itself. Those of the user with the same name go to another place. */
 const OWN_FOLDERS = /^\/(?:bin|dev|etc|given|lib\w*|proc|run|sbin|sys|system|tmp$|usr|var$)(?:\/|$)/;
 /** Docker answers in much less than a second. When its virtual machine sleeps, it needs some seconds more. */
 const ANSWER_SECONDS = 20;
-const SCRIPT = join(import.meta.dir, "start.sh");
 
 export const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /**
- * Starts a program in QEMU, stopped at its first instruction. It runs in a container without network that can only read
+ * Starts a program in QEMU, stopped at its first instruction. It runs isolated, without network, and can only read
  * the folder of the program and the current one, and it is not a safe place for malware. `say`: gets what takes long.
  */
 export async function startQemu({ path, words, input, variables, peers, isRoot, loader, system, libraries, temporary, record, results, onOutput, onWait, onMet, onHeard }: QemuProgram, say: (text: string) => void): Promise<Connected | { problem: string }> {
   if (system === null && loader !== null && loader !== DEBIAN_LOADER) return { problem: `the program needs ${loader}. Give the folder of its system with --libraries, such as the root of a firmware image` };
-  const container = Bun.which("docker") ?? Bun.which("podman");
-  if (container === null) {
-    if (record !== null) return { problem: "to record what the program runs, gander needs Docker or Podman" };
-    if (results !== null) return { problem: "to get a file of the program, gander needs Docker or Podman. Without them, the program writes its files on this computer" };
-    if (isRoot) return { problem: "to run a program as root, gander needs Docker or Podman" };
-    if (peers.length > 0) return { problem: "to talk with a program through the network, gander needs Docker or Podman" };
-    if (process.platform !== "linux" || !Bun.which("qemu-x86_64") || !Bun.which("socat")) return { problem: "QEMU needs Docker or Podman. On Linux, qemu-user and socat are enough" };
-    const given = await copyGiven(temporary, null, [], libraries);
-    const all = withLibraries(variables, libraries, given);
-    const started = start(`sh ${[SCRIPT, system ?? DEBIAN, input ?? "/dev/null", "", path, path, String(all.length), ...all].map(quote).join(" ")} ${words}`, onOutput);
-    removeAfter(started, given);
-    return started;
+  const user = await userOf(isRoot, realpathSync(path));
+  const capabilities = isRoot ? OF_ROOT : [];
+  const runner = await findRunner(user, capabilities, say);
+  if ("problem" in runner) return runner;
+  const low = "folder" in runner && !runner.hasAllPorts && peers.find(({ port }) => port < 1024);
+  if (low) return { problem: `this system does not let a program have the port ${low.port}, which is under 1024. See ${GUIDE}` };
+  const isForCaller = callerOfSudo() !== null && user.id !== 0;
+  // The folder of the user is one that the user can change while root works in it. In /tmp, nobody else can.
+  const given = await copyGiven(isForCaller ? "/tmp" : temporary, input, peers, libraries);
+  if (isForCaller) {
+    await Promise.all((await readdir(given, { recursive: true })).map((name) => lchown(join(given, name), user.id, user.group)));
+    await lchown(given, user.id, user.group); // the last one, because then the user can change what is in it
   }
-  const image = await prepareImage(container, say);
-  if (typeof image !== "string") return image;
-  const given = await copyGiven(temporary, input, peers, libraries);
-  const all = withLibraries(variables, libraries, "/given");
-  const { options, command } = inContainer({ path, input, peers, system }, given, process.cwd());
-  const started = start(`${[container, "run", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=512", ...(isRoot ? ["--user=0:0", ...ROOT.map((name) => `--cap-add=${name}`)] : [`--user=${process.getuid!()}:${process.getgid!()}`]), "--tmpfs=/tmp:exec", "--sysctl=net.ipv4.ip_unprivileged_port_start=0", ...(record === null ? [] : ["--env=GANDER_RECORD=1"]), ...(results === null ? [] : [`--env=GANDER_GET=${results.paths.join("\n")}`]), ...options, image, ...command, String(all.length), ...all].map(quote).join(" ")} ${words}`, onOutput);
+  const all = withLibraries(variables, libraries);
+  const inside = placeInside({ path, input, peers, system }, given, process.cwd());
+  const wants = { ...(record && { GANDER_RECORD: "1" }), ...(results && { GANDER_GET: results.paths.join("\n") }) };
+  const isolated = { inside, user, capabilities, variables: wants };
+  const command = "folder" in runner ? [...await inBubblewrap(runner, isolated), "sh", "/start.sh"] : inContainer(runner, isolated);
+  const started = start(`${[...command, ...inside.command, String(all.length), ...all].map(quote).join(" ")} ${words}`, onOutput);
   removeAfter(started, given);
   return splitProcesses(started, {
     record, onWait,
@@ -103,7 +103,29 @@ function removeAfter(started: Connected, folder: string): void {
 }
 
 /** The variables of the user are the last ones, so they win. */
-const withLibraries = (variables: readonly string[], libraries: QemuProgram["libraries"], given: string) => (libraries.size === 0 ? variables : [`LD_LIBRARY_PATH=${given}/libraries`, ...variables]);
+const withLibraries = (variables: readonly string[], libraries: QemuProgram["libraries"]) => (libraries.size === 0 ? variables : ["LD_LIBRARY_PATH=/given/libraries", ...variables]);
+
+/** What runs the programs: the files of our image with bubblewrap, or a container of that image. */
+type Runner = Unpacked | { container: string; image: string };
+
+async function findRunner(user: User, capabilities: readonly string[], say: (text: string) => void): Promise<Runner | { problem: string }> {
+  const unpacked = await findBubblewrap(await imageName(), user, capabilities);
+  if ("folder" in unpacked) return unpacked;
+  const container = Bun.which("docker") ?? Bun.which("podman");
+  if (container === null) return { problem: `to run a program, gander needs Docker or Podman${process.platform === "linux" ? `, or bubblewrap, but ${unpacked.problem}` : ""}` };
+  const image = await prepareImage(container, say);
+  if (typeof image === "string") return { container, image };
+  return process.platform === "linux" ? { problem: `${image.problem}. gander can also use bubblewrap, but ${unpacked.problem}` } : image;
+}
+
+function inContainer({ container, image }: { container: string; image: string }, { inside, user, capabilities, variables }: Isolated): string[] {
+  return [
+    container, "run", "--rm", "-i", "--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", `--pids-limit=${MAX_PROCESSES}`,
+    `--user=${user.id}:${user.group}`, ...capabilities.map((name) => `--cap-add=${name}`),
+    "--tmpfs=/tmp:exec", "--sysctl=net.ipv4.ip_unprivileged_port_start=0", ...Object.entries(variables).map(([name, value]) => `--env=${name}=${value}`),
+    ...inside.mounts.map(({ from, to }) => mount(from, to)), `--workdir=${inside.workdir}`, image,
+  ];
+}
 
 /**
  * Copies the input, the files of the peers and the libraries to a new folder. On macOS, a container that gets a file which changed a moment
@@ -124,17 +146,30 @@ export async function copyGiven(temporary: string, input: string | null, peers: 
   return given;
 }
 
-/** What the container has of this computer, and the words for `start.sh`. `given`: what `copyGiven` made. `current`: the folder of the user, so the program finds the files that its arguments name. */
-export function inContainer({ path, input, peers, system }: Pick<QemuProgram, "path" | "input" | "peers" | "system">, given: string, current: string): { options: string[]; command: string[] } {
+/** What the program sees of this computer: folders that it can only read, with their places there, and the words for `start.sh`. */
+export interface Inside { mounts: readonly { from: string; to: string }[]; workdir: string; command: string[] }
+
+/** `given`: what `copyGiven` made. `current`: the folder of the user, so the program finds the files that its arguments name. */
+export function placeInside({ path, input, peers, system }: Pick<QemuProgram, "path" | "input" | "peers" | "system">, given: string, current: string): Inside {
   const real = realpathSync(path); // a link can go to another folder
   const folder = dirname(real);
   // The whole disk, or all that the user has, is too much for a program that nobody knows.
-  const work = [dirname(homedir()), homedir(), "/"].includes(current) ? folder : current;
-  const options = [...new Set([folder, work])].map((each) => mount(each, placeOf(each)));
-  options.push(mount(given, "/given"));
-  if (system !== null) options.push(mount(realpathSync(system), "/system"));
-  options.push(`--workdir=${placeOf(work)}`);
-  return { options, command: [system === null ? DEBIAN : "/system", input === null ? "/dev/null" : "/given/input", linesOf(peers.map((peer, index) => ({ ...peer, files: peer.files.map((_, i) => `/given/peer${index}-${i}`) }))), path, join(placeOf(folder), basename(real))] };
+  const homes = [homedir(), ...homeOfCaller()];
+  const work = ["/", ...homes, ...homes.map((home) => dirname(home))].includes(current) ? folder : current;
+  const mounts = [...new Set([folder, work])].map((each) => ({ from: each, to: placeOf(each) }));
+  mounts.push({ from: given, to: "/given" });
+  if (system !== null) mounts.push({ from: realpathSync(system), to: "/system" });
+  return {
+    mounts, workdir: placeOf(work),
+    command: [system === null ? DEBIAN : "/system", input === null ? "/dev/null" : "/given/input", linesOf(peers.map((peer, index) => ({ ...peer, files: peer.files.map((_, i) => `/given/peer${index}-${i}`) }))), path, join(placeOf(folder), basename(real))],
+  };
+}
+
+/** With sudo, `homedir` is the one of root. */
+function homeOfCaller(): string[] {
+  const caller = callerOfSudo();
+  const home = caller && Bun.spawnSync(["getent", "passwd", String(caller.id)]).stdout.toString().split(":")[5];
+  return home ? [realpathSync(home)] : [];
 }
 
 const readMet = (how: string): Met => (how === "" ? "alone" : how.startsWith("met ") ? "met" : how.startsWith("both ") ? "otherToo" : { problem: how });
@@ -156,7 +191,7 @@ const linesOf = (peers: readonly Peer[]) => peers.map(({ kind, protocol, port, f
 const placeOf = (folder: string) => (OWN_FOLDERS.test(folder) ? `/host${folder}` : folder);
 
 /** Each part is a field of CSV, because a name can have commas and quotes. */
-const mount = (from: string, to: string) => `--mount=${["type=bind", `source=${from}`, `target=${to}`, "readonly"].map((part) => (/[",]/.test(part) ? `"${part.replaceAll('"', '""')}"` : part)).join(",")}`;
+export const mount = (from: string, to: string) => `--mount=${["type=bind", `source=${from}`, `target=${to}`, "readonly"].map((part) => (/[",]/.test(part) ? `"${part.replaceAll('"', '""')}"` : part)).join(",")}`;
 
 function start(command: string, onOutput: QemuProgram["onOutput"]): Connected {
   const { process, ...connected } = runCommand(command, onOutput);
@@ -178,8 +213,9 @@ export async function findImage(container: string, image: string, seconds = ANSW
   return code === 0 ? "found" : asked.signalCode === "SIGKILL" ? "noAnswer" : "missing";
 }
 
-/** For the tests that need QEMU. */
-export async function hasImage(): Promise<boolean> {
+/** For the tests that need QEMU. `isRoot`: for a program that runs as root. */
+export async function hasImage(isRoot = false): Promise<boolean> {
+  if ("folder" in await findBubblewrap(await imageName(), await userOf(isRoot, process.execPath), isRoot ? OF_ROOT : [])) return true;
   const docker = Bun.which("docker");
   return docker !== null && (await findImage(docker, await imageName())) === "found";
 }

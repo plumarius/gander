@@ -56,6 +56,18 @@ jobs:
           image=$(bun -e 'import { imageName } from "./src/debugger/qemu/startQemu.ts"; console.log(await imageName())')
           docker build -t "$image" src/debugger/qemu
       - run: bun run test src/engine/debugging src/engine/recording src/app/commands/fileNames.test.ts
+      # The same without Docker: as a user, which Ubuntu only lets with the profile of the README, and as root.
+      # Nothing answers at this DOCKER_HOST, and the first run fails when bubblewrap does not work. The tests would only be skipped.
+      - env:
+          DOCKER_HOST: unix:///nowhere
+        run: |
+          sudo apt-get install -y -qq bubblewrap
+          DOCKER_HOST='' tools/qemu/unpack.sh
+          sed -n "/^sudo tee .*bwrap <<'END'/,/^sudo apparmor_parser/p" README.md | sh
+          bun run start run tests/fixtures/debugger/isolated -- 22
+          bun run test src/engine/debugging src/engine/recording
+          sudo env PATH="$PATH" DOCKER_HOST="$DOCKER_HOST" bun run start run tests/fixtures/debugger/isolated --root -- 22
+          sudo env PATH="$PATH" DOCKER_HOST="$DOCKER_HOST" bun run test src/engine/debugging src/engine/recording
 
   shell:
     name: Check the shell scripts

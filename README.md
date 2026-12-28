@@ -35,8 +35,39 @@ Some commands need more:
 | For | You need |
 |---|---|
 | `emulate` and `fuzz` | [Rust](https://rustup.rs), and `bun run build` once |
-| `run` and `--debug qemu` | Docker. The first run builds an image |
+| `run` and `--debug qemu` | Docker or Podman, and the first run builds an image. On Linux, [bubblewrap is enough](#run-without-docker) |
 | `declare` and `include`, for types in C | [zig](https://ziglang.org) 0.17 in the `PATH` |
+
+### Run without Docker
+
+On Linux, `gander run` can use [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`) in the place of Docker. The program is isolated in
+the same way. It needs the files of the image in `src/debugger/qemu/unpacked`. On a computer with Docker, this makes them for a Linux with the processor `amd64` or `arm64`:
+
+```sh
+tools/qemu/unpack.sh amd64 unpacked     # then copy the folder
+```
+
+Ubuntu 24.04 lets only known programs isolate others, and gander says it. To allow bubblewrap for all the users of the computer:
+
+```sh
+sudo tee /etc/apparmor.d/bwrap <<'END'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+END
+sudo apparmor_parser -r /etc/apparmor.d/bwrap
+```
+
+Without that, `sudo gander run` works too, and the program is still your user. `--root` always needs `sudo`, because only root can give the program more than one user.
+
+A newer Ubuntu has a profile of its own for bubblewrap, in `/etc/apparmor.d/bwrap-userns-restrict`. With it, `gander run` works without `sudo` and without these steps. Only `--root`, `sudo` and the ports
+under 1024 do not. For those, take it out before the steps above:
+
+```sh
+sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+```
 
 ## One bug, five commands
 

@@ -307,7 +307,7 @@ gander ./a.out --debug "qemu argument"
 ```
 
 `qemu` runs the program in QEMU, so it works on any computer with Docker or Podman, also with an ARM processor. gander builds
-the image the first time. The container has no network. It can only read the folder of the program and the current one, but not
+the image the first time. On Linux it can use bubblewrap instead ([ADR 0026](../adr/0026-run-with-bubblewrap.md)). The program has no network. It can only read the folder of the program and the current one, but not
 the home folder or the whole disk when gander starts there. It is not a safe place for malware. The libraries are those of Debian, or those of the first folder of `--libraries` that has the loader of the program. `rootfs/lib` works as `rootfs` does. When no folder has the loader, the libc is that of Debian, and `notes` says it. The program also gets the libraries that `libraries` finds in the other folders, so a folder with only `libpulse.so.0` is enough. A libc in such a folder is left out, because it only works with its own loader. Any
 other server of the protocol of gdb works too, also one that says less than `gdbserver`.
 

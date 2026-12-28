@@ -14,7 +14,7 @@ const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
 
 // This needs the real QEMU, which `gander run` builds the first time.
-const hasQemu = await hasImage();
+const [hasQemu, canBeRoot] = await Promise.all([hasImage(), hasImage(true)]);
 
 type Given = Pick<Peer, "kind" | "port"> & Partial<Peer>;
 
@@ -34,10 +34,9 @@ const WAITS = "gander ended it when it waited for more after its answer to --sen
 const LATE = "gander ended it after 1 s. --seconds gives it more";
 
 test.skipIf(!hasQemu)("a server of UDP gets the file as one packet, and its answer can come from another port", async () => {
-  const [user, root, empty] = await Promise.all([run("server", TO_SERVER, { at: "answer" }), run("server", TO_SERVER, { at: "answer", isRoot: true }), run("server", TO_SERVER, { size: 0 })]);
+  const [user, empty] = await Promise.all([run("server", TO_SERVER, { at: "answer" }), run("server", TO_SERVER, { size: 0 })]);
   // The process that answers is a stop too, so gander still follows it.
   expect(user).toMatchObject({ count: 2, output: [], answers: [[expect.any(String), "20000 bytes, user the same\n"]], notes: [WAITS] });
-  expect(root).toMatchObject({ count: 2, output: [], answers: [[expect.any(String), "20000 bytes, user changed\n"]], notes: [WAITS] });
   expect(empty).toMatchObject({ output: [], answers: [[expect.any(String), "0 bytes, user the same\n"]], notes: [WAITS] });
 }, 180_000);
 
@@ -67,6 +66,10 @@ test.skipIf(!hasQemu)("the last stop says which files nobody got, and why", asyn
   expect(large.notes).toEqual([LATE, "nobody got the file of --send for the port 6969: Message too long"]);
 }, 180_000);
 
-test.skipIf(!hasQemu)("gander follows a process that has another root and another user", async () => {
+test.skipIf(!canBeRoot)("a server of root can change its user", async () => {
+  expect(await run("server", TO_SERVER, { at: "answer", isRoot: true })).toMatchObject({ count: 2, output: [], answers: [[expect.any(String), "20000 bytes, user changed\n"]], notes: [WAITS] });
+}, 180_000);
+
+test.skipIf(!canBeRoot)("gander follows a process that has another root and another user", async () => {
   expect(await run("jail", [], { at: "in_jail", isRoot: true })).toMatchObject({ count: 2, stopped: "it ended with 0", output: ["in the jail"] });
 }, 180_000);

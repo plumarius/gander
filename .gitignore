@@ -5,3 +5,6 @@ vendor/
 .env
 .env.local
 target/
+
+# What tools/qemu/unpack.sh makes.
+src/debugger/qemu/unpacked/
