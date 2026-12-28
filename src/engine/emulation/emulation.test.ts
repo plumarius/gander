@@ -109,11 +109,7 @@ emulatorTest("an import that gander does not know stops the function, unless the
 
 emulatorTest("a function that never ends stops when the time ends", async () => {
   expect((await emulate("spin", [], { seconds: 0.1 }))[0]).toBe("stopped: it was stopped while it ran");
-  const many = await start("fill", ["5"]); // it calls malloc and free all the time
-  if ("problem" in many) throw new Error(many.problem);
-  await many.run(0);
-  expect(many.stop.kind).toBe("interrupted");
-  many.target.close();
+  expect((await emulate("spin_malloc", [], { seconds: 0.1 }))[0]).toBe("stopped: it was stopped while it ran");
 });
 
 emulatorTest("going back gives the same states, also the ones before malloc and free", async () => {
@@ -162,7 +158,7 @@ test("arguments are separated by spaces that are not in quotes", () => {
 emulatorTest("a breakpoint stops the function each time, also inside a step over", async () => {
   const letters = await start("upper", ["text:abc"]);
   if ("problem" in letters) throw new Error(letters.problem);
-  const inLoop = address(0x20cbn);
+  const inLoop = address(open.names.find("upper")[0]! + 0x2bn);
   await letters.setBreakpoint(inLoop, true);
   await letters.run(20);
   const steps = [letters.steps];

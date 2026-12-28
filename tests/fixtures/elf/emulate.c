@@ -61,3 +61,6 @@ struct pair both(long a) { return (struct pair){a, a + 1}; }
 struct point { double x, y; };
 struct point point(double x) { return (struct point){x, x}; }
 _Complex double complex_of(double x) { return x; }
+
+/* Never ends, and is most of the time in functions of libc. */
+void spin_malloc(void) { for (;;) { char *volatile bytes = malloc(16); free(bytes); } }
