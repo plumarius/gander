@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Address, address } from "../../shared/index.ts";
@@ -60,6 +60,18 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     const operands = createListing(image, update).flatMap((row) => (row.kind === "instruction" && row.meaning?.operand ? [row.meaning.operand] : []));
     expect(operands).toEqual(["arg_30", "arg_28", "entry->weight", "entry->used", "entry->pair", "sixth->used", "sixth->pair.first", "entry->pair.second"]);
   }, 20_000);
+
+  test("the first declaration does not make zig build a libc", async () => {
+    const cache = join(folder, "zig");
+    process.env.GANDER_CC = `env ZIG_GLOBAL_CACHE_DIR=${cache} ZIG_LOCAL_CACHE_DIR=${cache} zig cc`;
+    try {
+      expect(problemOf(await declare(await open("first", "pe/library.dll"), "int update(void *entry)", null, USER))).toBeNull();
+    } finally {
+      delete process.env.GANDER_CC;
+    }
+    // One folder for the syntax and one for the object file. A libc has hundreds.
+    expect((await readdir(join(cache, "o"))).length).toBeLessThan(10);
+  }, 60_000);
 
   test("a declaration is there the next time without the compiler, and undo takes it back", async () => {
     const first = await open("next");
