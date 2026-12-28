@@ -7,6 +7,7 @@ import { type Shape, shapeOf } from "../values/shape.ts";
 import { numberText } from "../values/simpleValue.ts";
 import { addressText, findPlace, meaningOf, nameIn, offsetText, stopText } from "./describe.ts";
 import type { Emulation } from "./emulation.ts";
+import { libcNotes } from "./libcNotes.ts";
 import { integerOf } from "../run/integers.ts";
 import { registerValue, textIn } from "../run/liveValues.ts";
 import { readText } from "./programText.ts";
@@ -27,6 +28,8 @@ export interface EmulationReport {
   changes: Change[];
   /** What should run before the function, and could not. */
   constructors: string[];
+  /** Where a real glibc can give another result. */
+  notes: string[];
 }
 
 const MAX_FAILED = 3;
@@ -60,7 +63,7 @@ export async function describeEmulation(open: OpenImage, start: Address, emulati
   return {
     stopped: await stopText(open, emulation, at), where: at && addressText(open, emulation, at),
     output: await outputText(emulation), result, instructions: emulation.steps, changes,
-    constructors: failedText(open, emulation),
+    constructors: failedText(open, emulation), notes: await libcNotes(emulation),
   };
 }
 

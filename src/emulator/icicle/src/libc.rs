@@ -132,7 +132,7 @@ fn compare(world: &mut World, cpu: &mut Cpu, a: u64, b: u64, size: u64, is_text:
     for i in 0..size {
         let (first, second) = (memory::read_byte(cpu, a.wrapping_add(i))?, memory::read_byte(cpu, b.wrapping_add(i))?);
         if first != second {
-            return Ok(if first < second { u64::MAX } else { 1 });
+            return Ok((i64::from(first) - i64::from(second)) as u64); // many programs print it
         }
         if is_text && first == 0 {
             break;

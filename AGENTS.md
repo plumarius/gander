@@ -53,6 +53,7 @@ bun run lint
 bun run build                             # the emulator. Without it, its tests are skipped
 bun run test
 bun tools/corpus/main.ts check            # rare files of many systems. The first time it downloads about 160 MB
+bun tools/same-libc/main.ts check         # the libc of `emulate` against a real glibc. It needs Docker
 ```
 
 ## Working agreements

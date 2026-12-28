@@ -22,5 +22,5 @@ The libc of the system stays out. Its functions need what the start of the progr
 - The code of C++ that looks for the `catch` of an exception asks libc which files are in the memory. gander writes that list for its libc.
 - `dlopen` does not work, because nothing opens files.
 - A fuzzer still only counts the blocks of the file that has the function.
-- A program of glibc sees more than names: the layout of `regex_t` and `locale_t`, the numbers of `rand`, the text that `strerror_r` gives. Our libc has a second version of those functions, `glibc_rand`, for the programs that are not of musl.
+- A program of glibc sees more than names: the layout of `regex_t` and `locale_t`, the numbers of `rand`, the text that `strerror_r` gives. Our libc is built two times: `libc.so` is musl alone, and `libc-glibc.so`, for the programs that are not of musl, has our own version of those functions. The functions of musl inside of it use them too. `tools/same-libc` compares it with a real glibc, function by function, and `known.json` there has what is still different. `emulate` says in `note` when a program meets one that it could not see alone, such as an hour that exists twice for `mktime`.
 - A static program has its own libc, so gander runs it from its first instruction to `main`, with a stack as the one that Linux gives. When that fails, only its constructors run.

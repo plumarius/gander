@@ -19,3 +19,5 @@ gcc -O1 -fPIC -shared -Wl,-soname,libutil.so util.c -o libutil.so
 gcc -O1 -fPIC -shared -Wl,-soname,librules.so rules.c ./libutil.so -o librules.so
 gcc -O1 shares.c ./librules.so ./libutil.so -Wl,-rpath,'$ORIGIN' -o shares
 ./shares >shares.txt
+gcc -O1 -w -fno-builtin same.c -lm -o same
+./same >same.txt

@@ -21,12 +21,12 @@ export const emulateCommands: Record<string, RunCommand> = {
       if ("problem" in emulation) return { problem: `${name}: ${emulation.problem}` };
       try {
         await emulation.run(options.seconds ?? USUAL_SECONDS);
-        const { changes, ...report } = await describeEmulation(opened, entry.address, emulation);
+        const { changes, notes, ...report } = await describeEmulation(opened, entry.address, emulation);
         return {
           length: 0,
           report: () => ({
             file: opened === file ? null : basename(path), ...report, changes: changes.map(({ what, value }) => new Item({ what, value }, `${what} = ${value}`)),
-            note: noteOf(start, emulation, name!),
+            note: [noteOf(start, emulation, name!), ...notes].filter((note) => note !== null),
           }),
         };
       } finally {

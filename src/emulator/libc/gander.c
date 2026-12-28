@@ -94,7 +94,7 @@ SAME(ftw64, ftw) SAME(nftw64, nftw) SAME(mkstemp64, mkstemp) SAME(mkostemp64, mk
 
 SAME(__isoc23_strtol, strtol) SAME(__isoc23_strtoul, strtoul) SAME(__isoc23_strtoll, strtoll) SAME(__isoc23_strtoull, strtoull)
 SAME(__isoc23_strtoimax, strtoimax) SAME(__isoc23_strtoumax, strtoumax) SAME(__isoc23_wcstol, wcstol) SAME(__isoc23_wcstoul, wcstoul) SAME(__isoc23_wcstoll, wcstoll) SAME(__isoc23_wcstoull, wcstoull)
-SAME(__isoc23_scanf, scanf) SAME(__isoc23_sscanf, sscanf) SAME(__isoc23_fscanf, fscanf) SAME(__isoc23_vscanf, vscanf) SAME(__isoc23_vsscanf, vsscanf) SAME(__isoc23_vfscanf, vfscanf)
+SAME(__isoc23_swscanf, swscanf) SAME(__isoc23_vswscanf, vswscanf) SAME(__isoc23_fwscanf, fwscanf) SAME(__isoc23_scanf, scanf) SAME(__isoc23_sscanf, sscanf) SAME(__isoc23_fscanf, fscanf) SAME(__isoc23_vscanf, vscanf) SAME(__isoc23_vsscanf, vsscanf) SAME(__isoc23_vfscanf, vfscanf)
 
 SAME(__strcasecmp, strcasecmp) SAME(__strtok_r, strtok_r) SAME(__mbrlen, mbrlen) SAME(__poll, poll) SAME(__sysconf, sysconf) SAME(__getpagesize, getpagesize) SAME(__dcgettext, dcgettext)
 SAME(__strdup, strdup) SAME(__strndup, strndup) SAME(__mempcpy, mempcpy) SAME(__rawmemchr, rawmemchr) SAME(__longjmp_chk, longjmp)
@@ -180,7 +180,7 @@ WITH_VALUES(__syslog_chk, (int priority, int flag, const char *format, ...), (vs
 /* musl does not have these two. */
 unsigned error_message_count;
 static void report(int status, int code, const char *file, unsigned line, const char *format, va_list values) {
-	fprintf(stderr, file ? "%s:%s:%u: " : "%s: ", __progname, file, line);
+	fprintf(stderr, file ? "%s:%s:%u: " : "%s: ", __progname_full, file, line);
 	vfprintf(stderr, format, values);
 	if (code) fprintf(stderr, ": %s", strerror(code));
 	fputc('\n', stderr);
