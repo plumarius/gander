@@ -1,7 +1,8 @@
 import { type Address, address } from "../../shared/index.ts";
 import type { CodeExtent, GuardedCode } from "../image/codeExtent.ts";
 import type { Mapping } from "../image/mapping.ts";
-import { BadData, type Cursor } from "./cursor.ts";
+import { BadData } from "../badData.ts";
+import type { Cursor } from "./cursor.ts";
 import type { ElfFile } from "./elfFile.ts";
 import { cursorAt, readUnwindRecord, type SharedRecord } from "./unwindRecord.ts";
 import type { UnwindEntry } from "./unwindTable.ts";

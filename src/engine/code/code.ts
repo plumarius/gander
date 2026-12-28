@@ -2,6 +2,7 @@ import type { Decoder, Instruction, InstructionText, LoadedCode } from "../../de
 import { type CodeRange, findCodeRanges, type Image } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
+import { CALL_REGISTERS, type CallRegisters } from "./callRegisters.ts";
 
 const FUNCTION_ALIGNMENT = 16n;
 /** The last byte of the instructions that compilers put between functions: int3, and nop of all sizes. */
@@ -15,10 +16,13 @@ interface Region { start: Address; end: bigint; first: number; loaded: LoadedCod
  */
 export class Code {
   readonly size: number;
+  /** What the calls of C do in this image. */
+  readonly calls: CallRegisters;
   private readonly regions: Region[] = [];
   private readonly ranges: readonly CodeRange[];
 
   constructor(readonly decoder: Decoder, image: Image, memory: Memory) {
+    this.calls = CALL_REGISTERS[image.platform.convention];
     let first = 0;
     for (const { address: start, source, permissions } of image.mappings) {
       if (!permissions.execute || !source) continue;

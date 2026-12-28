@@ -10,7 +10,7 @@ const COMMAND = Bun.which("gander") ? "gander" : join(import.meta.dir, "../gande
 
 const STUB = `---
 name: gander
-description: Use the gander CLI to read, understand, annotate, run, emulate and fuzz x86-64 ELF binaries - disassembly with names and types, callers and callees, crashes, stops and system calls of a program in QEMU, and one function alone in an emulator, also with many inputs to find bugs.
+description: Use the gander CLI to read, understand, annotate, run, emulate and fuzz x86-64 ELF binaries, and to read PE files - disassembly with names and types, callers and callees, crashes, stops and system calls of a program in QEMU, and one function alone in an emulator, also with many inputs to find bugs.
 ---
 <!-- ${MARK}. Remove it with "gander skill remove". -->
 

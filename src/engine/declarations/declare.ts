@@ -8,7 +8,7 @@ import type { Edit, NewEdit } from "../edits/editFile.ts";
 import type { Edits } from "../edits/edits.ts";
 import type { OpenImage } from "../openImage.ts";
 import { pathFrom } from "../project/pathFrom.ts";
-import { type HeaderOptions, includeText, objectKey } from "./compiler.ts";
+import { type HeaderOptions, includeText, objectKey, surroundingsOf } from "./compiler.ts";
 import { type DeclaredFunction, NOTHING } from "./declarations.ts";
 import { compileWithHeaders, headerFunctionIn } from "./headers.ts";
 import { readText } from "./readText.ts";
@@ -22,7 +22,7 @@ export interface Problem { problem: string }
  */
 export async function declare(open: OpenImage, text: string, at: Address | null, author: Author): Promise<readonly Edit[] | Problem> {
   const { edits, functions, names } = open;
-  const found = await readText(text, textOf(edits).types, edits.root);
+  const found = await readText(text, textOf(edits).types, surroundingsOf(open));
   if ("problem" in found) return found;
   if (found.length === 0) return { problem: "the text declares nothing" };
   const prototypes = found.filter(({ kind }) => kind === "prototype");
@@ -76,7 +76,7 @@ export async function loadDeclarations(open: OpenImage): Promise<Problem | null>
   const text = textOf(open.edits);
   const source = writeSource(text);
   if (withNames(source, open.declarations.described.headers, open.edits) === open.declarations.source) return null;
-  const compiled = await compileText(open.edits, text);
+  const compiled = await compileText(open, text);
   if (compiled && "problem" in compiled) {
     open.declarations.replace(source, NOTHING);
     return compiled;
@@ -114,7 +114,7 @@ const withNames = (source: string, headers: ReadonlyMap<string, DebugFunction>, 
 
 /** Writes the edits only when all the declarations together still compile. `check`: says what is wrong with the result. */
 export async function change(open: OpenImage, changes: readonly NewEdit[], check: (compiled: DebugInfo) => string | null = () => null): Promise<readonly Edit[] | Problem> {
-  const compiled = await compileText(open.edits, textOf(open.edits, changes));
+  const compiled = await compileText(open, textOf(open.edits, changes));
   if (compiled && "problem" in compiled) return compiled;
   const problem = compiled && check(compiled);
   if (problem) return { problem };
@@ -135,12 +135,14 @@ export function textOf(edits: Edits, changes: readonly NewEdit[] = []): Declared
 }
 
 /** null: there is nothing to compile. The object file is kept, so that the same declarations never need the compiler again. */
-async function compileText(edits: Edits, text: DeclaredText): Promise<DebugInfo | Problem | null> {
+async function compileText(open: OpenImage, text: DeclaredText): Promise<DebugInfo | Problem | null> {
   if (text.types.size + text.prototypes.size === 0) return null;
   const source = writeSource(text);
-  const key = await objectKey(source);
+  const { edits } = open;
+  const around = surroundingsOf(open);
+  const key = await objectKey(source, around);
   const known = edits.compiled(key);
-  const object = known ?? (await compileWithHeaders(source, edits.root));
+  const object = known ?? (await compileWithHeaders(source, around));
   if ("problem" in object) return object;
   const loaded = loadImage(object);
   if (loaded.kind === "unsupported") return { problem: `gander cannot read what the compiler made: ${loaded.reason}` };

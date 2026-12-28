@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { openDecoder } from "../../decoder/index.ts";
-import { CallFrames, type Image } from "../../loaders/index.ts";
+import { CallFrames, type Image, LINUX } from "../../loaders/index.ts";
 import { address, fileOffset } from "../../shared/index.ts";
 import { Code } from "../code/code.ts";
 import { type Corrections, NO_CORRECTIONS } from "../corrections/corrections.ts";
@@ -22,8 +22,8 @@ export function discover(hex: string, {
   });
   const mappings = [map(BASE, 0, code.length, true), map(0x2000n, code.length, data.byteLength, false)];
   const image: Image = {
-    architecture: "x86-64", fixedAddress, entry: at(0), mappings, sealed: [], variableSlots: [], sections, symbols, imports, coverage: [], diagnostics: [], guardedCode: [], conventions: new Map(), choices, constructors: [], copies: [], threadData: null, threadSlots: [], codeExtents, pointers, functionHints, debugSections: [],
-    details: { format: "elf", elf: { type: "executable", interpreter: null, needed: [], soname: null, buildId: null, relocations: [], relocationSymbols: [], otherSymbols: [] } },
+    platform: LINUX, type: "executable", ownName: null, libraries: [], buildId: null, fixedAddress, entry: at(0), mappings, sealed: [], variableSlots: [], sections, symbols, imports, coverage: [], diagnostics: [], guardedCode: [], conventions: new Map(), choices, constructors: [], copies: [], threadData: null, threadSlots: [], codeExtents, pointers, functionHints, debugSections: [],
+    details: { format: "elf", elf: { interpreter: null, relocations: [], relocationSymbols: [], otherSymbols: [] } },
   };
   const open = () => new Functions(new Code(decoder, image, new Memory(image, bytes)), new Memory(image, bytes), image, [], () => CallFrames.read(bytes), corrections);
   const functions = open();

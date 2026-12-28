@@ -1,4 +1,4 @@
-import { isThreadVariable } from "../../loaders/index.ts";
+import { elfOf, isThreadVariable } from "../../loaders/index.ts";
 import { hex } from "../../shared/index.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { MAX_THREAD_DATA, THREAD_SIZE } from "./layout.ts";
@@ -9,9 +9,8 @@ export interface ThreadVariable { file: EmulatedFile; name: string; address: big
 export function threadVariableAt(files: readonly EmulatedFile[], at: bigint): ThreadVariable | null {
   const file = files.find(({ open, threadStart }) => threadStart !== null && at >= threadStart && at < threadStart + open.image.threadData!.size);
   if (!file) return null;
-  const { details } = file.open.image;
   const offset = at - file.threadStart!;
-  const symbol = details.elf.otherSymbols.find(({ type, value, size }) => isThreadVariable({ type }) && offset >= value && offset < value + size);
+  const symbol = elfOf(file.open.image)?.otherSymbols.find(({ type, value, size }) => isThreadVariable({ type }) && offset >= value && offset < value + size);
   return symbol ? { file, name: symbol.name, address: file.threadStart! + symbol.value, size: Number(symbol.size) } : null;
 }
 

@@ -1,8 +1,8 @@
-import type { CallFrames, DebugFunction, Image } from "../../loaders/index.ts";
+import type { DebugFunction, Image, UnwindInfo } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { Code } from "../code/code.ts";
 import type { Memory } from "../memory.ts";
-import { behavesLikeFunction, continuesFunction, isWholeFunction } from "./behavior.ts";
+import { behavesLikeFunction, continuesFunction, goesToFunction, isWholeFunction } from "./behavior.ts";
 import { findNext, isInRanges, sortAddresses } from "./closest.ts";
 import type { Corrections } from "../corrections/corrections.ts";
 import { Endless } from "./endless.ts";
@@ -49,15 +49,15 @@ export class Walker {
   private readonly told: Told;
   dataAfter: Surroundings["dataAfter"] = null;
 
-  constructor(private readonly code: Code, private readonly memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], private readonly stubs: StubFinder, callFrames: () => CallFrames, corrections: Corrections) {
-    this.extents = new Extents(code, [...image.codeExtents, ...debugFunctions.flatMap(({ ranges }) => ranges.slice(0, 1))]);
+  constructor(private readonly code: Code, private readonly memory: Memory, private readonly image: Image, debugFunctions: readonly DebugFunction[], private readonly stubs: StubFinder, unwindInfo: () => UnwindInfo, corrections: Corrections) {
+    this.extents = new Extents(code, image, debugFunctions);
     this.known = new Set(this.code.positionsOf([...image.functionHints.map((hint) => hint.address), ...debugFunctions.map(({ ranges }) => ranges[0]!.start)]));
     this.told = new Told(code, memory, corrections);
     for (const [position, isStart] of this.told.starts) this.known[isStart ? "add" : "delete"](position);
     this.entries = new Set(this.code.positionsOf(image.guardedCode.map(({ landingPad }) => landingPad)));
     this.starts = SortedPositions.from(this.known);
-    this.endless = new Endless(code, memory, stubs, image.symbols, corrections);
-    this.parts = new Parts(code, memory, image, stubs, callFrames, this.told);
+    this.endless = new Endless(code, memory, stubs, image, corrections);
+    this.parts = new Parts(code, memory, image, stubs, unwindInfo, this.told);
     this.jumps = new Jumps(code, stubs, this.extents, this.parts);
   }
 
@@ -163,7 +163,7 @@ export class Walker {
 
   /** The walk of a place that nothing reached. null: it cannot be a function. */
   private walkUnused(position: number, entries: SortedPositions): Walk | null {
-    if (this.isReached(position) || this.extents.hasInside(position) || this.stubs.isLazyPart(position) || this.told.starts.get(position) === false) return null;
+    if (this.isReached(position) || this.extents.hasInside(position) || this.extents.isUnlisted(position) || this.stubs.isLazyPart(position) || this.told.starts.get(position) === false) return null;
     const walk = this.walk(position, entries);
     return isWholeFunction(walk, this.code, this.known, (place) => this.isReached(place)) ? walk : null;
   }
@@ -257,7 +257,7 @@ export class Walker {
     const { code, memory, stubs, dataAfter } = this;
     const pieces = [start, ...this.parts.of(start)].map((first) => ({ start: first, end: Math.min(this.starts.between(first + 1, code.size)[0] ?? Infinity, code.regionEnd(first)) }));
     return walkFunction(pieces, {
-      code, memory, dataAfter,
+      code, memory, dataAfter, startsAsLinux: this.image.platform.system === "linux",
       otherEntries: pieces.flatMap((piece) => [...entries.between(piece.start + 1, piece.end)]),
       importOf: (instruction) => stubs.importCalledBy(instruction),
       toldTargets: (jump) => this.told.targetsAt(jump),
@@ -265,10 +265,10 @@ export class Walker {
     });
   }
 
-  /** Adds the places that are new, and gives the functions to walk because of them. */
+  /** Adds the places that are new, and gives the functions to walk because of them. A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one, or data. */
   private add(places: readonly number[], from: "call" | "pointer"): number[] {
-    // A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one.
-    return this.addNew(from === "call" ? places : places.filter((position) => this.told.starts.get(position) !== false), (position) => from === "call" || !this.extents.hasInside(position));
+    const canRun = (position: number) => this.told.starts.get(position) !== false && (this.extents.canPointTo(position) || goesToFunction(this.walk(position, SortedPositions.from([])), this.code, this.known));
+    return this.addNew(from === "call" ? places : places.filter(canRun), (position) => from === "call" || !this.extents.hasInside(position));
   }
 
   private addNew(places: readonly number[], isFunction: (position: number) => boolean): number[] {

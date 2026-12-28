@@ -34,7 +34,7 @@ export function readFrames(process: StoppedProcess, registers: readonly bigint[]
     const module = process.moduleAt(pc);
     if (!module) return "notCode";
     const rules = files.rulesOf(module);
-    return rules?.frames.at(pc - module.start + rules.start) ?? "unknown";
+    return rules?.unwindInfo.frameAt(pc - module.start + rules.start) ?? "unknown";
   };
   const nameAt = (pc: bigint) => {
     const module = process.moduleAt(pc);

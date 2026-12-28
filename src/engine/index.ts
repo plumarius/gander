@@ -55,6 +55,7 @@ export { forgetLibrary, learnedLibraries, type LearnedLibrary, learnLibraries, n
 export type { KnownPart } from "./known/knownParts.ts";
 export type { Edit, Editor } from "./edits/editFile.ts";
 export type { Edits } from "./edits/edits.ts";
+export { loadFile } from "./storage/loadFile.ts";
 export { type OpenFile, openFile, readEdits } from "./storage/openFile.ts";
 export { readProject, type SavedProject, writeProject } from "./storage/projectFile.ts";
 export { type Folders, userFolders } from "./storage/folders.ts";

@@ -1,8 +1,20 @@
 # Roadmap
 
+The work is in the [issues](https://github.com/plumarius/gander/issues), in one [milestone](https://github.com/plumarius/gander/milestones) for each goal. This page says the order and the reasons.
+
+## Now
+
+1. [First release](https://github.com/plumarius/gander/milestone/1): install gander with one command, and `gander run` on Linux without Docker. We publish our QEMU, so nobody has to build it.
+2. [Compare two builds of a DLL](https://github.com/plumarius/gander/milestone/2) of Windows: names from PDBs, and the functions with a new feature flag first
+   ([ADR 0023](../adr/0023-formats-systems-and-processors.md)).
+
+[Not now](https://github.com/plumarius/gander/milestone/8): running or debugging programs for Windows, the kernels of Windows and Linux, Mach-O and ARM64.
+
+## All the work
+
 1. **Spikes.** Requests and discovery (done, `spikes/evaluator`), Capstone (done,
    `spikes/instruction-decoding`), Icicle (done, `spikes/emulator`), reading PDB and DWARF (done,
-   `spikes/debug-information`), and ntoseye.
+   `spikes/debug-information`), other formats (done, `spikes/formats`), and ntoseye.
 2. **First version, one thin slice.** A project with one image, ELF x86-64, DWARF, the listing, the omnibox,
    types for libc, types that spread inside a function, and emulation of one function.
    The command line and its skill for agents are part of it.
@@ -92,7 +104,6 @@ because QEMU does not look at its connection then. Missing:
 - Variables, `--serve` and `--send` on the screen. Only the command has them.
 - Give the changes to QEMU that others need too: links that stay in the folder of `-L`, and threads that stop at the same moment (its issue 2465).
   A person has to write them, because QEMU does not take large changes that an LLM wrote.
-- Publish our QEMU, and its programs for Linux. Then nobody has to build it, and Linux does not need Docker.
 - Steps back for programs, with `rr replay`, which has the same protocol.
 
 **System mode**, `qemu-system-x86_64 -kernel bzImage -s -S`. The trial only ran the BIOS, so try a real kernel first:

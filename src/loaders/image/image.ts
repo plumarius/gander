@@ -1,6 +1,7 @@
 import type { Address, Diagnostic } from "../../shared/index.ts";
 import type { Coverage } from "../coverage/coverage.ts";
 import type { ElfDetails } from "../elf/details.ts";
+import type { PeDetails } from "../pe/details.ts";
 import type { CallingConvention } from "./callingConvention.ts";
 import type { Choice } from "./choice.ts";
 import type { CodeExtent, GuardedCode } from "./codeExtent.ts";
@@ -9,17 +10,29 @@ import type { DebugSection } from "./debugSection.ts";
 import type { FunctionHint } from "./functionHint.ts";
 import type { Import } from "./import.ts";
 import type { AddressRange, Mapping } from "./mapping.ts";
+import type { Platform } from "./platform.ts";
 import type { Pointer } from "./pointer.ts";
 import type { Section } from "./section.ts";
 import type { ImageSymbol } from "./symbol.ts";
 import type { ThreadData, ThreadSlot } from "./threadData.ts";
 
 /** What only one format has. */
-export type FormatDetails = { format: "elf"; elf: ElfDetails };
+export type FormatDetails = { format: "elf"; elf: ElfDetails } | { format: "pe"; pe: PeDetails };
+
+/** null: the image is of another format. */
+export const elfOf = ({ details }: Pick<Image, "details">): ElfDetails | null => (details.format === "elf" ? details.elf : null);
 
 /** One loaded binary, in the same shape for every format. */
 export interface Image {
-  architecture: "x86-64";
+  platform: Platform;
+  /** "object": the compiler wrote it for a linker, such as a .o or a .ko. gander gives its addresses. "core": the memory of a process that crashed. */
+  type: "executable" | "shared" | "object" | "core";
+  /** The name that other files use for it. */
+  ownName: string | null;
+  /** The names of the libraries that the system loads with it, in search order. */
+  libraries: readonly string[];
+  /** The same for the file and its debug information, and another one for each build. */
+  buildId: string | null;
   entry: Address | null;
   /** The system never moves the image, so it can hold addresses that `pointers` does not have. */
   fixedAddress: boolean;

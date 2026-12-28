@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { address } from "../../shared/index.ts";
-import type { Image } from "../image/image.ts";
+import { elfOf, type Image } from "../image/image.ts";
 import { ElfFile } from "./elfFile.ts";
 import { describePointers } from "./imports.ts";
 import { loadElf } from "./index.ts";
@@ -73,7 +73,7 @@ test("the build ID is found when only a section has it", () => {
   const bytes = hello.slice();
   const lastSegment = 0x40 + 10 * 56;
   bytes[lastSegment] = 0; // it had type 4, notes
-  expect(load(bytes).details.elf.buildId).toBe("1234567890abcdef");
+  expect(load(bytes).buildId).toBe("1234567890abcdef");
 });
 
 test("a cut file gives what is left, and says what is missing", () => {
@@ -142,18 +142,20 @@ test("the zeros of the variables of a thread have no address, because the next s
 });
 
 test("a static program says which function chooses another one", async () => {
-  const { functionHints, choices, details } = load(await fixture("relocations-static"));
-  expect(details.elf.relocations).toEqual([{ address: address(0x203568n), type: 37, symbol: 0, addend: 0x2012c0n }]);
+  const image = load(await fixture("relocations-static"));
+  const { functionHints, choices } = image;
+  expect(elfOf(image)!.relocations).toEqual([{ address: address(0x203568n), type: 37, symbol: 0, addend: 0x2012c0n }]);
   expect(functionHints).toContainEqual({ address: address(0x2012c0n), origin: "resolver" });
   expect(choices).toEqual([{ slot: address(0x203568n), resolver: address(0x2012c0n) }]);
 });
 
 test("a file with only debug information has the addresses of the code, and does not take other bytes for it", async () => {
-  const { mappings, functionHints, details, diagnostics } = load(await fixture("shapes.debug"));
+  const image = load(await fixture("shapes.debug"));
+  const { mappings, functionHints, diagnostics } = image;
   const program = load(await fixture("shapes.so"));
   expect(mappings).toEqual(program.mappings.map((mapping) => ({ ...mapping, source: null })));
   expect(functionHints.filter(({ origin }) => origin !== "symbol")).toEqual([]);
-  expect(details.elf.interpreter).toBeNull();
+  expect(elfOf(image)!.interpreter).toBeNull();
   expect(diagnostics).toEqual([{ part: "file", problem: "it only has debug information. The code and the data are in the file of the program" }]);
 });
 

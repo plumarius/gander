@@ -26,7 +26,7 @@ export const heapCommands: Record<string, CodeCommand> = {
     summary: "The heaps of glibc in a core dump, and the first place where each one is broken. With an address, the block of malloc that has it, with the ones next to it. With all, all the blocks",
     args: "[address|all]",
     run: (opened, [text]) => {
-      if (opened.image.details.elf.type !== "core") return { problem: "only a core dump has a heap. The command run stops at the first bad write to one with --at bad-write" };
+      if (opened.image.type !== "core") return { problem: "only a core dump has a heap. The command run stops at the first bad write to one with --at bad-write" };
       const heaps = readHeaps(opened);
       if (heaps.length === 0) return { problem: "there is no heap of glibc in it" };
       if (text === undefined) {

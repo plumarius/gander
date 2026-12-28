@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findInFile, type Image, loadImage } from "../../../src/loaders/index.ts";
+import { elfOf, findInFile, type Image, loadImage } from "../../../src/loaders/index.ts";
 import { type Address, address, hex } from "../../../src/shared/index.ts";
 import type { Reading } from "./summary.ts";
 
@@ -21,7 +21,7 @@ const CHANGED = new Set([".note.gnu.property", ".note.gnu.build-id"]);
 
 /** gander gives addresses to an object file in the way of a linker. lld does it here with the same addresses, and each section must have the same bytes. */
 export async function compareLinked(path: string, { image, bytes }: Reading): Promise<string[]> {
-  if (image.details.elf.type !== "object") return [];
+  if (image.type !== "object") return [];
   const seen = new Set<string>();
   const sections = image.sections.filter(({ name, address: at }) => at !== null && !name.startsWith("("))
     .sort((a, b) => (a.address! < b.address! ? -1 : 1)).filter(({ name }) => !seen.has(name) && seen.add(name)); // a script cannot tell two with one name
@@ -49,8 +49,8 @@ export async function compareLinked(path: string, { image, bytes }: Reading): Pr
 }
 
 function compareBytes(ours: Image, ourBytes: Uint8Array, theirs: Image, theirBytes: Uint8Array, names: readonly string[]): string[] {
-  const changed = new Map(ours.details.elf.relocations.map((relocation) => [relocation.address, relocation]));
-  const threadCode = ours.details.elf.relocations.filter(({ type }) => THREAD_SLOT.has(type)).map((relocation) => relocation.address);
+  const changed = new Map(elfOf(ours)!.relocations.map((relocation) => [relocation.address, relocation]));
+  const threadCode = elfOf(ours)!.relocations.filter(({ type }) => THREAD_SLOT.has(type)).map((relocation) => relocation.address);
   const others = new Set(ours.imports.flatMap(({ slots }) => slots)); // gander keeps what the data has, and says apart that an import goes there
   const differences: string[] = [];
   for (const name of names) {

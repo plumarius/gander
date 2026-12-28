@@ -78,9 +78,9 @@ export class Emulation {
 
   /** Gets a function ready to run its first instruction. For one that chooses, such as `strlen` in a static program, that is the first one of the chosen function. */
   static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null, files: all = [{ open, name: "" }] }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
+    if (open.image.platform.system !== "linux") return { problem: "gander can only emulate programs for Linux" };
     const files = await placeFiles(all);
     const own = files.find((file) => file.open === open)!;
-    const { chosen } = own;
     const placeOfOwn = placesOf(files, own);
     const memory = placeMemory(given, placeOfOwn);
     const convention = conventionAt(open, start);
@@ -109,7 +109,7 @@ export class Emulation {
       const number = systemCallNumber(name);
       if (number !== null) await emulator.setResult(number, result);
     }
-    const replaced = await placeHooks(open, target, { start: chosen.get(start) ?? start, files, imports, libc, results });
+    const replaced = await placeHooks(open, target, { start: own.chosen.get(start) ?? start, files, imports, libc, results });
     const emulation = new Emulation(target, own, files, memory, imports, call.sizes, replaced);
     if (convention.language !== "Go") emulation.failedConstructors = await runConstructors(open, emulation, start);
 
@@ -123,7 +123,7 @@ export class Emulation {
       const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(placeOfOwn(setting.to));
       if (!(await target.write(placeOfOwn(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
     }
-    await emulation.prepare(own.toProgram(chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
+    await emulation.prepare(own.toProgram(own.chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
     const ranges = files.flatMap((file) => file.writable);
     emulation.writable = await Promise.all(ranges.map(async ({ at, size }) => ({ at, bytes: (await target.read(at, Number(size)))! })));
     await emulator.begin();

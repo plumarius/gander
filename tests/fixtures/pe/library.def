@@ -1,0 +1,11 @@
+LIBRARY library.dll
+EXPORTS
+  update
+  run
+  hidden @12 NONAME
+  copy = other.copy_it
+  framed
+  choose
+  large
+  again
+  choose_written

@@ -25,7 +25,6 @@ type Value =
   | { kind: "difference"; equal: readonly EqualByte[] };
 
 const REGISTERS = 16;
-const CHANGED_BY_CALLS = 0b0000_1111_1100_0111;
 /** The name of a value has the ones that it comes from. A longer one gets a new name. */
 const MAX_NAME = 80;
 const UPPER = 0xdfn;
@@ -41,10 +40,11 @@ export class TextRegisters {
   equal: readonly EqualByte[] = [];
   private calls = 0;
 
-  constructor(private readonly registers: Value[] = Array.from({ length: REGISTERS }, unknown)) {}
+  /** `changedByCalls`: the registers that a called function may change, with one bit for each. */
+  constructor(private readonly changedByCalls: number, private readonly registers: Value[] = Array.from({ length: REGISTERS }, unknown)) {}
 
   fork(): TextRegisters {
-    const made = new TextRegisters([...this.registers]);
+    const made = new TextRegisters(this.changedByCalls, [...this.registers]);
     made.equal = this.equal;
     made.calls = this.calls;
     return made;
@@ -56,7 +56,7 @@ export class TextRegisters {
     if (compared !== null) this.equal = compared;
     const result = this.resultOf(operation, at);
     if (flow.kind === "call") this.calls++;
-    const changed = flow.kind === "call" ? CHANGED_BY_CALLS : writes;
+    const changed = flow.kind === "call" ? this.changedByCalls : writes;
     for (let register = 0; changed >> register; register++) if ((changed >> register) & 1) this.registers[register] = unknown();
     if (result) this.registers[result.register] = result.value;
   }

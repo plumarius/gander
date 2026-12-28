@@ -2,6 +2,8 @@ import type { Address } from "../../shared/index.ts";
 
 export type ImportLibrary =
   | { kind: "named"; library: string; version: string }
+  /** Only this library can give it, as in a PE file. */
+  | { kind: "library"; library: string }
   /** The file does not say which library has it. */
   | { kind: "any" };
 

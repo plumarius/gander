@@ -1,4 +1,4 @@
-import { compile, placeOf, readSyntax, type SyntaxNode } from "./compiler.ts";
+import { compile, placeOf, readSyntax, type Surroundings, type SyntaxNode } from "./compiler.ts";
 
 /** The names of the functions that the source defines for the ones of a header. */
 const PREFIX = "header_";
@@ -11,14 +11,14 @@ export const headerFunctionIn = (name: string | null) => (name?.startsWith(PREFI
  * without code, so each one gets a definition with the types of the announced one. All of them, because the user can
  * give one of the names to a function later, and that must not need the compiler.
  */
-export async function compileWithHeaders(source: string, root: string | null): Promise<Uint8Array<ArrayBuffer> | { problem: string }> {
-  if (!/^#include/m.test(source)) return compile(source, root);
-  const read = await readSyntax(source, root);
+export async function compileWithHeaders(source: string, around: Surroundings): Promise<Uint8Array<ArrayBuffer> | { problem: string }> {
+  if (!/^#include/m.test(source)) return compile(source, around);
+  const read = await readSyntax(source, around);
   if ("problem" in read) return read;
   const functions = new Map<string, string>();
   for (const node of read.nodes) if (node.kind === "FunctionDecl" && placeOf(node.loc).includedFrom && !functions.has(node.name!)) functions.set(node.name!, define(node));
   for (;;) {
-    const object = await compile(`${source}${[...functions.values()].join("\n")}\n`, root);
+    const object = await compile(`${source}${[...functions.values()].join("\n")}\n`, around);
     if (!("problem" in object)) return object;
     // A macro of a header can change a definition, or a type can have no name. The other functions are still useful.
     const failed = [...functions.keys()].filter((name) => object.problem.includes(`${PREFIX}${name}:`));

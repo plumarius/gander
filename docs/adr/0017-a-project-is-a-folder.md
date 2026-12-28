@@ -29,7 +29,7 @@ What gander can compute again stays in `~/.cache/gander` ([ADR 0012](0012-the-an
 - **The files that the user reads are not copied**, unless `--copy` says so. A path inside the folder is relative. For a file outside of it,
   `gander.json` has the whole path, and the answers have a short one such as `../rootfs/bin/httpd`. When a file is not there, `gander project add` with its new
   path knows it by its hash. But a new build takes the place of the old file, and then there is nothing to compare. So `versions/` has each version without
-  its debug information and compressed with zstd.
+  its debug information and compressed with zstd. The PDB that gave its names is next to it, because the names pair the functions of two versions.
 - **Edits are only for this project.** A name in `libc` does not appear in the others. `project add` copies the edits that the file had, and the old ones stay.
 - **A file outside of the project can be read, and not edited.** The error says how to add it, so an agent does not fill the project in silence.
 - **A file that changed keeps its old edits.** `gander project update` takes them to the new one only where it is sure, and lists

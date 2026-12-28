@@ -10,17 +10,18 @@ export const imageCommands: Record<string, ImageCommand> = {
   info: {
     needs: "image", inProject: "eachFile",
     summary: "What the file is, and what it needs",
-    run: ({ architecture, entry, symbols, imports, coverage, details: { elf } }) => ({ length: 0, report: () => ({
-      format: "elf",
-      type: elf.type,
-      architecture,
+    run: ({ platform, type, ownName, libraries, buildId, entry, symbols, imports, coverage, details }) => ({ length: 0, report: () => ({
+      format: details.format,
+      type,
+      architecture: platform.processor,
       entry: entry === null ? null : hex(entry),
       // Nothing loads it, so it has all its libraries inside.
-      static: elf.type !== "object" && entry !== null && elf.interpreter === null && elf.needed.length === 0 && elf.soname === null ? true : null,
-      interpreter: elf.interpreter,
-      needed: elf.needed,
-      soname: elf.soname,
-      buildId: elf.buildId,
+      static: details.format === "elf" && type !== "object" && entry !== null && details.elf.interpreter === null && libraries.length === 0 && ownName === null ? true : null,
+      interpreter: details.format === "elf" ? details.elf.interpreter : null,
+      needed: libraries,
+      soname: ownName,
+      buildId,
+      debugFile: details.format === "pe" ? details.pe.debugFile : null,
       symbols: symbols.length,
       imports: imports.length,
       unknownBytes: coverage.reduce((sum, { kind, size }) => sum + (kind === "unknown" ? Number(size) : 0), 0),
@@ -58,7 +59,7 @@ export const imageCommands: Record<string, ImageCommand> = {
     args: "[text]",
     run: ({ imports }, [text = ""]) => imports.filter((entry) => hasText(entry, text)).map(({ name, sourceName, kind, optional, from, slots }) => ({
       name, sourceName: sourceName === name ? null : sourceName, kind, optional,
-      library: from.kind === "named" ? from.library : null,
+      library: from.kind === "any" ? null : from.library,
       version: from.kind === "named" ? from.version : null,
       slots: slots.map(hex),
     })),

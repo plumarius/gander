@@ -28,6 +28,9 @@ pub struct Piece { pub size: u32, pub place: Place }
 #[derive(Clone, Copy, PartialEq)]
 pub struct Row { pub address: u64, pub file: u32, pub line: u32 }
 
+/// A name in a PDB. The place is in a section, and the first section is 1.
+pub struct Symbol { pub name: u32, pub section: u32, pub offset: u32, pub is_function: u32 }
+
 /// The tables that TypeScript reads. All numbers are little endian.
 #[derive(Default)]
 pub struct Output {
@@ -43,7 +46,8 @@ pub struct Output {
     pub arguments: Vec<Argument>,
     /// The folder and the name of each .dwo file that is missing.
     pub split_files: Vec<(u32, u32)>,
-    /// Expressions and values.
+    pub symbols: Vec<Symbol>,
+    /// Expressions and values. For a PDB, its GUID and its age.
     bytes: Vec<u8>,
     text: Vec<u8>,
     /// The start of each string, and at the end the end of the last one.
@@ -98,6 +102,7 @@ impl Output {
             words(self.starts, |&start| [start]),
             words(self.problems, |&problem| [problem]),
             words(self.split_files, |&(folder, name)| [folder, name]),
+            words(self.symbols, |s| [s.name, s.section, s.offset, s.is_function]),
         ];
         let places = tables.map(|table| { let table = table.leak(); [table.as_ptr() as u32, table.len() as u32] });
         Box::leak(Box::new(places)).as_flattened().as_ptr()

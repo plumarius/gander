@@ -1,4 +1,4 @@
-import type { CallFrames, Image } from "../../loaders/index.ts";
+import type { Image, UnwindInfo } from "../../loaders/index.ts";
 import type { Code } from "../code/code.ts";
 import type { Memory } from "../memory.ts";
 import { SortedPositions } from "./sorted.ts";
@@ -33,7 +33,7 @@ export class Parts {
   private last: { starts: SortedPositions; functions: SortedPositions } | null = null;
   private readonly named: ReadonlySet<number | null>;
 
-  constructor(private readonly code: Code, private readonly memory: Memory, { symbols }: Image, private readonly stubs: StubFinder, private readonly callFrames: () => CallFrames, { starts }: Told) {
+  constructor(private readonly code: Code, private readonly memory: Memory, { symbols }: Image, private readonly stubs: StubFinder, private readonly unwindInfo: () => UnwindInfo, { starts }: Told) {
     for (const [start, isStart] of starts) if (isStart) this.known.set(start, false);
     this.named = new Set(symbols.filter(({ name }) => PART_NAME.test(name)).map(({ address }) => code.positionOf(address)));
   }
@@ -87,7 +87,16 @@ export class Parts {
       }
     }
     for (const called of this.calledIn(walks, from.keys())) from.delete(called);
-    for (const [part, [start, ...others]] of from) {
+    for (const [part, callers] of from) {
+      const told = this.toldFunctionOf(part);
+      if (told !== null) {
+        // Until the function gets to it, only other parts jump to it.
+        if (!callers.has(told)) continue;
+        this.add(part, told);
+        changed.add(told);
+        continue;
+      }
+      const [start, ...others] = callers;
       // When a part jumps to it, the next time that jump is one of the function of that part.
       if (others.length > 0 || this.has(start!) || this.isPart(start!)) continue;
       this.add(part, start!);
@@ -106,15 +115,21 @@ export class Parts {
   private isPart(start: number): boolean {
     if (this.functions.has(start) || this.rejected.has(start)) return false;
     let isPart = this.known.get(start);
-    if (isPart === undefined) this.known.set(start, isPart = this.named.has(start) || (this.startsInFrame(start) && !this.stubs.isLazyPart(start)));
+    if (isPart === undefined) this.known.set(start, isPart = this.named.has(start) || this.toldFunctionOf(start) !== null || (this.startsInFrame(start) && !this.stubs.isLazyPart(start)));
     return isPart;
+  }
+
+  /** The function that the file says it is a part of. */
+  private toldFunctionOf(start: number): number | null {
+    const partOf = this.unwindInfo().entryAt(this.code.addressOf(start))?.partOf ?? null;
+    return partOf === null ? null : this.code.positionOf(partOf);
   }
 
   /** The rules for exceptions say that there is more on the stack than what a call leaves, or that another register has its place. */
   private startsInFrame(start: number): boolean {
     const at = this.code.addressOf(start);
     const isInFrame = (at: bigint) => {
-      const frame = this.callFrames().at(at)?.frameAddress;
+      const frame = this.unwindInfo().frameAt(at)?.frameAddress;
       return frame !== undefined && "register" in frame && !(frame.register === RSP && frame.offset === RETURN_ADDRESS);
     };
     const { size, writes, flow } = this.code.block(start)[0]!;

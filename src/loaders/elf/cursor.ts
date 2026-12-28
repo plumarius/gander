@@ -1,7 +1,5 @@
+import { BadData } from "../badData.ts";
 import type { ElfFile } from "./elfFile.ts";
-
-/** The data ends in the middle of a value, or uses an encoding that is not known. */
-export class BadData extends Error {}
 
 /** The encodings of pointers in unwind data. The high bits say what the value is relative to. */
 const OMITTED = 0xff;

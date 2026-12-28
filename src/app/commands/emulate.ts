@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { describeEmulation, Emulation, parseArgument } from "../../engine/index.ts";
+import { elfOf } from "../../loaders/index.ts";
 import { Item } from "../output.ts";
 import { type RunCommand, USUAL_SECONDS } from "./command.ts";
 import { type EmulationStart, readAll, readStart } from "./emulationStart.ts";
@@ -41,7 +42,7 @@ function noteOf({ opened: { image }, program }: EmulationStart, { stop }: Emulat
   const { sourceName, from } = stop.import;
   const inLibrary = program.whereIs(stop.import);
   // A library can use what only its program has, and then nothing says the name of the library that has it.
-  const isOfProgram = from.kind === "any" && program.files[0]!.open.image === image && image.details.elf.type === "shared" && image.details.elf.interpreter === null;
+  const isOfProgram = from.kind === "any" && program.files[0]!.open.image === image && image.type === "shared" && elfOf(image)?.interpreter === null;
   if (inLibrary === null && !isOfProgram) return null;
   const places = [...(isOfProgram ? [`the program that uses this library, and then run the function from there: gander emulate <program> ${name}`] : []), ...(inLibrary === null ? [] : [inLibrary])];
   return `${sourceName} can be in ${places.join(". Or in ")}`;

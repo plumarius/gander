@@ -14,8 +14,9 @@ their source. It shows assembly with names, types and meanings. It never changes
 
 ![The code of parse_record at the call to memcpy that broke the heap, next to the calls of an ASan log](docs/example/crash.png)
 
-It is at an early stage. It opens x86-64 ELF files: programs, libraries, objects and kernel modules. It does not
-decompile, and [that is a decision](docs/adr/0001-no-decompiler.md).
+It is at an early stage. It opens x86-64 files: programs, libraries, objects and kernel modules of Linux (ELF), and
+programs, libraries and drivers of Windows (PE), with the names of the PDB next to them. Only programs for Linux run or
+get emulated. It does not decompile, and [that is a decision](docs/adr/0001-no-decompiler.md).
 
 ## Install
 
@@ -110,6 +111,8 @@ change   kind      old                    new                    note
 changed  function  0x401166 parse_record  0x401166 parse_record  New check: cmp rax, 0x10 (ja). 25 of 27 instructions are the same, and 6 new
 ```
 
+[These examples](docs/examples/README.md) do the same with eleven updates of Windows.
+
 ## What else it does
 
 - **Names without symbols:** `gander learn` learns the functions of a library, and `inside` says which libraries are
@@ -153,7 +156,7 @@ it are those of [musl](https://musl.libc.org).
 |---|---|
 | [Capstone](src/decoder/capstone) | [BSD](src/decoder/capstone/LICENSE.TXT) |
 | [The demangler of LLVM](src/loaders/names/demangler) | [Apache 2.0 with LLVM exceptions](src/loaders/names/demangler/LICENSE.TXT) |
-| [The reader of debug information](src/loaders/debug/reader), which has gimli | [See its file](src/loaders/debug/reader/LICENSE.TXT) |
+| [The reader of debug information](src/loaders/debug/reader), which has gimli and ms-pdb | [See its file](src/loaders/debug/reader/LICENSE.TXT) |
 | [The processors of Ghidra](src/emulator/icicle/processors) | [Apache 2.0](src/emulator/icicle/processors/LICENSE) |
 | [musl](src/emulator/libc) | [MIT](src/emulator/libc/COPYRIGHT) |
 | [The patches for QEMU](src/debugger/qemu/patches) | GPL 2 or later, the license of QEMU |

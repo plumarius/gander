@@ -11,6 +11,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 gimli = { version = "0.34.1", default-features = false, features = ["read", "std"] }
+anyhow = "1"
+ms-pdb = "0.1.22"
 
 [profile.release]
 opt-level = 3

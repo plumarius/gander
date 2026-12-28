@@ -15,13 +15,7 @@ export interface ElfRelocation { address: Address; type: number; symbol: number;
 export interface OtherElfSymbol { name: string; table: ImageSymbol["table"]; type: number; section: number; value: bigint; size: bigint }
 
 export interface ElfDetails {
-  /** "object": the compiler wrote it for a linker, such as a .o or a .ko. gander gives its addresses. "core": the memory of a process that crashed. */
-  type: "executable" | "shared" | "object" | "core";
   interpreter: string | null;
-  /** The libraries that the system loads with this one, in search order. */
-  needed: readonly string[];
-  soname: string | null;
-  buildId: string | null;
   /** In the order of the tables. */
   relocations: readonly ElfRelocation[];
   /** The symbols that `relocations` count in. */

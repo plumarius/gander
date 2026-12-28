@@ -14,6 +14,7 @@ import { openFile } from "../storage/openFile.ts";
 import { addFiles } from "./addFiles.ts";
 import { discardEdits, restoreEdits } from "./discardEdits.ts";
 import { earlierEdits } from "./earlierEdits.ts";
+import { openVersion } from "./keptVersions.ts";
 import { makeProject, NO_OPTIONS, openProject } from "./project.ts";
 import { candidateTexts, type UnplacedEdit, updateFile } from "./updateFile.ts";
 
@@ -153,6 +154,15 @@ test("a file that only moved stays in the project", async () => {
   await moveFile(join(folder, "tool.so"), next);
   expect(await update(next)).toMatchObject({ moved: 0, left: [] });
   expect(project().files).toMatchObject([{ path: next, earlier: [] }]);
+});
+
+test("an old version for Windows keeps the names of its PDB, which are not in the file", async () => {
+  const { folder, folders, project } = await start("windows");
+  for (const name of ["shapes.dll", "shapes.pdb"]) await copyFile(join(FIXTURES, "../pe", name), join(folder, name));
+  good(await addFiles(project(), [join(folder, "shapes.dll")], NO_OPTIONS, false, folders));
+  await rm(join(folder, "shapes.pdb"));
+  const old = await openVersion(folder, project().files.find(({ path }) => path.endsWith(".dll"))!.hash, folders);
+  expect(old!.names.find("Shape::next")).toHaveLength(1);
 });
 
 test("without a copy of the old version there is nothing to compare", async () => {

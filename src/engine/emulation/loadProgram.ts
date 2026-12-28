@@ -1,5 +1,5 @@
 import type { Target } from "../../debugger/index.ts";
-import { type Image, type Import, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
+import { elfOf, type Image, type Import, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
 import { integerBytes } from "../run/integers.ts";
@@ -74,7 +74,7 @@ function listFiles(files: readonly EmulatedFile[]): { count: number; bytes: Uint
 /** Writes in a file the addresses that the system would write there. */
 function linkFile(file: EmulatedFile, placed: Placed, linker: Linker, libc: OwnLibc | null): void {
   const { image } = file.open;
-  const addends = new Map(image.details.elf.relocations.filter(({ type, addend }) => addend !== 0n && WRITES_ADDRESS.has(type)).map(({ address, addend }) => [address, addend]));
+  const addends = new Map(elfOf(image)!.relocations.filter(({ type, addend }) => addend !== 0n && WRITES_ADDRESS.has(type)).map(({ address, addend }) => [address, addend]));
   for (const { slot, to } of linker.replaced(file)) placed.write(slot, to);
   for (const { slot, resolver } of image.choices) {
     const found = file.chosen.get(resolver);

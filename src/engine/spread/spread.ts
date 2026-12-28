@@ -68,7 +68,7 @@ export class Spread {
     this.callers = new CallerIndex(open, null);
     const { image: { guardedCode, imports, symbols }, classes } = open;
     // Not all the code of these languages has something to do after an exception, and not all the files have names.
-    this.hasTemporaries = guardedCode.length > 0 || classes.all.length > 0 || [...imports, ...symbols].some(({ name }) => /^_[ZR]/.test(name));
+    this.hasTemporaries = guardedCode.length > 0 || classes.all.length > 0 || [...imports, ...symbols].some(({ name }) => /^(_[ZR]|\?)/.test(name));
   }
 
   /** Works in small steps. */

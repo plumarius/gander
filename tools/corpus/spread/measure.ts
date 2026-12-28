@@ -2,7 +2,7 @@ import type { Register } from "../../../src/decoder/index.ts";
 import { openDecoder } from "../../../src/decoder/index.ts";
 import type { DeclaredFunction } from "../../../src/engine/declarations/declarations.ts";
 import { analyzeImage, spreadDeclarations } from "../../../src/engine/index.ts";
-import { conventionAt } from "../../../src/engine/inference/convention.ts";
+import { argumentsOf, conventionAt } from "../../../src/engine/inference/convention.ts";
 import { followValues } from "../../../src/engine/inference/followValues.ts";
 import { solveTypes } from "../../../src/engine/inference/solveTypes.ts";
 import { isRecord, nameOfType, pointedBy, shapeOfTyped, type Typed } from "../../../src/engine/inference/typed.ts";
@@ -85,7 +85,7 @@ export async function measureSpread(path: string): Promise<SpreadMeasure | null>
 
   function takes(at: Address, name: string): boolean {
     const signature = all.signatures.at(at);
-    return signature !== null && conventionAt(all, at).argumentsOf(signature).some(({ type }) => {
+    return signature !== null && argumentsOf(conventionAt(all, at), signature).some(({ type }) => {
       const target = type && pointedBy(type);
       return target !== null && nameOfType(target) === name;
     });

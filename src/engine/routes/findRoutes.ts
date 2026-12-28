@@ -33,7 +33,7 @@ export function findRoutes(open: OpenImage, target: Address, source: Address | n
   const { image, functions, names } = open;
   const index = new CallerIndex(open, new ComputedCalls(open));
   const callers = new Callers(index, target);
-  const sources = source !== null ? [source] : image.imports.flatMap(({ name }) => (INPUTS.has(name) ? names.find(name).slice(0, 1) : []));
+  const sources = source !== null ? [source] : image.imports.flatMap((imported) => (INPUTS.has(imported.name) ? names.placesOf(imported).slice(0, 1) : []));
   const found = [...new Set(sources)].flatMap((at) => {
     const imported = functions.importAt(at) ?? functions.importInSlot(at);
     return routeFrom(new Callers(index, at, callers), callers, imported ? { kind: "import", name: imported.sourceName } : { kind: "function", name: names.ofFunction(at) });

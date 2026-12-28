@@ -1,6 +1,6 @@
 # gander
 
-Read, run, emulate and fuzz x86-64 ELF binaries from the command line. gander shows assembly with
+Read, run, emulate and fuzz x86-64 ELF binaries, and read PE files. gander shows assembly with
 names, types and meanings. It does not decompile, and it never changes the file.
 
 Every command is `gander <command> <file> [arguments]`. `gander help` shows them all, and `gander help run`
@@ -132,5 +132,5 @@ says so. To declare what a struct has inside is worth more than a comment: see `
 
 ## What gander does not do yet
 
-It does not read PE or Mach-O. Calls through a
+It does not read Mach-O. Calls through a
 register have no target. With optimized code, a function can be missing because the compiler copied it into another one.

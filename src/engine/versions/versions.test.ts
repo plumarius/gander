@@ -12,13 +12,15 @@ import { pairVersions } from "./pairVersions.ts";
 
 const fixture = async (name: string) => Buffer.from(await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf", name)).bytes());
 
-/** `changes`: bytes to write at some offsets. */
-async function open(name: string, changes: Record<number, readonly number[]> = {}) {
+/** `changes`: bytes to write at some offsets. `names`: more symbols. */
+async function open(name: string, changes: Record<number, readonly number[]> = {}, names: Record<string, string> = {}) {
   const bytes = await fixture(name);
   for (const [at, values] of Object.entries(changes)) bytes.set(values, Number(at));
   const loaded = loadImage(bytes);
   if (loaded.kind !== "loaded") throw new Error(loaded.reason);
-  const opened = analyzeImage(await openDecoder(), loaded.image, await readDebugInfo(loaded.image, bytes), bytes);
+  const more = Object.entries(names).map(([name, at]) => ({ ...loaded.image.symbols[0]!, name, sourceName: name, address: address(BigInt(at)), table: "static" as const }));
+  const image = { ...loaded.image, symbols: [...loaded.image.symbols, ...more] };
+  const opened = analyzeImage(await openDecoder(), image, await readDebugInfo(loaded.image, bytes), bytes);
   for (const _ of opened.functions.discover());
   return opened;
 }
@@ -46,7 +48,7 @@ test("a number of the data and the function of a call are changes too", async ()
   // `start` calls 0x12c0 at 0x136a, and now it calls 0x1290 there.
   const call = await open("rebuilt-old.so", { 0x136b: [0x21, 0xff, 0xff, 0xff] });
   const matches = matchVersions(old, call);
-  expect(compareVersions(old, call, matches)).toContainEqual({ kind: "function", from: address(0x12f0n), to: address(0x12f0n), same: 45, count: 46, added: 1, isSure: true, what: { checks: [], limits: [], uses: [], offsets: null, text: null } });
+  expect(compareVersions(old, call, matches)).toContainEqual({ kind: "function", from: address(0x12f0n), to: address(0x12f0n), same: 45, count: 46, added: 1, isSure: true, flags: [], what: { checks: [], limits: [], uses: [], offsets: null, text: null } });
   expect(diffFunction(old, call, matches, address(0x12f0n), address(0x12f0n)).lines.filter((line) => line.in !== "both").map((line) => [line.in, line.row.text.operands])).toEqual([["old", "0x12c0"], ["new", "0x1290"]]);
 });
 
@@ -113,6 +115,36 @@ test("each changed function says what is new in it, and those with a new compari
     ["field_a", { checks: [], limits: [], uses: [], offsets, text: null }], ["field_b", { checks: [], limits: [], uses: [], offsets, text: null }], ["field_c", { checks: [], limits: [], uses: [], offsets, text: null }],
   ]);
   expect(changes.flatMap((change) => (change.kind === "string" ? [change.text] : []))).toEqual(["chunk of %d bytes is too long"]);
+});
+
+test("a function with a new feature flag is first, and the functions that read the flag do not count", async () => {
+  const old = await open("rebuilt-old.so", {}, { Feature_1__private_IsEnabledDeviceUsage: "0x12c0" });
+  const flagsOf = async (names: Record<string, string>, file = "rebuilt-new.so", before = old) => {
+    const next = await open(file, {}, names);
+    return compareVersions(before, next, pairVersions(before, next)).flatMap((change) => (change.kind === "function" && change.to !== null ? [[text(change.to), ...change.flags]] : []));
+  };
+  expect(await flagsOf({ "?__private_IsEnabled@?$FeatureImpl@U__WilFeatureTraits_Feature_2@@@details@wil@@QEAA_NXZ": "0x1310" })).toEqual([["0x1350", "Feature_2"], ["0x11e0"], ["0x1310"], ["0x1110"]]);
+  expect(await flagsOf({ Feature_1__private_IsEnabledDeviceUsage: "0x1310" })).toEqual([["0x11e0"], ["0x1350"], ["0x1310"], ["0x1110"]]);
+  // The code of the caller is equal, and it reads another flag.
+  expect(await flagsOf({ Feature_2__private_IsEnabledDeviceUsage: "0x12c0" }, "rebuilt-old.so")).toEqual([["0x12f0", "Feature_2"]]);
+  // Without names in the old file, nothing says that the flag is new.
+  expect(await flagsOf({ Feature_2__private_IsEnabledDeviceUsage: "0x1310" }, "rebuilt-new.so", await open("rebuilt-old.so"))).toEqual([["0x11e0"], ["0x1350"], ["0x1310"], ["0x1110"]]);
+});
+
+test("a function without any instruction can be compared", async () => {
+  const [old, next] = [await open("rebuilt-old.so", { 0x12f0: [0x06] }), await open("rebuilt-old.so")]; // no instruction starts with 06
+  expect(compareVersions(old, next, matchVersions(old, next))).toContainEqual(expect.objectContaining({ from: address(0x12f0n), to: address(0x12f0n), same: 0, count: 0, added: 46 }));
+});
+
+test("the flags that few functions have are first", async () => {
+  const old = await open("fixed-old.so", {}, { thing: "0x5000" });
+  // `element` calls `trace` and not `ext`, which all the others call.
+  const next = await open("fixed-new.so", { 0x7ca: [0x42] }, { Feature_1__private_IsEnabled: "0x1830", Feature_2__private_IsEnabled: "0x1810" });
+  const changes = compareVersions(old, next, matchVersions(old, next));
+  expect(changes.flatMap((change) => (change.kind === "function" && "what" in change ? [[old.names.ofFunction(change.from), ...change.flags]] : []))).toEqual([
+    ["element", "Feature_2"],
+    ...["number", "copies", "limits", "edge", "grows", "field_a", "field_b", "field_c"].map((name) => [name, "Feature_1"]),
+  ]);
 });
 
 test("an address that moved is not a new comparison, and one with both opposite jumps is there once", async () => {

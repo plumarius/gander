@@ -13,14 +13,14 @@ export interface LoadedProgram { module: CoreModule; ready: Address }
 
 /** The open file in a process. null: the process is of another file. */
 export async function openFileIn(target: Target, { image, memory }: OpenImage, path: string): Promise<LoadedProgram | null> {
-  const { entry, mappings, details } = image;
+  const { entry, mappings, buildId } = image;
   const [first, last] = [mappings[0]!, mappings.at(-1)!];
   const ready = fromAuxv(await target.about("auxv"), "entry");
   const moved = ready - entry!;
   const start = memory.read(first.address, START_SIZE);
   const inProcess = first.address + moved < 0n ? null : await target.read(address(first.address + moved), start.length);
   if (!inProcess || !Buffer.from(start).equals(inProcess)) return null;
-  return { module: { path, start: first.address + moved, end: last.address + last.size + moved, buildId: details.elf.buildId }, ready: address(ready) };
+  return { module: { path, start: first.address + moved, end: last.address + last.size + moved, buildId }, ready: address(ready) };
 }
 
 /** Any program, from what the memory says. `path`: its name for the process. */

@@ -34,32 +34,35 @@ export type Library =
   | { kind: "notFound"; name: string }
   | { kind: "ambiguous"; name: string; candidates: readonly string[] };
 
+/** A damaged library can give something to itself. */
+const MAX_HOPS = 8;
+
 /** A program and the libraries that the system loads with it, in the order in which it looks for a name. */
 export class LinkScope {
   private constructor(readonly libraries: readonly Library[], private readonly files: LibraryFiles) {}
 
   /** `places`: the files and folders where the libraries can be. `reader`: the same one for several programs reads each library once. */
   static async open(program: string, places: readonly string[], reader = new LibraryReader()): Promise<LinkScope | { problem: string }> {
-    const files = await LibraryFiles.open(program, places, reader);
-    if ("problem" in files) return files;
     const read = await reader.read(program);
     if ("problem" in read) return read;
-    const { elf } = read.image.details;
-    const libraries: Library[] = [{ kind: "found", name: elf.soname ?? "", path: program, buildId: elf.buildId, exports: new Exports(read.image) }];
-    const names = new Set(libraries.map(({ name }) => name));
-    const waiting: Image[] = [read.image];
-    for (const image of waiting) { // each library that is found adds itself at the end
-      for (const name of image.details.elf.needed) {
-        if (names.has(name)) continue;
-        names.add(name);
+    const files = await LibraryFiles.open(program, read.image.platform, places, reader);
+    if ("problem" in files) return files;
+    const { ownName, buildId } = read.image;
+    const exports = new Exports(read.image);
+    const libraries: Library[] = [{ kind: "found", name: ownName ?? "", path: program, buildId, exports }];
+    const waiting: { image: Image; exports: Exports }[] = [{ image: read.image, exports }];
+    for (const { image, exports } of waiting) { // each library that is found adds itself at the end
+      for (const name of [...image.libraries, ...exports.others]) {
+        if (libraries.some((library) => files.isSame(library.name, name))) continue;
         const [library, ...others] = await files.find(name);
         if (!library) {
-          libraries.push({ kind: "notFound", name });
+          if (image.libraries.includes(name)) libraries.push({ kind: "notFound", name });
         } else if (others.length > 0) {
           libraries.push({ kind: "ambiguous", name, candidates: [library, ...others].map(({ path }) => path) });
         } else {
-          libraries.push({ kind: "found", name, path: library.path, buildId: library.image.details.elf.buildId, exports: new Exports(library.image) });
-          waiting.push(library.image);
+          const next = { image: library.image, exports: new Exports(library.image) };
+          libraries.push({ kind: "found", name, path: library.path, buildId: library.image.buildId, exports: next.exports });
+          waiting.push(next);
         }
       }
     }
@@ -69,11 +72,16 @@ export class LinkScope {
   /** Where the program itself has what an import of another file asks for. null: it does not have it, or not at an address. */
   exportAddress(imported: Import): Address | null {
     const [program] = this.libraries;
-    return program?.kind === "found" ? program.exports.find(imported)?.address ?? null : null;
+    if (program?.kind !== "found") return null;
+    const { from } = imported;
+    // Windows looks for the name of the file, and the one inside can be another.
+    if (from.kind === "library" && ![program.name, basename(program.path)].some((name) => this.files.isSame(name, from.library))) return null;
+    return program.exports.find(imported)?.address ?? null;
   }
 
   /** The first library that has the import gives it, whatever library the file names for its version. */
   link(imported: Import): ImportLink {
+    if (imported.from.kind === "library") return this.linkIn(imported.from.library, imported);
     for (const library of this.libraries) {
       const found = library.kind === "found" ? library.exports.find(imported) : undefined;
       if (library.kind !== "found" || !found) continue;
@@ -88,13 +96,24 @@ export class LinkScope {
     return possible.length > 0 ? { kind: "libraryNotFound", libraries: possible.map(({ name }) => name) } : { kind: "exportNotFound" };
   }
 
+  /** Only this library can give it, or the one that it names instead. */
+  private linkIn(name: string, imported: Import, hops = 0): ImportLink {
+    const library = this.libraries.find((each) => this.files.isSame(each.name, name));
+    if (!library || library.kind === "notFound") return { kind: "libraryNotFound", libraries: [name] };
+    if (library.kind === "ambiguous") return { kind: "ambiguous", library: library.name, candidates: library.candidates };
+    const to = library.exports.forwarderOf(imported.name);
+    if (to && hops < MAX_HOPS) return this.linkIn(to.library, { ...imported, name: to.name }, hops + 1);
+    const address = library.exports.find(imported)?.address;
+    return address ? { kind: "linked", target: { path: library.path, address } } : { kind: "exportNotFound" };
+  }
+
   /** Finds a file of a crash log. It can be one that the program does not name, because it opened it while it ran. */
   async findModule({ path, buildId }: Module): Promise<ModuleLink> {
     const name = basename(path);
     // The system writes the last name of a file, such as liblzma.so.5.4.5, and the program asks for liblzma.so.5.
     const isIt = (library: Library & { kind: "found" }) => (buildId !== null && library.buildId === buildId) || [library.name, basename(library.path)].includes(name);
     const known = this.libraries.flatMap((library) => (library.kind === "found" && isIt(library) ? [library] : []));
-    const files = known.length > 0 ? known : (await this.files.find(name)).map((file) => ({ path: file.path, buildId: file.image.details.elf.buildId }));
+    const files = known.length > 0 ? known : (await this.files.find(name)).map((file) => ({ path: file.path, buildId: file.image.buildId }));
     const [first, ...others] = files.filter((file) => buildId === null || file.buildId === null || file.buildId === buildId);
     if (first) return others.length > 0 ? { kind: "ambiguous", library: name, candidates: [first, ...others].map((file) => file.path) } : { kind: "found", path: first.path };
     return files[0] ? { kind: "otherVersion", path: files[0].path } : { kind: "libraryNotFound", libraries: [name] };

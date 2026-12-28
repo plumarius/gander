@@ -3,6 +3,7 @@ import { computeCoverage } from "../../coverage/coverage.ts";
 import { ElfFile } from "../../elf/elfFile.ts";
 import { readHeader } from "../../elf/header.ts";
 import { readMappings, readSegments, SegmentType } from "../../elf/segments.ts";
+import { LINUX } from "../../image/platform.ts";
 import type { Section } from "../../image/section.ts";
 import type { LoadResult } from "../../loadImage.ts";
 import { CoreDump } from "./coreDump.ts";
@@ -34,11 +35,11 @@ export function loadCore(bytes: Uint8Array): LoadResult {
   });
   const sections = [...files, ...stacks].map(({ name, start, end }): Section => ({ name, address: address(start), size: end - start, offset: null, hasCode: false }));
   return { kind: "loaded", bytes, image: {
-    architecture: "x86-64", entry: null, mappings, sections,
+    platform: LINUX, type: "core", ownName: null, libraries: [], buildId: null, entry: null, mappings, sections,
     fixedAddress: true, // all the pointers have the address of what they point to
     symbols: [], imports: [], functionHints: [], codeExtents: [], guardedCode: [], conventions: new Map(), pointers: [], choices: [], sealed: [], variableSlots: [], constructors: [], copies: [],
     threadData: null, threadSlots: [], debugSections: [],
-    details: { format: "elf", elf: { type: "core", interpreter: null, needed: [], soname: null, buildId: null, relocations: [], relocationSymbols: [], otherSymbols: [] } },
+    details: { format: "elf", elf: { interpreter: null, relocations: [], relocationSymbols: [], otherSymbols: [] } },
     coverage: computeCoverage(bytes, file.claims),
     diagnostics: file.diagnostics,
   } };

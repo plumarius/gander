@@ -1,6 +1,6 @@
 import { type Address, address } from "../../shared/index.ts";
 import type { Mapping } from "../image/mapping.ts";
-import { BadData } from "./cursor.ts";
+import { BadData } from "../badData.ts";
 import type { ElfFile } from "./elfFile.ts";
 import { type ElfSection, SectionType } from "./sections.ts";
 import { type Segment, SegmentType } from "./segments.ts";

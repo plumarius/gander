@@ -6,7 +6,7 @@ import type { Address } from "../../shared/index.ts";
 import { analyzeImage } from "../openImage.ts";
 import { describeIncoming } from "../spread/describeIncoming.ts";
 import { spreadDeclarations } from "../spread/spread.ts";
-import { conventionAt } from "./convention.ts";
+import { argumentsOf, conventionAt } from "./convention.ts";
 import { describeValues } from "./describeValues.ts";
 import { GO_REGISTERS } from "./goConvention.ts";
 import { nameOfRegister } from "./variables.ts";
@@ -33,7 +33,7 @@ function declare(names: readonly string[], convention: CallingConvention) {
 test("each part of an argument has a register, and an argument that does not fit is on the stack", () => {
   const placesOf = (convention: CallingConvention, name = "in_order") => {
     const open = declare([], convention);
-    return conventionAt(open, startOf(name)).argumentsOf({ origin: "user", function: known(name), types: debug.types }).map(({ name, place }) => `${name} ${"register" in place ? nameOfRegister(place.register) : place.stack}`);
+    return argumentsOf(conventionAt(open, startOf(name)), { origin: "user", function: known(name), types: debug.types }).map(({ name, place }) => `${name} ${"register" in place ? nameOfRegister(place.register) : place.stack}`);
   };
   expect(placesOf("goRegisters")).toEqual([
     "a.data rax", "a.size rbx", "b.text.data rcx", "b.text.size rdi", "c 0", "e.only[0] rsi", "f r8", "g.data r9", "g.size r10",
@@ -41,7 +41,7 @@ test("each part of an argument has a register, and an argument that does not fit
   ]);
   expect(placesOf("goStack")).toEqual(["a 0", "b 16", "c 48", "e 64", "f 72", "g 80", "h 96", "i 112", "j 113", "k 120"]);
   const unnamed = { ...known("in_order"), parameters: known("in_order").parameters.slice(0, 1).map((each) => ({ ...each, name: null })) };
-  expect(GO_REGISTERS.argumentsOf({ origin: "user", function: unnamed, types: debug.types }).map(({ name }) => name)).toEqual([null, null]);
+  expect(argumentsOf(GO_REGISTERS, { origin: "user", function: unnamed, types: debug.types }).map(({ name }) => name)).toEqual([null, null]);
   // `b` has no bytes and aligns the next one. `d` is a complex number: two floats, also when both fit in 8 bytes.
   expect(placesOf("goRegisters", "with_gaps")).toEqual(["a rax", "c rbx", "e rcx"]);
   expect(placesOf("goStack", "with_gaps")).toEqual(["a 0", "c 8", "d 12", "e 24"]);
@@ -51,7 +51,7 @@ test("a damaged record that has itself inside gives a place, and soon", () => {
   const inside = Array.from({ length: 8 }, (_, i): Member => ({ kind: "member", name: `m${i}`, type: 0 as TypeId, offset: 0n, bits: null }));
   const types: TypeTable = { ids: [], get: () => ({ kind: "struct", name: "damaged", size: 8n, members: inside, declared: null }) };
   const damaged = { ...known("find_as_c"), parameters: [{ ...known("find_as_c").parameters[0]!, type: 0 as TypeId }] };
-  expect(GO_REGISTERS.argumentsOf({ origin: "debugInfo", function: damaged, types }).map(({ place }) => place)).toEqual([{ stack: 0 }]);
+  expect(argumentsOf(GO_REGISTERS, { origin: "debugInfo", function: damaged, types }).map(({ place }) => place)).toEqual([{ stack: 0 }]);
 });
 
 test("a declared type goes through the registers of Go", () => {

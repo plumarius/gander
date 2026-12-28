@@ -1,4 +1,4 @@
-import { type DebugInfo, type Image, type LoadResult, loadImage, readDebugInfo } from "../../../src/loaders/index.ts";
+import { type DebugInfo, elfOf, type Image, type LoadResult, loadImage, readDebugInfo } from "../../../src/loaders/index.ts";
 import { contentsOf, fingerprintsOf } from "./contents.ts";
 
 /** What gander reads in a file. The numbers are for a person. */
@@ -29,13 +29,13 @@ export async function readFile(bytes: Uint8Array, splitFiles: readonly Uint8Arra
   const info = hasDebugInfo ? await readDebugInfo(image, result.bytes, splitFiles) : null;
   const sum = (kind: string) => Number(image.coverage.filter((range) => range.kind === kind).reduce((total, { size }) => total + size, 0n));
   const functions = (table: string) => image.symbols.filter((symbol) => symbol.table === table && (symbol.kind === "function" || symbol.kind === "resolver")).length;
-  const { elf } = image.details;
+  const elf = elfOf(image)!;
   const contents = contentsOf(image, info, bytes);
   return {
     image, bytes: result.bytes, contents, functions: info?.functions ?? [], globals: info?.globals ?? [],
     summary: {
       relocations: elf.relocations.length,
-      needed: elf.needed.length,
+      needed: image.libraries.length,
       sections: image.sections.length,
       imports: image.imports.length,
       functionSymbols: { static: functions("static"), dynamic: functions("dynamic") },

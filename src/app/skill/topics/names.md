@@ -19,6 +19,9 @@ table: `gander uses ./a.out .data.rel.ro+0x138` says which code uses it.
   addresses: `symbols` and `imports` show both.
 - In Rust, `main` only starts the program: the one of the source is the function whose address it passes to the next call.
 - gander reads `.dwo` and `.dwp` files when they are next to the program.
+- The names of a Windows program are in its PDB. gander reads them when it is next to the program and from the same build. `gander info` says its name and
+  its `buildId`, which is what a symbol server needs to find it.
+- The linker of Windows joins functions with equal code, so one address can have many names, also of another class. `symbols` shows all of them.
 
 ## C++ without symbols
 

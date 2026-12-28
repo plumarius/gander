@@ -43,6 +43,8 @@ export interface Walk {
 export interface Surroundings {
   code: Code;
   memory: Memory;
+  /** The start of the program gives `main` to `__libc_start_main`. */
+  startsAsLinux: boolean;
   /** Other places where the function can run: after an exception, or after a jump from outside. */
   otherEntries: readonly number[];
   /** The first data after a table that something else points to. null: it is too early to say. */
@@ -62,7 +64,7 @@ export type WalkSummary = Pick<Walk, "ranges" | "openTables" | "references" | "c
 };
 
 /** Follows the code of one function from its start. `pieces`: what it owns until the next function starts, and then the same for its parts. */
-export function walkFunction(pieces: readonly Piece[], { code, memory, otherEntries, dataAfter, importOf, neverReturns, toldTargets }: Surroundings): Walk {
+export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsLinux, otherEntries, dataAfter, importOf, neverReturns, toldTargets }: Surroundings): Walk {
   const walk: Walk = { ranges: [], otherEntries, exits: [], switches: [], computedJumps: [], data: [], codeReferences: [], references: NO_REFERENCES, codeNumbers: [], openTables: [], invalid: [], main: null, canReturn: false };
   const references: number[] = [];
   const refer = (from: number, at: Address) => {
@@ -72,10 +74,10 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, otherEntr
   const reached = new Map<number, number>(); // position -> size
   const numbers = new Map<bigint, number>(); // a plain number -> the last instruction that has it
   // Paths can share their values here: each one copies them when it starts.
-  const queue = [...otherEntries, pieces[0]!.start].map((position) => ({ position, values: PathValues.atStart() }));
+  const queue = [...otherEntries, pieces[0]!.start].map((position) => ({ position, values: PathValues.atStart(code.calls.changedMask) }));
 
   const findMain = (called: Import | null, values: PathValues): number | null => {
-    const main = mainOf(called, values, memory);
+    const main = startsAsLinux ? mainOf(called, values, memory) : null;
     if (main === null || code.isData(main) || code.positionOf(main) === null) return null;
     walk.main = main;
     return code.positionOf(main);
@@ -191,8 +193,9 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, otherEntr
           else if (known !== null) jump(offset, known, values.fork());
           else if (slot !== null) walk.exits.push({ kind: "jump", from: offset, to: null, slot });
           else {
-            const table = findJumpTable(instruction, values);
+            const table = findJumpTable(instruction, values, memory);
             const targets = table && targetsOf(table);
+            if (table?.bytes) walk.data.push(table.bytes);
             if (targets) choose({ from: offset, table: table.address, size: table.limit.kind === "exact" ? "checked" : "inferred", targets, first: firstValue(table, targets.length), otherwise: table.otherwise }, values);
             else {
               walk.computedJumps.push(offset);

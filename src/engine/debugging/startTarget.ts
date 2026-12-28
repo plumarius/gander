@@ -7,6 +7,7 @@ interface StartedTarget { target: Target; connected: Connected; wasRunning: bool
 
 /** Connects to a process, and checks that it is of the open file. `path`: the one of that file. `server`: `host:port`, a command that talks with gdbserver, or what QEMU has to run. */
 export async function startTarget(open: OpenImage, path: string, server: string | QemuProgram, say: (text: string) => void): Promise<StartedTarget | { problem: string }> {
+  if (open.image.platform.system !== "linux") return { problem: "gander can only run programs for Linux" };
   if (open.image.entry === null) return { problem: "only a program can run, and this file has no entry point" };
   const connected = await (typeof server === "string" ? connectToServer(server) : startQemu(server, say));
   if ("problem" in connected) return connected;

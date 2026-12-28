@@ -25,11 +25,23 @@ interface Exports {
   memory: WebAssembly.Memory;
   allocate(file: number, section: number, size: number): number;
   allocate_code(size: number): number;
+  allocate_pdb(size: number): number;
   read(): number;
+  read_pdb(): number;
 }
 
 const readReader = () => Bun.file(join(import.meta.dir, "reader/debug-reader.wasm")).bytes();
 let compiled: Promise<WebAssembly.Module> | undefined;
+
+/** Each file gets a new one, because its memory never gets smaller. */
+async function openReader() {
+  compiled ??= readReader().then((bytes) => WebAssembly.compile(bytes));
+  const exports = (await WebAssembly.instantiate(await compiled, {})).exports as unknown as Exports;
+  // What gives the place can move the memory, so `at` must exist before `memory.buffer` is read.
+  // JavaScript gets the places after 2 GB as negative numbers.
+  const write = (at: number, bytes: Uint8Array) => new Uint8Array(exports.memory.buffer).set(bytes, at >>> 0);
+  return { ...exports, write };
+}
 
 /** A file, and the sections of it that the reader needs. */
 export interface DebugFile { bytes: Uint8Array; sections: readonly DebugSection[] }
@@ -46,11 +58,7 @@ export async function versionOf(code: readonly CodeRange[], splitFiles: readonly
  * example because damaged data makes it use too much memory. A section whose compressed bytes are damaged is left out.
  */
 export async function readModule(files: readonly DebugFile[], code: readonly CodeRange[], diagnostics: Diagnostic[]): Promise<TableBytes> {
-  compiled ??= readReader().then((bytes) => WebAssembly.compile(bytes));
-  const { memory, allocate, allocate_code, read } = (await WebAssembly.instantiate(await compiled, {})).exports as unknown as Exports;
-  // `allocate` can move the memory, so `at` must exist before `memory.buffer` is read.
-  // JavaScript gets the places after 2 GB as negative numbers.
-  const write = (at: number, bytes: Uint8Array) => new Uint8Array(memory.buffer).set(bytes, at >>> 0);
+  const { memory, allocate, allocate_code, read, write } = await openReader();
   for (const [i, { bytes, sections }] of files.entries()) for (const section of sections) {
     const place = (size: number) => allocate(i, SECTIONS.indexOf(section.name), size) >>> 0;
     let at = place(unpackedSize(section, bytes));
@@ -68,6 +76,14 @@ export async function readModule(files: readonly DebugFile[], code: readonly Cod
   write(allocate_code(codeBytes.length), codeBytes);
   const result = read() >>> 0; // it can move the memory too
   return copyTables(memory.buffer, result);
+}
+
+/** Runs the reader on a PDB. It throws a WebAssembly.RuntimeError when the module fails. */
+export async function readPdb(bytes: Uint8Array): Promise<Tables> {
+  const { memory, allocate_pdb, read_pdb, write } = await openReader();
+  write(allocate_pdb(bytes.length), bytes);
+  const result = read_pdb() >>> 0;
+  return new Tables(copyTables(memory.buffer, result));
 }
 
 const toBytes = (code: readonly CodeRange[]) => new Uint8Array(BigUint64Array.from(code.flatMap(({ start, end }) => [start, end])).buffer);

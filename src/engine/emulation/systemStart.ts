@@ -1,3 +1,4 @@
+import { elfOf } from "../../loaders/index.ts";
 import { address } from "../../shared/index.ts";
 import { integerBytes } from "../run/integers.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
@@ -24,7 +25,7 @@ export async function runStart(emulation: Emulation, file: EmulatedFile): Promis
   const { image, functions, memory } = file.open;
   const { main } = functions;
   const first = file.header;
-  if (image.entry === null || main === null || first === null || image.details.elf.interpreter || image.details.elf.needed.length > 0) return false;
+  if (image.entry === null || main === null || first === null || elfOf(image)?.interpreter || image.libraries.length > 0) return false;
   const { target, steps } = emulation;
   const header = new DataView(Uint8Array.from(memory.read(first, HEADER_SIZE)).buffer);
   const told = {

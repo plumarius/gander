@@ -40,7 +40,7 @@ export function findCodeTexts(code: Code, entry: CodeFunction): CodeText[] {
   const found = new Map<string, CodeText>();
   const add = (text: CodeText) => found.set(`${text.address} ${text.text}`, text);
   const compared: Equal[] = [];
-  const paths: [Address, Path][] = [...blocks.keys()].filter(isStart).map((at) => [at, { registers: new TextRegisters(), equal: null }]);
+  const paths: [Address, Path][] = [...blocks.keys()].filter(isStart).map((at) => [at, { registers: new TextRegisters(code.calls.changedMask), equal: null }]);
   for (let path = paths.pop(); path; path = paths.pop()) {
     const [at, start] = path;
     const block = blocks.get(at)!;

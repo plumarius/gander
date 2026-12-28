@@ -1,5 +1,5 @@
 import { readLibc } from "../../emulator/index.ts";
-import { type Image, loadImage } from "../../loaders/index.ts";
+import { elfOf, type Image, loadImage } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { Memory } from "../memory.ts";
 
@@ -24,8 +24,8 @@ const NEED_THREADS = new Set(["pthread_create", "thrd_create"]);
 let loaded: Promise<Record<"musl" | "glibc", OwnLibc>> | undefined;
 
 /** `program`: the one that uses it. */
-export async function loadLibc({ details: { elf } }: Pick<Image, "details">): Promise<OwnLibc> {
-  const isOfMusl = elf.interpreter?.includes("musl") || elf.needed.some((name) => name === "libc.so" || name.startsWith("libc.musl"));
+export async function loadLibc(program: Image): Promise<OwnLibc> {
+  const isOfMusl = elfOf(program)?.interpreter?.includes("musl") || program.libraries.some((name) => name === "libc.so" || name.startsWith("libc.musl"));
   return (await (loaded ??= load()))[isOfMusl ? "musl" : "glibc"];
 }
 

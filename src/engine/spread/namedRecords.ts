@@ -45,7 +45,7 @@ export class NamedRecords {
   }
 
   /**
-   * Finds the records in the names: `Shape::grow(Square const&)` has a `Shape` in rdi and a `Square` in rsi. A name does
+   * Finds the records in the names: `Shape::grow(Square const&)` has a `Shape` in rdi and a `Square` in rsi. Most names do
    * not say if a method is static, or if the caller gives in rdi the place for the result. The code says it, and when it
    * does not, the function is left out. Works in small steps.
    */
@@ -54,14 +54,14 @@ export class NamedRecords {
       const texts = named.prototype?.parameters ?? [];
       const own = this.recordOf(named.scope);
       if (!own && !texts.some((text) => this.recordOf(targetOf(text)))) continue;
-      const { language, arguments: registers } = conventionAt(this.open, start);
+      const { language, arguments: registers, byPosition } = conventionAt(this.open, start);
       const flow = language === "C" ? this.flowAt(start) : null;
-      const first = flow && firstParameter(named, flow, registers, this.canHaveHiddenPlace(start, flow));
+      const first = flow && firstParameter(named, flow, registers, byPosition ?? false, this.canHaveHiddenPlace(start, flow));
       yield;
       if (first === null) continue;
       const records: NamedRecord[] = own && first.object !== null ? [{ register: registers[first.object]!, target: own }] : [];
       for (const [index, register] of registers.slice(first.parameter ?? registers.length).entries()) {
-        const text = parameterAt(texts, index);
+        const text = byPosition ? texts[index] ?? null : parameterAt(texts, index);
         if (text === null || text === "unknown") break;
         const target = this.recordOf(targetOf(text));
         if (target) records.push({ register, target });
@@ -96,14 +96,19 @@ export class NamedRecords {
     const named = this.classes.has(plain) ? this.names.at(start) : null;
     const flow = named?.prototype ? this.flowAt(start) : null;
     if (!named?.prototype || !flow) return false;
-    const { scope, isVirtual, isForBase, prototype: { proof, parameters } } = named;
-    const index = conventionAt(this.open, start).arguments.indexOf(register);
+    const { scope, isVirtual, isForBase, prototype: { proof, hasResultPlace, parameters } } = named;
+    const { arguments: registers, byPosition } = conventionAt(this.open, start);
+    const index = registers.indexOf(register);
     if (isForBase && index > 0) return false;
-    const objects = scope === "" ? [0] : isVirtual || proof !== null ? [1] : [0, 1];
-    const hidden = proof !== "constructor" && this.canHaveHiddenPlace(start, flow) ? [0, 1] : [0];
-    return hidden.every((before) => index >= before && objects.every((object) => {
-      if (index < before + object) return !this.canHave(scope, plain, target);
-      const text = parameterAt(parameters, index - before - object);
+    const objects = scope === "" || proof === "static" ? [0] : isVirtual || proof !== null ? [1] : [0, 1];
+    const canHavePlace = () => proof !== "constructor" && this.canHaveHiddenPlace(start, flow);
+    const places = hasResultPlace !== null ? [Number(hasResultPlace)] : canHavePlace() ? [0, 1] : [0];
+    return places.every((place) => objects.every((object) => {
+      // The compiler of Microsoft has the place for the result after the object, and GCC before it, also on Windows.
+      const [ofObject, ofPlace] = hasResultPlace !== null ? [0, object] : [place, 0];
+      if (index < 0 || (place === 1 && index === ofPlace)) return false;
+      if (object === 1 && index === ofObject) return !this.canHave(scope, plain, target);
+      const text = byPosition ? parameters[index - place - object] ?? null : parameterAt(parameters, index - place - object);
       if (text === null || SMALL.test(text)) return true;
       return targetOf(text) !== "" && !this.canHave(targetOf(text), plain, target);
     }));
@@ -122,18 +127,19 @@ export class NamedRecords {
   }
 
   /**
-   * Whether the caller can give in `rdi` the place for the result. Such a function always gives it back, but a method can also give
+   * Whether the caller can give in the first register the place for the result. Such a function always gives it back, but a method can also give
    * back its object. A function that ends in a jump to another one does not show what it gives back.
    */
   private canHaveHiddenPlace(start: Address, flow: ValueFlow): boolean {
     // All that it can give back, on any path. What it wrote on the stack is not always known, so a value from there can be any other.
+    const first = this.open.code.calls.arguments[0]!;
     const results = new Set(flow.results.values());
     const stacks = new Set(Array.from(flow.steps.values(), ({ stack }) => stack));
     const entry = this.open.functions.at(start);
     const given = new Map<Node | null, Node>((entry?.kind === "code" ? entry.calls : []).flatMap(({ from, to }) => {
       const names = to.kind === "import" ? [to.import.name] : to.kind === "function" ? this.names.namesAt(this.open.functions.realStart(to.address)) : null;
       const call = names && (names.length === 0 || names.some((name) => GIVES_BACK.test(name))) ? flow.calls.get(from) : null;
-      return call ? [[call.result, call.registers[7]!] as const] : [];
+      return call ? [[call.result, call.registers[first]!] as const] : [];
     }));
     for (const node of results) {
       if (node.source.kind === "stackSlot" || (node.source.kind === "load" && stacks.has(node.source.base))) return true;
@@ -141,7 +147,7 @@ export class NamedRecords {
       if (given.has(node)) results.add(given.get(node)!);
       if (node.source.kind === "oneOf") for (const value of node.source.values) results.add(value);
     }
-    return results.size === 0 || results.has(flow.start[7]!);
+    return results.size === 0 || results.has(flow.start[first]!);
   }
 }
 
@@ -160,16 +166,18 @@ function parameterAt(texts: readonly string[], index: number): string | null {
  * When a method can have a place for its result, only a register more than those of its parameters shows it.
  * It must use that register itself, because what it calls also gets the ones that nobody wrote.
  */
-function firstParameter({ scope, isVirtual, prototype, isForBase }: Named, flow: ValueFlow, registers: readonly Register[], canHaveHiddenPlace: boolean): { object: number | null; parameter: number | null } | null {
+function firstParameter({ scope, isVirtual, prototype, isForBase }: Named, flow: ValueFlow, registers: readonly Register[], byPosition: boolean, canHaveHiddenPlace: boolean): { object: number | null; parameter: number | null } | null {
+  const object = scope === "" || prototype?.proof === "static" ? null : 0;
+  // Only names of Microsoft say it, and there the place for the result comes after the object.
+  if (prototype && prototype.hasResultPlace !== null) return { object, parameter: Number(object !== null) + Number(prototype.hasResultPlace) };
   const texts = prototype?.parameters;
-  const count = texts?.every((text) => IN_REGISTER.test(text) || IN_VECTOR.test(text)) ? texts.filter((text) => IN_REGISTER.test(text)).length : null;
+  const count = byPosition ? texts?.length ?? null : texts?.every((text) => IN_REGISTER.test(text) || IN_VECTOR.test(text)) ? texts.filter((text) => IN_REGISTER.test(text)).length : null;
   const readsAfter = (more: number) => {
     const register = count === null ? undefined : registers[count + more];
     return register !== undefined && isUsed(flow, registers, register);
   };
   // The constructor for a class that comes from this one can also get a table, before its parameters.
   if (prototype?.proof === "constructor") return { object: 0, parameter: isForBase ? null : 1 };
-  const object = scope === "" ? null : 0;
   if (canHaveHiddenPlace) {
     if (object === null) return readsAfter(0) ? { object, parameter: 1 } : null;
     return readsAfter(1) ? { object: 1, parameter: 2 } : null;

@@ -45,7 +45,7 @@ function afterTheirLibraries(files: readonly EmulatedFile[]): Set<EmulatedFile> 
   const add = (file: EmulatedFile) => {
     if (seen.has(file)) return; // two libraries can need each other
     seen.add(file);
-    for (const name of file.open.image.details.elf.needed) {
+    for (const name of file.open.image.libraries) {
       const library = byName.get(name);
       if (library) add(library);
     }

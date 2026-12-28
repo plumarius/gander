@@ -1,5 +1,5 @@
 import type { Instruction } from "../../decoder/index.ts";
-import type { ImageSymbol, Import } from "../../loaders/index.ts";
+import type { Image, Import, Platform } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { Code } from "../code/code.ts";
 import type { Corrections } from "../corrections/corrections.ts";
@@ -19,16 +19,19 @@ export class Endless {
   private readonly all: Set<number>;
   /** Whether functions and calls return, when their name or the user says it. Their code does not count then. */
   private readonly told: ReadonlyMap<number, boolean>;
-  /** The same for imports, by name. */
-  private readonly imports = new Map<string, boolean>();
+  /** The same for imports. */
+  private readonly imports = new Map<Import, boolean>();
   /** The ones that were here once. They cannot come back, so this always ends. */
   private readonly removed = new Set<number>();
 
-  constructor(private readonly code: Code, private readonly memory: Memory, private readonly stubs: StubFinder, symbols: readonly ImageSymbol[], { returns }: Corrections) {
-    const told = new Map(symbols.filter(nameNeverReturns).map(({ address }) => [code.positionOf(address), false]));
+  private readonly system: Platform["system"];
+
+  constructor(private readonly code: Code, private readonly memory: Memory, private readonly stubs: StubFinder, { symbols, platform }: Image, { returns }: Corrections) {
+    this.system = platform.system;
+    const told = new Map(symbols.filter((symbol) => nameNeverReturns(symbol, platform.system)).map(({ address }) => [code.positionOf(address), false]));
     for (const [at, does] of returns) {
       const target = stubs.inSlot(at);
-      if (target?.kind === "import") this.imports.set(target.import.name, does);
+      if (target?.kind === "import") this.imports.set(target.import, does);
       else told.set(code.positionOf(at), does);
     }
     told.delete(null); // an address without code
@@ -58,8 +61,8 @@ export class Endless {
   }
 
   importNeverReturns(imported: Import): boolean {
-    const does = this.imports.get(imported.name);
-    return does === undefined ? importNeverReturns(imported) : !does;
+    const does = this.imports.get(imported);
+    return does === undefined ? importNeverReturns(imported, this.system) : !does;
   }
 
   isReachedBy(to: Address | null, slot: Address | null): boolean {

@@ -27,7 +27,8 @@ A named range that the file describes. It is information for the reader and does
 not decide what is at an address.
 
 **Import**:
-Something the **Image** takes from another library. It has a name or an ordinal.
+Something the **Image** takes from another library. It has a name, or only a number, which gander
+writes as `#12`.
 _Avoid_: external symbol, undefined symbol
 
 **Source name**:
@@ -45,6 +46,10 @@ The addresses of the **Virtual functions** of a class, in the order that its bas
 **Entry**:
 A record of a table that has a name and a function, such as `echo` in the commands of a server. gander finds these tables in the data.
 _Avoid_: command, handler
+
+**Forwarder**:
+An export of a PE library that is in another library, such as `copy` in `other.copy_it`. It has no address in this one.
+_Avoid_: redirect, alias
 
 **Import link**:
 The connection between an **Import** and the function or data in another **Image** of

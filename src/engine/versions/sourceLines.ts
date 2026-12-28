@@ -1,17 +1,16 @@
 import type { Instruction, Register } from "../../decoder/index.ts";
+import type { CallRegisters } from "../code/callRegisters.ts";
 
-/** The registers of the first six parameters, in order: rdi, rsi, rdx, rcx, r8, r9. */
-const PARAMETERS: readonly Register[] = [7, 6, 2, 1, 8, 9];
-/** A call can change these: rax, rcx, rdx, rsi, rdi and r8 to r11. The compiler keeps a path that it uses many times in one of the others. */
-const LOST: readonly Register[] = [0, 1, 2, 6, 7, 8, 9, 10, 11];
 const SOURCE = /^\S+\.(?:[ch]|cc|cpp|cxx|hh|hpp|hxx|inc|rs|go)$/;
+/** Such as `/build/` and `D:\build\`. */
+const FROM_ROOT = /^(?:\/|[a-z]:[\\/])/i;
 /** No source has more lines. */
 const MAX_LINE = 1_000_000n;
 
 export const isSource = (text: string) => SOURCE.test(text);
 
 /** The path of a source has the folder where somebody built the program. Debian and others use another one each time. */
-export const textWithoutBuild = (text: string) => (text.startsWith("/") && isSource(text) ? text.slice(text.lastIndexOf("/") + 1) : text);
+export const textWithoutBuild = (text: string) => (FROM_ROOT.test(text) && isSource(text) ? text.slice(Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) + 1) : text);
 
 /**
  * Finds the numbers that are only a line of the source, which change with any line before it.
@@ -19,6 +18,8 @@ export const textWithoutBuild = (text: string) => (text.startsWith("/") && isSou
  */
 export class SourceLines {
   private readonly values = new Map<Register, { text: string } | { number: bigint; index: number }>();
+
+  constructor(private readonly calls: CallRegisters) {}
 
   /** The instruction that has the line, when this one is a call with it. `text`: the text whose address this one takes. */
   read(index: number, { operation, flow, writes, memory }: Instruction, text: string | null): number | null {
@@ -34,13 +35,14 @@ export class SourceLines {
     }
     if (flow.kind === "conditionalJump") return null;
     const found = flow.kind === "call" || flow.kind === "jump" ? this.find() : null;
-    for (const register of LOST) this.values.delete(register);
+    // The compiler keeps a path that it uses many times in one of the other registers.
+    for (const register of this.calls.changedByCalls) this.values.delete(register);
     return found;
   }
 
   private find(): number | null {
     let isAfterSource = false;
-    for (const register of PARAMETERS) {
+    for (const register of this.calls.arguments) {
       const value = this.values.get(register);
       if (value && "text" in value) isAfterSource ||= isSource(value.text);
       else if (isAfterSource) return value && value.number > 0n && value.number < MAX_LINE ? value.index : null;

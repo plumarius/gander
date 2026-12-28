@@ -40,7 +40,7 @@ export class Table {
 }
 
 /** The numbers of fields must match `Output::finish` in reader/src/output.rs, and so must the order. */
-const FIELDS = { functions: 7, ranges: 4, rows: 4, types: 10, children: 7, variables: 8, locations: 8, pieces: 8, calls: 4, arguments: 8, bytes: 0, text: 0, textStarts: 1, problems: 1, splitFiles: 2 };
+const FIELDS = { functions: 7, ranges: 4, rows: 4, types: 10, children: 7, variables: 8, locations: 8, pieces: 8, calls: 4, arguments: 8, bytes: 0, text: 0, textStarts: 1, problems: 1, splitFiles: 2, symbols: 4 };
 
 type TableName = keyof typeof FIELDS;
 /** What the reader wrote in each table. Each one starts at a multiple of 4. */
@@ -64,10 +64,11 @@ export class Tables {
   readonly pieces: Table;
   readonly calls: Table;
   readonly arguments: Table;
-  /** Expressions and values of the debug information. */
+  /** Expressions and values of the debug information. For a PDB, its GUID and its age. */
   readonly bytes: Uint8Array;
   readonly problems: Table;
   readonly splitFiles: Table;
+  readonly symbols: Table;
   private readonly textStarts: Table;
   private readonly text: Uint8Array;
   private readonly known = new Map<number, string>();
@@ -88,6 +89,7 @@ export class Tables {
     this.bytes = bytes.bytes;
     this.problems = table("problems");
     this.splitFiles = table("splitFiles");
+    this.symbols = table("symbols");
     this.textStarts = table("textStarts");
     this.text = bytes.text;
   }

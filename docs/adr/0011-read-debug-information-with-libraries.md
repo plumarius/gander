@@ -31,4 +31,8 @@ arrived as raw bytes. That is what [ADR 0005](0005-explain-every-byte.md) asks f
 - Equal types are one type in the result. V8 has 21 million, and 0.8 million are different. Two are equal only when their name, place, size, members, and the
   types that they use are equal. A hash finds the candidates, and then a full comparison decides, so a mistake can leave a copy but cannot join two types.
 - gander saves the tables of the module, because each command would need the 45 seconds again: [ADR 0012](0012-the-analysis-is-a-flat-file.md).
+- Of a PDB, gander only reads the names that the linker writes, which is all that a public PDB has. It also gives the kind of each one, and the names of Microsoft
+  say the types of the parameters. The GUID has to be the one of the program, and so does the age, which is in the header of the stream of the linker (DBI): the one
+  in the stream with the GUID can be another. In 58 files of Windows, the 551,621 names and their addresses are those of `llvm-pdbutil`.
+- gander looks for a PDB only next to the program, as it does for a `.dwp`. It downloads nothing, because a server would then know which program is open.
 - More memory for the module is not an option now: Bun 1.4.5 gives at most 4 GB, also to a module of 64 bits.

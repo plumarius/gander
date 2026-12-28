@@ -3,10 +3,11 @@ import { computeCoverage } from "../coverage/coverage.ts";
 import type { FunctionHint } from "../image/functionHint.ts";
 import type { Image } from "../image/image.ts";
 import type { Mapping } from "../image/mapping.ts";
+import { LINUX } from "../image/platform.ts";
 import type { EncodedSymbol } from "../image/symbol.ts";
 import { withSourceNames } from "../names/sourceNames.ts";
 import type { LoadResult } from "../loadImage.ts";
-import { CHOSEN, type ElfDetails } from "./details.ts";
+import { CHOSEN } from "./details.ts";
 import { readConstructors } from "./constructors.ts";
 import { type Dynamic, DynamicTag, readDynamic } from "./dynamic.ts";
 import { readDynamicSymbols } from "./dynamicSymbols.ts";
@@ -28,7 +29,7 @@ import { readUnwindTable } from "./unwindTable.ts";
 import { readSymbolVersions } from "./versions.ts";
 
 const X86_64 = 62;
-const TYPES: Record<number, ElfDetails["type"]> = { 1: "object", 2: "executable", 3: "shared" };
+const TYPES: Record<number, Image["type"]> = { 1: "object", 2: "executable", 3: "shared" };
 
 /** The names in a .dwo or a .dwp file. */
 const SPLIT_DEBUG = /^\.debug_.*\.dwo$/;
@@ -73,7 +74,11 @@ export function loadElf(bytes: Uint8Array): LoadResult {
   const soname = dynamic.value(DynamicTag.soname);
 
   return { kind: "loaded", bytes: file.bytes, image: {
-    architecture: "x86-64",
+    platform: LINUX,
+    type,
+    ownName: soname === null ? null : dynamic.strings.at(Number(soname)),
+    libraries: dynamic.all(DynamicTag.needed).map((name) => dynamic.strings.at(Number(name))),
+    buildId: readBuildId(file, segments, elfSections),
     entry,
     mappings,
     sealed,
@@ -94,11 +99,7 @@ export function loadElf(bytes: Uint8Array): LoadResult {
     threadSlots: describeThreadSlots(dynamicSymbols, relocations),
     debugSections: describeDebugSections(file, elfSections),
     details: { format: "elf", elf: {
-      type,
       interpreter: readInterpreter(file, segments),
-      needed: dynamic.all(DynamicTag.needed).map((name) => dynamic.strings.at(Number(name))),
-      soname: soname === null ? null : dynamic.strings.at(Number(soname)),
-      buildId: readBuildId(file, segments, elfSections),
       relocations,
       relocationSymbols: linked?.symbols.map(({ name, section, size }) => ({ name: name || (elfSections[section]?.name ?? ""), size })) ?? dynamicSymbols,
       otherSymbols: [...fromStatic.other, ...fromDynamic.other],

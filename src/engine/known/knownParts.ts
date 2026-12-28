@@ -34,7 +34,8 @@ export class KnownParts {
   /** Nothing until `discover` ends: it needs all the functions. */
   get all(): ReadonlyMap<Address, KnownPart> {
     if (this.found) return this.found;
-    if (this.shelves.length === 0 || !this.functions.result) return NOTHING;
+    // All the libraries are for Linux.
+    if (this.shelves.length === 0 || !this.functions.result || this.image.platform.system !== "linux") return NOTHING;
     this.found = this.restored?.() ?? null;
     if (this.found) return this.found;
     this.isNew = true;

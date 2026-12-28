@@ -1,4 +1,4 @@
-import { type Image, type Import, WRITES_ADDRESS } from "../../loaders/index.ts";
+import { elfOf, type Image, type Import, WRITES_ADDRESS } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import { Exports } from "../project/exports.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
@@ -44,7 +44,7 @@ export class Linker {
 
   /** The places that have an address of the file itself, and where the system writes another one: a file before it has the name too, or a function chooses the real one. */
   *replaced(file: EmulatedFile): Iterable<{ slot: Address; to: bigint }> {
-    const { relocations, relocationSymbols } = file.open.image.details.elf;
+    const { relocations, relocationSymbols } = elfOf(file.open.image)!;
     for (const { address: slot, type, symbol, addend } of relocations) {
       const name = relocationSymbols[symbol]?.name;
       if (!name || !WRITES_ADDRESS.has(type)) continue;

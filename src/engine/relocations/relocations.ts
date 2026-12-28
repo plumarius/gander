@@ -1,4 +1,4 @@
-import { CHOSEN, type ElfRelocation, type Image, nameRelocation, type NamedRelocation, RELATIVE, WRITES_ADDRESS } from "../../loaders/index.ts";
+import { CHOSEN, type ElfDetails, elfOf, type ElfRelocation, type Image, nameRelocation, type NamedRelocation, RELATIVE, WRITES_ADDRESS } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
 
@@ -20,15 +20,20 @@ export class Relocations {
   private sorted: readonly ElfRelocation[] | null = null;
   private mostBytes = 0;
 
-  constructor(private readonly image: Image, private readonly memory: Memory) {}
+  /** null: the file is of another format, which only has `Image.pointers`. */
+  private readonly elf: ElfDetails | null;
+
+  constructor(private readonly image: Image, private readonly memory: Memory) {
+    this.elf = elfOf(image);
+  }
 
   /** In the order of the file. The loader does those of one table in that order, and a later one can change what an earlier one wrote. */
   get count(): number {
-    return this.image.details.elf.relocations.length;
+    return this.elf!.relocations.length;
   }
 
   slice(start: number, end: number): Relocation[] {
-    return this.image.details.elf.relocations.slice(start, end).map((each) => this.describe(each));
+    return this.elf!.relocations.slice(start, end).map((each) => this.describe(each));
   }
 
   /** Those that write some byte of a range. */
@@ -50,21 +55,21 @@ export class Relocations {
 
   /** Those of `in` that the loader does when the program starts. An object has none: gander did the work of the linker, and its bytes are the result. */
   ofLoader(at: Address, size: number): Relocation[] {
-    return this.image.details.elf.type === "object" ? [] : this.in(at, size);
+    return this.image.type === "object" ? [] : this.in(at, size);
   }
 
   private describe(relocation: ElfRelocation): Relocation {
-    const { elf } = this.image.details;
     const { address: at, type, addend } = relocation;
-    const named = nameRelocation(elf, relocation);
+    const named = nameRelocation(this.elf!, relocation);
     return {
       ...named, address: at, addend, to: type === RELATIVE || type === CHOSEN ? address(BigInt.asUintN(64, addend)) : null,
-      isDone: elf.type === "object" || (WRITES_POINTER.has(type) && this.memory.hasPointer(at)),
+      isDone: this.image.type === "object" || (WRITES_POINTER.has(type) && this.memory.hasPointer(at)),
     };
   }
 
   private sort(): readonly ElfRelocation[] {
-    const { elf } = this.image.details;
+    const { elf } = this;
+    if (!elf) return [];
     for (const each of elf.relocations) this.mostBytes = Math.max(this.mostBytes, nameRelocation(elf, each).size ?? 1);
     return [...elf.relocations].sort((a, b) => (a.address < b.address ? -1 : a.address > b.address ? 1 : 0));
   }

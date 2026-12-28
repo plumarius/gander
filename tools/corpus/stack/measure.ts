@@ -40,7 +40,7 @@ export async function measureStack(path: string): Promise<StackMeasure | null> {
   const every = Math.max(1, Math.ceil(functions.length / SAMPLES));
   const result: StackMeasure = { functions: 0, unsettled: 0, right: 0, wrong: 0, unknown: 0, incomplete: 0, frame: { right: 0, wrong: 0, unknown: 0 }, causes: {}, problems: [] };
   for (const entry of functions.filter((_, i) => i % every === 0)) {
-    if (entry.kind !== "code" || !frames.at(entry.address)) continue;
+    if (entry.kind !== "code" || !frames.frameAt(entry.address)) continue;
     result.functions++;
     let hasProblem = false;
     const { steps, isSettled } = followValues(open, entry);

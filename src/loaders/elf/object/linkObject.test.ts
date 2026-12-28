@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { hex } from "../../../shared/index.ts";
 import { readDebugInfo } from "../../debug/index.ts";
 import { findInFile } from "../../image/mapping.ts";
+import { elfOf } from "../../image/image.ts";
 import { loadImage } from "../../loadImage.ts";
 
 // Built from object.c. `bun tools/corpus/main.ts check` links the same files with lld, and all the bytes must be the same.
@@ -71,7 +72,7 @@ test("a global name in the code of an object can be a function, also when the as
 test("a thread variable is at its distance from the first one, or from the end of all", async () => {
   const { image, bytes } = await load("object-relocations.o");
   const at = (type: number) => {
-    const { address } = image.details.elf.relocations.find((relocation) => relocation.type === type)!;
+    const { address } = elfOf(image)!.relocations.find((relocation) => relocation.type === type)!;
     return new DataView(bytes.buffer).getInt32(Number(findInFile(image.mappings, address)!.offset), true);
   };
   // `thread` is the second of two variables of 8 bytes.

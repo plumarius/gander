@@ -75,7 +75,7 @@ export async function findLocationUses(project: Project, { path, address }: Loca
   const keys = new Set(targets.map(keyOf));
   const scopes = await reader.scopes();
   /** Without its library, an import can still be the thing when that one has its name and its version. */
-  const canBe = (imported: Import) => (targets.length === 0 ? imported.name === asked!.name
+  const canBe = (imported: Import) => (targets.length === 0 ? imported.name === asked!.name && (imported.from.kind !== "library" || asked!.from.kind !== "library" || imported.from.library.toLowerCase() === asked!.from.library.toLowerCase())
     : targets.some((target) => scopes.get(target.path)?.exportAddress(imported) === target.address));
   await takeImports(reader, paths, ({ imported, links }) => {
     const linked = links.find((link) => link.kind === "linked" && keys.has(keyOf(link.target)));
