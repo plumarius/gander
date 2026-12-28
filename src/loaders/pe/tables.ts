@@ -1,6 +1,7 @@
 import { buildIdOf } from "./buildId.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Pointer } from "../image/pointer.ts";
+import type { PeThreadData } from "./details.ts";
 import { DirectoryIndex } from "./header.ts";
 import type { PeFile } from "./peFile.ts";
 
@@ -61,16 +62,18 @@ export function readLoadConfig(file: PeFile): LoadConfig {
   return found;
 }
 
-/** The functions that run when a thread starts or ends, and before the entry. */
-export function readThreadCallbacks(file: PeFile): Address[] {
-  const found: Address[] = [];
+/** The variables of each thread. `callbacks`: the functions that run when a thread starts or ends, and before the entry. */
+export function readThreads(file: PeFile): { callbacks: Address[]; threadData: PeThreadData | null } {
+  const found: ReturnType<typeof readThreads> = { callbacks: [], threadData: null };
   const { rva: start } = file.header.directory(DirectoryIndex.threads);
   if (start > 0) file.part("thread variables", () => {
+    const [first, end, index] = [file.u64(start), file.u64(start + 8), file.u64(start + 16)];
+    if (file.rvaOf(first) !== null && file.rvaOf(index) !== null && end >= first) found.threadData = { start: address(first), size: Number(end - first), zeros: file.u32(start + 32), index: address(index) };
     const list = file.rvaOf(file.u64(start + 24));
     for (let at = list; at !== null; at += WORD) {
       const to = file.u64(at);
       if (to === 0n) break;
-      if (file.rvaOf(to) !== null) found.push(address(to));
+      if (file.rvaOf(to) !== null) found.callbacks.push(address(to));
     }
     file.claim(start, 40, "thread variables");
   });

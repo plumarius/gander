@@ -30,6 +30,9 @@ export class LibraryReader {
 /** Every file in a folder, by its name in lowercase. */
 interface FolderIndex { root: string; byName: ReadonlyMap<string, readonly string[]> }
 
+/** The system compares two names of files in this way: Windows does not look at the case. */
+export const fileKey = (system: Platform["system"], name: string) => (system === "windows" ? name.toLowerCase() : name);
+
 /** Finds the files of libraries, only where the user says. It never looks in the folders of this computer by itself. */
 export class LibraryFiles {
   private constructor(private readonly system: Platform["system"], private readonly reader: LibraryReader, private readonly chosen: readonly LibraryFile[], private readonly folders: readonly FolderIndex[]) {}
@@ -52,9 +55,8 @@ export class LibraryFiles {
     return new LibraryFiles(system, reader, chosen, await Promise.all(folders));
   }
 
-  /** The system compares two names of files in this way: Windows does not look at the case. */
   isSame(one: string, other: string): boolean {
-    return this.system === "windows" ? one.toLowerCase() === other.toLowerCase() : one === other;
+    return fileKey(this.system, one) === fileKey(this.system, other);
   }
 
   /** The files that can be a library of this system. A file that the user chose goes before those in the folders. */

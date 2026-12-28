@@ -24,6 +24,7 @@ pub fn change(machine: &mut Machine, name: &str, value: &str) -> Option<bool> {
             let (system_call, result) = two_numbers(value)?;
             machine.set_result(system_call, result);
         }
+        "linux" => machine.set_linux_from(number(value)?),
         "input" => machine.set_input(from_hex(value)?),
         "begin" => machine.begin(),
         "fuzz" => return start_fuzzer(machine, value),

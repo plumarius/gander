@@ -1,7 +1,7 @@
 import type { TypeId } from "../../loaders/index.ts";
 import type { Signature } from "../signatures/signatures.ts";
 import { assign } from "../inference/assign.ts";
-import { type Convention, isInMemory } from "../inference/convention.ts";
+import type { Convention } from "../inference/convention.ts";
 import { hidesDictionary } from "../inference/goConvention.ts";
 import { nameOfRegister } from "../inference/variables.ts";
 import { isRecord, shapeOfTyped, sizeOfTyped } from "../inference/typed.ts";
@@ -30,10 +30,10 @@ export function prepareCall(signature: Signature | null, given: readonly FuzzArg
   if (parameters?.some(({ type }) => isWide(shapeOf(type)))) return { problem: "it takes an array, a complex number or a number of more than 8 bytes, and gander cannot give one yet" };
   if (signature && convention.language === "Go" && hidesDictionary(signature)) return { problem: "it is generic and takes a dictionary of its types, and gander cannot give one yet" };
   const returns = signature?.function.returns;
-  if (convention.language === "C" && returns != null && isInMemory({ types: signature!.types, id: returns })) return { problem: "it returns a struct that does not fit in registers, and gander cannot take one yet" };
+  if (returns != null && convention.returnsInMemory?.({ types: signature!.types, id: returns })) return { problem: "it returns a struct that does not fit in registers, and gander cannot take one yet" };
 
   const registers = new Map<string, Uint8Array>();
-  const stack: bigint[] = [];
+  const stack = new Array<bigint>((convention.stackStart ?? 0) / 8).fill(0n);
   const sizes: SizePlace[] = [];
   const isFloat = given.map((argument, i) => {
     const shape = shapeOf(parameters?.[i]?.type);
@@ -46,8 +46,11 @@ export function prepareCall(signature: Signature | null, given: readonly FuzzArg
       if (argument.kind !== "float" && argument.kind !== "integer") return { problem: `the argument ${i + 1} is a number` };
       const shape = shapeOf(parameters?.[i]?.type);
       const bytes = floatBytes(Number(argument.value), shape?.kind === "number" ? Number(shape.size) : 8);
-      if ("vector" in place) registers.set(`xmm${place.vector}`, bytes);
-      else stack.push(new DataView(bytes.buffer).getBigUint64(0, true));
+      if ("vector" in place) {
+        registers.set(`xmm${place.vector}`, bytes);
+        // On Windows, a function with `...` reads it from the general register.
+        if (convention.byPosition) registers.set(nameOfRegister(convention.arguments[i]!), bytes.slice(0, 8));
+      } else stack.push(new DataView(bytes.buffer).getBigUint64(0, true));
       continue;
     }
     if (argument.kind === "float") return { problem: `the argument ${i + 1} cannot have a fraction` };

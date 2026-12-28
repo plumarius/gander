@@ -45,6 +45,13 @@ export const FILES = LIBC + 0x1000_0000n;
 export const GOROUTINE = 0x7ff8_0000_0000n;
 export const GOROUTINE_SIZE = 0x1000n;
 
+/** What `gs` points to in a program for Windows: what the system knows about the thread (TEB), and then about the process (PEB). */
+export const WINDOWS_THREAD = 0x7ffa_0000_0000n;
+export const WINDOWS_PROCESS = WINDOWS_THREAD + 0x2000n;
+export const WINDOWS_THREAD_SIZE = 0x3000n;
+/** Where the thread variables of each file are, and then these variables. */
+export const WINDOWS_VARIABLES = WINDOWS_THREAD + 0x10_0000n;
+
 /** The stack of a program from its first instruction to `main`, with its name and what the system tells it. */
 export const START = 0x7ffc_0000_0000n;
 export const START_SIZE = 0x8_0000n;

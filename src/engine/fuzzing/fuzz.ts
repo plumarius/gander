@@ -56,9 +56,9 @@ const DANGERS = ["execute", "write", "free", "import"];
 /** To run one input again. */
 const SECONDS = 10;
 /** The functions that a program calls when it finds something wrong itself. */
-const ENDS_ITSELF = new Set(["abort", "raise", "__assert_fail", "__stack_chk_fail", "__chk_fail", "__fortify_fail", "_ZSt9terminatev"]);
+const ENDS_ITSELF = new Set(["abort", "raise", "__assert_fail", "__stack_chk_fail", "__chk_fail", "__fortify_fail", "_ZSt9terminatev", "terminate", "_invalid_parameter_noinfo_noreturn", "_invoke_watson", "RaiseFailFastException", "__fastfail"]);
 /** The ones that it calls when all is well. */
-const ENDS_WELL = new Set(["exit", "_exit", "_Exit", "quick_exit"]);
+const ENDS_WELL = new Set(["exit", "_exit", "_Exit", "quick_exit", "ExitProcess"]);
 /** The function cannot go on in the emulator, and on a real system it could. */
 const UNFINISHED: ReadonlySet<EmulationStop["kind"]> = new Set(["systemCall", "notSupported", "outOfMemory"]);
 

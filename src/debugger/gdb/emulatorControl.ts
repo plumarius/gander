@@ -83,6 +83,11 @@ export class EmulatorControl {
     await this.change("result", `${call.toString(16)},${digits(BigInt.asUintN(64, result))}`);
   }
 
+  /** Only the code from this address on makes system calls of Linux. The others stop the program. */
+  async setLinuxFrom(at: Address): Promise<void> {
+    await this.change("linux", digits(at));
+  }
+
   /** What the program reads from its standard input. */
   async setInput(bytes: Uint8Array): Promise<void> {
     await this.change("input", bytes.toHex());

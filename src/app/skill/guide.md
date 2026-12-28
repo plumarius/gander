@@ -1,6 +1,6 @@
 # gander
 
-Read, run, emulate and fuzz x86-64 ELF binaries, and read PE files. gander shows assembly with
+Read, emulate and fuzz x86-64 ELF and PE binaries, and run ELF. gander shows assembly with
 names, types and meanings. It does not decompile, and it never changes the file.
 
 Every command is `gander <command> <file> [arguments]`. `gander help` shows them all, and `gander help run`

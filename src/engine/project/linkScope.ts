@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { Image, Import, Module } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
-import { Exports } from "./exports.ts";
+import { Exports, followForwarders } from "./exports.ts";
 import { LibraryFiles, LibraryReader } from "./libraryFiles.ts";
 
 /** An address in one of the files of a project. */
@@ -33,9 +33,6 @@ export type Library =
   | { kind: "found"; name: string; path: string; buildId: string | null; exports: Exports }
   | { kind: "notFound"; name: string }
   | { kind: "ambiguous"; name: string; candidates: readonly string[] };
-
-/** A damaged library can give something to itself. */
-const MAX_HOPS = 8;
 
 /** A program and the libraries that the system loads with it, in the order in which it looks for a name. */
 export class LinkScope {
@@ -97,13 +94,16 @@ export class LinkScope {
   }
 
   /** Only this library can give it, or the one that it names instead. */
-  private linkIn(name: string, imported: Import, hops = 0): ImportLink {
-    const library = this.libraries.find((each) => this.files.isSame(each.name, name));
-    if (!library || library.kind === "notFound") return { kind: "libraryNotFound", libraries: [name] };
+  private linkIn(name: string, imported: Import): ImportLink {
+    const find = (name: string) => this.libraries.find((each) => this.files.isSame(each.name, name));
+    const real = followForwarders(name, imported.name, (name) => {
+      const library = find(name);
+      return library?.kind === "found" ? library.exports : undefined;
+    });
+    const library = find(real.library);
+    if (!library || library.kind === "notFound") return { kind: "libraryNotFound", libraries: [real.library] };
     if (library.kind === "ambiguous") return { kind: "ambiguous", library: library.name, candidates: library.candidates };
-    const to = library.exports.forwarderOf(imported.name);
-    if (to && hops < MAX_HOPS) return this.linkIn(to.library, { ...imported, name: to.name }, hops + 1);
-    const address = library.exports.find(imported)?.address;
+    const address = library.exports.find({ ...imported, name: real.name })?.address;
     return address ? { kind: "linked", target: { path: library.path, address } } : { kind: "exportNotFound" };
   }
 

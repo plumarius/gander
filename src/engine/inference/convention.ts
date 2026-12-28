@@ -30,20 +30,22 @@ export interface Convention extends Omit<CallRegisters, "changedMask"> {
   byPosition?: boolean;
   /** The bytes before the first argument on the stack, where the function can keep the ones in registers. */
   stackStart?: number;
+  /** The caller says where to write a result of this type, in the first argument. */
+  returnsInMemory?(type: Typed): boolean;
   /** What the types of a function say. `argumentsOf` also knows what the debug information says. */
   layout(signature: Signature): Layout;
 }
 
 /** What C and C++ do on Linux. */
 export const C: Convention = {
-  language: "C", ...CALL_REGISTERS.systemV, result: 0, floatArguments: 8,
-  layout: (signature) => ({ arguments: inOrder(signature, C, argumentShape, isInMemory), results: resultsOf(signature) }),
+  language: "C", ...CALL_REGISTERS.systemV, result: 0, floatArguments: 8, returnsInMemory: isInMemory,
+  layout: (signature) => ({ arguments: inOrder(signature, C, argumentShape), results: resultsOf(signature) }),
 };
 
 /** What they do on Windows, also with GCC. A record that does not fit in a register is behind a pointer. */
 export const WINDOWS: Convention = {
-  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32,
-  layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows, isResultBehindPointer), results: resultsOnWindows(signature) }),
+  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32, returnsInMemory: isResultBehindPointer,
+  layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows), results: resultsOnWindows(signature) }),
 };
 
 /** `__chkstk`, which touches the pages of a large frame. It takes the size in rax, and changes nothing that the function has. */
@@ -82,9 +84,8 @@ const isNotVector = (placed: Placed<AnyPlace>): placed is Placed => !("vector" i
 /** The caller wrote it before the call. */
 const isFromCaller = (place: Place | undefined): place is Place & { kind: "callFrame" } => place?.kind === "callFrame" && place.offset >= 0n;
 
-/** `returnsInMemory`: the caller says where to write a result of this type, in the first argument. */
-function inOrder({ function: { parameters, returns }, types }: Signature, convention: Convention, shapeOf: typeof argumentShape, returnsInMemory: (type: Typed) => boolean): Placed<AnyPlace>[] {
-  const hidden: ArgumentShape[] = returns !== null && returnsInMemory({ types, id: returns }) ? [{ kind: "general" }] : [];
+function inOrder({ function: { parameters, returns }, types }: Signature, convention: Convention, shapeOf: typeof argumentShape): Placed<AnyPlace>[] {
+  const hidden: ArgumentShape[] = returns !== null && convention.returnsInMemory?.({ types, id: returns }) ? [{ kind: "general" }] : [];
   const known: Placed<ArgumentShape>[] = [];
   for (const { name, type: id } of parameters) {
     const type = id === null ? null : { types, id };
@@ -112,7 +113,9 @@ const isBehindPointer = (type: Typed) => ![1, 2, 4, WORD].includes(sizeOfTyped(t
 /** A vector such as `__m128` is an array for the compiler, and nothing else that a function returns is one. */
 const isVector = (type: Typed) => shapeOfTyped(type)?.kind === "array";
 
-const isResultBehindPointer = (type: Typed) => !isVector(type) && isBehindPointer(type);
+function isResultBehindPointer(type: Typed): boolean {
+  return !isVector(type) && isBehindPointer(type);
+}
 
 function shapeOnWindows(type: Typed | null): ArgumentShape {
   if (type && isBehindPointer(type)) return { kind: "general", isPointer: true };
@@ -140,7 +143,9 @@ function resultsOf({ function: { returns }, types }: Signature): Placed<AnyPlace
 }
 
 /** It goes on the stack and not in registers. For a result, the caller says where to write it. */
-export const isInMemory = (type: Typed) => isRecord(shapeOfTyped(type)) && (sizeOfTyped(type) ?? 0) > 16;
+function isInMemory(type: Typed): boolean {
+  return isRecord(shapeOfTyped(type)) && (sizeOfTyped(type) ?? 0) > 16;
+}
 
 /** Also in a part of a record. A damaged file can have a record inside itself. */
 function hasFloat(type: Typed, depth = 0): boolean {

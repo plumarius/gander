@@ -1,4 +1,4 @@
-import { elfOf, type Image, type Import, type ImageSymbol, isThreadVariable } from "../../loaders/index.ts";
+import { elfOf, type Image, type Import, type ImageSymbol, isThreadVariable, peOf } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 
 /** Something that a library gives to other files. `address` is null when it is a thread variable, or another thing without an address. `threadOffset`: from the start of the thread variables of the library. */
@@ -6,6 +6,20 @@ interface Export { address: Address | null; threadOffset: bigint | null; version
 
 /** The same thing in another library, such as `RtlAllocateHeap` of `NTDLL.dll`. */
 interface Forward { library: string; name: string }
+
+/** A damaged library can give something to itself. */
+const MAX_HOPS = 8;
+
+/** The library that really has something, and its name there, when `library` only names another one. `exportsOf`: undefined for one that is not here. */
+export function followForwarders(library: string, name: string, exportsOf: (library: string) => Exports | undefined): Forward {
+  let found: Forward = { library, name };
+  for (let hops = 0; hops < MAX_HOPS; hops++) {
+    const next = exportsOf(found.library)?.forwarderOf(found.name);
+    if (!next) break;
+    found = next;
+  }
+  return found;
+}
 
 /** What a library gives to other files. */
 export class Exports {
@@ -16,7 +30,7 @@ export class Exports {
   private readonly numbered: ReadonlyMap<string, string>;
 
   constructor(image: Image) {
-    const pe = image.details.format === "pe" ? image.details.pe : null;
+    const pe = peOf(image);
     this.numbered = pe?.numbered ?? new Map();
     for (const { name, to } of pe?.forwarders ?? []) {
       const dot = to.lastIndexOf(".");

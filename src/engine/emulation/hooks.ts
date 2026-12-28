@@ -4,17 +4,21 @@ import { type Address, address } from "../../shared/index.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { importAddress, LIBC } from "./layout.ts";
+import type { MissingImport } from "./linker.ts";
 import type { OwnLibc } from "./ownLibc.ts";
 
 /** Their real code needs what libc prepares when the program starts, and here nothing starts it. */
-const NEED_START = ["malloc", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "malloc_usable_size", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
+const NEED_START = ["malloc", "_malloc_base", "_calloc_base", "_realloc_base", "_free_base", "_msize", "_malloc_dbg", "_calloc_dbg", "_realloc_dbg", "_free_dbg", "_msize_dbg", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "malloc_usable_size", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
+
+/** What our libc calls so that the emulator does it, when it also has that function: `gander_strlen`. */
+const OF_EMULATOR = /^gander_/;
 
 export interface HookQuestion {
   /** The first function that runs, in the file of `open`. */
   start: Address;
   files: readonly EmulatedFile[];
   /** What the program can ask for, in the order of `importAddress`. */
-  imports: readonly Import[];
+  imports: readonly MissingImport[];
   libc: OwnLibc;
   /** The results that the user gives, by the name of the function. */
   results: ReadonlyMap<string, bigint>;
@@ -22,17 +26,20 @@ export interface HookQuestion {
 
 /** Says what happens at each function that does not run its own code. Gives those that are in a file, as if they were imports, by their address in the program. */
 export async function placeHooks(open: OpenImage, target: Target, { start, files, imports, libc, results }: HookQuestion): Promise<ReadonlyMap<Address, Import>> {
-  const add = (at: Address, name: string, isInside: boolean) => {
-    const own = libc.functions.get(name);
-    return target.emulator.addHook(at, { name, result: results.get(name), otherwise: own && address(own + LIBC), isInside });
+  const isWindows = open.image.platform.system === "windows";
+  const add = (at: Address, { name, realName, from }: MissingImport, isInside: boolean) => {
+    const own = libc.functions.get(realName ?? name);
+    // The emulator takes the arguments from the registers of Linux, so a program for Windows gets to it through our libc.
+    const known = isWindows && (isInside || from.kind === "library") ? undefined : name.replace(OF_EMULATOR, "");
+    return target.emulator.addHook(at, { name: known, result: results.get(name), otherwise: own && address(own + LIBC), isInside });
   };
   const replaced = new Map(files.flatMap((file) => {
     // A name that only one library sees is not the one that the user means.
     const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...functionsNamed(open, results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
     return found.map(([at, entry]) => [file.toProgram(file.chosen.get(at) ?? at), entry] as const);
   }));
-  const inFiles = [...replaced].map(async ([at, { name }]) => (await add(at, name, true)) || replaced.delete(at));
-  await Promise.all([...inFiles, ...imports.map(({ name, kind }, i) => kind !== "data" && add(importAddress(i), name, false))]);
+  const inFiles = [...replaced].map(async ([at, entry]) => (await add(at, entry, true)) || replaced.delete(at));
+  await Promise.all([...inFiles, ...imports.map((entry, i) => entry.kind !== "data" && add(importAddress(i), entry, false))]);
   return replaced;
 }
 

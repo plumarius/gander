@@ -14,6 +14,8 @@ const MAGIC_SIZE = 4;
 export class EmulatedFile {
   /** What `fs` points to. */
   thread = THREAD;
+  /** In a program for Windows, its copy of the thread variables. */
+  windowsVariables: { at: Address; size: bigint } | null = null;
 
   constructor(
     readonly open: OpenImage, readonly name: string,
@@ -29,7 +31,13 @@ export class EmulatedFile {
   get writable(): { at: Address; size: bigint }[] {
     const { mappings, threadData } = this.open.image;
     const variables = mappings.filter(({ permissions }) => permissions.write).map(({ address: at, size }) => ({ at: this.toProgram(at), size }));
+    if (this.windowsVariables) return [...variables, this.windowsVariables];
     return this.threadStart === null ? variables : [...variables, { at: this.threadStart, size: threadData!.distance }];
+  }
+
+  /** The first address that has something of the file. */
+  get start(): Address {
+    return this.toProgram(this.open.image.mappings[0]!.address);
   }
 
   /** Where the first bytes of the file are. null: they are not in the memory of the program. */

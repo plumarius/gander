@@ -12,7 +12,7 @@ import { readExports } from "./exports.ts";
 import { DirectoryIndex, type PeHeader, type PeSection, readHeader, SectionFlag, startOfHeader } from "./header.ts";
 import { readImports } from "./imports.ts";
 import { PeFile } from "./peFile.ts";
-import { readDebugFile, readLoadConfig, readPointers, readThreadCallbacks } from "./tables.ts";
+import { readDebugFile, readLoadConfig, readPointers, readThreads } from "./tables.ts";
 
 const X86_64 = 0x8664;
 const MACHINES: Record<number, string> = { 0x14c: "32-bit x86", 0x1c4: "32-bit ARM", 0xaa64: "ARM64" };
@@ -35,7 +35,7 @@ export function loadPe(bytes: Uint8Array): LoadResult {
   const { ownName, symbols, forwarders, numbered } = readExports(file);
   const { buildId, path: debugFile } = readDebugFile(file);
   const pieces = new CodeRules(file).pieces;
-  const callbacks = readThreadCallbacks(file);
+  const { callbacks, threadData } = readThreads(file);
   const pointers = readPointers(file);
   const entry = header.entry === null ? null : file.addressOf(header.entry);
   const functionHints: FunctionHint[] = [
@@ -56,7 +56,7 @@ export function loadPe(bytes: Uint8Array): LoadResult {
     symbols: withSourceNames(symbols), imports: withSourceNames(imports), functionHints, codeExtents: pieces.map(({ start, size }) => ({ start, size })),
     pointers, constructors: callbacks,
     sealed: [], variableSlots: [], conventions: new Map(), guardedCode: [], choices: [], copies: [], threadData: null, threadSlots: [], debugSections: [],
-    details: { format: "pe", pe: { forwarders, numbered, debugFile } },
+    details: { format: "pe", pe: { threadData, forwarders, numbered, debugFile } },
     coverage: computeCoverage(bytes, file.claims),
     diagnostics: file.diagnostics,
   } };

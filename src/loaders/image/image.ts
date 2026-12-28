@@ -21,6 +21,7 @@ export type FormatDetails = { format: "elf"; elf: ElfDetails } | { format: "pe";
 
 /** null: the image is of another format. */
 export const elfOf = ({ details }: Pick<Image, "details">): ElfDetails | null => (details.format === "elf" ? details.elf : null);
+export const peOf = ({ details }: Pick<Image, "details">): PeDetails | null => (details.format === "pe" ? details.pe : null);
 
 /** One loaded binary, in the same shape for every format. */
 export interface Image {

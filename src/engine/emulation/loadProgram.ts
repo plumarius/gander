@@ -1,12 +1,13 @@
 import type { Target } from "../../debugger/index.ts";
-import { elfOf, type Image, type Import, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
+import { elfOf, type Image, type Mapping, WRITES_ADDRESS } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
 import { integerBytes } from "../run/integers.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { FILES, GOROUTINE, GOROUTINE_SIZE, LIBC, STACK, STACK_SIZE, THREAD, THREAD_SIZE } from "./layout.ts";
-import { Linker } from "./linker.ts";
+import { Linker, type MissingImport } from "./linker.ts";
 import { FILES_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
+import { addWindowsThread } from "./windowsThread.ts";
 
 const POINTER_SIZE = 8;
 const PAGE = 0x1000n;
@@ -16,7 +17,7 @@ const DATA = { read: true, write: true, execute: false };
  * Puts the files in the memory of the target, with a stack. `libc`: the one that they use. Gives what no file has, in the order of `importAddress`.
  * null: a file is damaged.
  */
-export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null): Promise<readonly Import[] | null> {
+export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null): Promise<readonly MissingImport[] | null> {
   const linker = new Linker(files);
   const images = new Map(files.map((file) => [file, new Placed(file.open, file.base)]));
   for (const [file, placed] of images) linkFile(file, placed, linker, libc);
@@ -51,6 +52,7 @@ export async function loadProgram(files: readonly EmulatedFile[], target: Target
     library.writeBytes(libc!.data.get(FILES_NAME)!.address, Buffer.concat([FILES, BigInt(list.count)].map(integerBytes)));
     steps.push(target.emulator.map(address(FILES), BigInt(list.bytes.length), DATA).then(() => target.write(address(FILES), list.bytes)));
   }
+  if (files[0]!.open.image.platform.system === "windows") steps.push(addWindowsThread(target, images), target.emulator.setLinuxFrom(address(LIBC)).then(() => true));
   const loads = [...images.values(), ...(library ? [library] : [])].flatMap((placed) => placed.load(target));
   return (await Promise.all([...steps, ...loads])).every(Boolean) ? linker.missing : null;
 }
@@ -74,7 +76,7 @@ function listFiles(files: readonly EmulatedFile[]): { count: number; bytes: Uint
 /** Writes in a file the addresses that the system would write there. */
 function linkFile(file: EmulatedFile, placed: Placed, linker: Linker, libc: OwnLibc | null): void {
   const { image } = file.open;
-  const addends = new Map(elfOf(image)!.relocations.filter(({ type, addend }) => addend !== 0n && WRITES_ADDRESS.has(type)).map(({ address, addend }) => [address, addend]));
+  const addends = new Map((elfOf(image)?.relocations ?? []).filter(({ type, addend }) => addend !== 0n && WRITES_ADDRESS.has(type)).map(({ address, addend }) => [address, addend]));
   for (const { slot, to } of linker.replaced(file)) placed.write(slot, to);
   for (const { slot, resolver } of image.choices) {
     const found = file.chosen.get(resolver);
@@ -83,8 +85,9 @@ function linkFile(file: EmulatedFile, placed: Placed, linker: Linker, libc: OwnL
   for (const each of image.imports) {
     if (each.slots.length === 0) continue;
     const data = each.kind === "function" ? undefined : libc?.data.get(each.name);
-    // The code asks if an optional import exists. When nobody has it, it does not.
-    const to = linker.find(each)?.at ?? (data ? data.address + LIBC : each.optional && !libc?.functions.has(each.name) ? 0n : linker.addMissing(each));
+    // The code asks if an optional import exists. When nobody has it, it does not. In a PE file, it is one that the program looks for at the first call.
+    const isAsked = each.optional && image.details.format === "elf";
+    const to = linker.find(each)?.at ?? (data ? data.address + LIBC : isAsked && !libc?.functions.has(each.name) ? 0n : linker.addMissing(each));
     for (const slot of each.slots) placed.write(slot, to + (addends.get(slot) ?? 0n));
   }
   for (const { slot, kind, offset, name } of image.threadSlots) {
@@ -101,7 +104,7 @@ function linkFile(file: EmulatedFile, placed: Placed, linker: Linker, libc: OwnL
 }
 
 /** The bytes of an image as the system has them after it loads the image, `base` after its own addresses. */
-class Placed {
+export class Placed {
   private readonly parts: { address: Address; bytes: Uint8Array }[];
   /** For places that the file has no bytes for. */
   private readonly late: { address: Address; bytes: Uint8Array }[] = [];
