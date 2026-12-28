@@ -32,6 +32,8 @@ export interface Convention extends Omit<CallRegisters, "changedMask"> {
   stackStart?: number;
   /** The caller says where to write a result of this type, in the first argument. */
   returnsInMemory?(type: Typed): boolean;
+  /** The caller gives the address of an argument of this type, and not its value. */
+  takesAddress?(type: Typed): boolean;
   /** What the types of a function say. `argumentsOf` also knows what the debug information says. */
   layout(signature: Signature): Layout;
 }
@@ -44,7 +46,7 @@ export const C: Convention = {
 
 /** What they do on Windows, also with GCC. A record that does not fit in a register is behind a pointer. */
 export const WINDOWS: Convention = {
-  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32, returnsInMemory: isResultBehindPointer,
+  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32, returnsInMemory: isResultBehindPointer, takesAddress: isBehindPointer,
   layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows), results: resultsOnWindows(signature) }),
 };
 
@@ -124,7 +126,9 @@ function argumentShape(type: Typed | null): ArgumentShape | null {
   return shape.name === "long double" ? { kind: "memory", words, align: size } : { kind: "float" };
 }
 
-const isBehindPointer = (type: Typed) => ![1, 2, 4, WORD].includes(sizeOfTyped(type) ?? WORD);
+function isBehindPointer(type: Typed): boolean {
+  return ![1, 2, 4, WORD].includes(sizeOfTyped(type) ?? WORD);
+}
 
 /** A vector such as `__m128` is an array for the compiler, and nothing else that a function returns is one. */
 const isVector = (type: Typed) => shapeOfTyped(type)?.kind === "array";

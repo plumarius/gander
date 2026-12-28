@@ -46,6 +46,12 @@ test("a negative number has its sign when the name of the function says it, and 
   expect(callsIn(exports, "all")).toEqual(["arg1", "?, 1", "0x80070057, -5", "-2, 7"]);
 });
 
+test("the place for a large result is an argument of the calls to a function without a name, and not a part of a format", () => {
+  const relay = codeOf(exports, "start").calls.map(({ to }) => (to.kind === "function" ? exports.names.ofFunction(to.address) : ""));
+  expect(callsIn(exports, "start")).toEqual(["arg1, &var_30, 5", "arg1, &var_50, 6"]);
+  expect(relay.map((name) => callsIn(exports, name))).toEqual([["arg1, arg3"], ['u64[arg1], "%d", u32(arg3)']]);
+});
+
 test("the size of a large frame in rax is not an argument, and the arguments are still there after the call that gets it", () => {
   expect(callsIn(library, "again")).toEqual(["", ""]);
   expect(new ParametersReader(library).of(codeOf(library, "large").address)).toEqual({ registers: [RCX], isVariadic: false });

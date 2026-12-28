@@ -4,6 +4,7 @@ import { openDecoder } from "../../decoder/index.ts";
 import { startEmulator } from "../../emulator/index.ts";
 import { loadImage, readDebugInfo } from "../../loaders/index.ts";
 import { analyzeImage, type OpenImage } from "../openImage.ts";
+import { loadFile } from "../storage/loadFile.ts";
 import { parseArgument } from "./argument.ts";
 import { Emulation, type EmulationOptions } from "./emulation.ts";
 import { ProgramFiles } from "./programFiles.ts";
@@ -66,6 +67,19 @@ emulatorTest("the name of a function says where its arguments go and what its re
   expect((await emulate("half", ["3", "2"], {}, exports)).result).toBe("3.5");
   expect((await emulate("check", ["1"], {}, exports)).result).toBe("-2147024809 (0x80070057)");
   expect((await emulate("check", ["0"], {}, exports)).result).toBe("-3");
+});
+
+emulatorTest("a large result needs a place, and a vector its address", async () => {
+  const path = join(FIXTURES, "shapes.dll"); // built from shapes.cpp
+  const bytes = await Bun.file(path).bytes();
+  const loaded = await loadFile(path, bytes);
+  if (loaded.kind !== "loaded") throw new Error(loaded.reason);
+  const symbols = loaded.image.symbols.map((symbol) => (symbol.sourceName === "Shape::next" ? { ...symbol, name: "?next@@YAHT__m128@@@Z" } : symbol));
+  const shapes = analyzeImage(await openDecoder(), { ...loaded.image, symbols }, await readDebugInfo(loaded.image, bytes), bytes);
+  const shape = "bytes:00000000000000000700000008000000";
+  await expect(emulate("Shape::copyTo", [shape, "zeros:8"], {}, shapes)).rejects.toThrow("it needs 3 arguments: this, the place for the result, argument 3");
+  expect((await emulate("Shape::copyTo", [shape, "zeros:32", "zeros:8"], {}, shapes)).changes).toEqual(["the place for the result = 0x8", "the place for the result+0x18 = 0x7", "argument 3 = 0x7"]);
+  expect((await emulate("Shape::next", [shape], {}, shapes)).result).toBe("10");
 });
 
 emulatorTest("what has no room ends as on Windows", async () => {

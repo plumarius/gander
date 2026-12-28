@@ -5,7 +5,7 @@ import { describePointer } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
 import { isLikeCode } from "../values/integerText.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import { conventionAt } from "./convention.ts";
+import { conventionAt, resultPlaceOf } from "./convention.ts";
 import { type Expression, expressionText, numberText } from "./expression.ts";
 import type { Expressions } from "./expressions.ts";
 import { ParametersReader } from "./parametersRead.ts";
@@ -27,13 +27,15 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
   const inRegister = (register: number, at: Address, type: Typed | null) =>
     argumentText(expressions.ofRegister(register, at, (type && sizeOfTyped(type)) || WORD), type) ?? nameOfRegister(register);
   /** The arguments that a text such as `"%s: %d"` asks for. */
-  const afterFormat = ({ name, parameters: { length: parameters } }: Signature["function"], known: Step["arguments"], at: Address): string[] => {
+  const afterFormat = (signature: Signature, known: Step["arguments"], at: Address): string[] => {
+    const { name, parameters } = signature.function;
     const source = known.at(-1)?.value.source;
     const format = source?.kind === "globalAddress" ? describePointer(open, source.at) : null;
     const asked = format?.kind === "string" ? (name?.includes("scanf") ? inputsIn(format.text) : formatsIn(format.text)) : [];
     if (asked.length === 0) return [MORE];
-    const { arguments: registers, byPosition } = conventionAt(open, null);
-    const free = registers.slice(byPosition ? parameters : known.length);
+    const convention = conventionAt(open, null);
+    const { arguments: registers, byPosition } = convention;
+    const free = registers.slice((byPosition ? parameters.length : known.length) + Number(resultPlaceOf(signature, convention) !== null));
     return asked.map((isFloat) => {
       const register = isFloat && !byPosition ? undefined : free.shift();
       return isFloat || register === undefined ? NOT_KNOWN : inRegister(register, at, null);
@@ -56,7 +58,7 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
       return isNext ? placed.shift()!.text : NOT_KNOWN;
     });
     const texts = placed.length > 0 ? inOrder : all; // an argument in several registers has several places
-    return signature.function.variadic ? [...texts, ...afterFormat(signature.function, known, at)] : texts;
+    return signature.function.variadic ? [...texts, ...afterFormat(signature, known, at)] : texts;
   };
 
   /** The ones that a function with `...` gets. The others can have anything, because it keeps all of them. */

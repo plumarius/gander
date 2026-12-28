@@ -80,4 +80,35 @@ test("functions with equal code can be at one address, and then their names must
   };
   expect(await withOther("?other@@YAHPEAUPoint@@AEBU1@@Z")).toBe("int other(Point *, const Point &)"); // the first name in order
   expect(await withOther("?other@@YAHPEAUPoint@@@Z")).toBeNull();
+  expect(await withOther("written_in_c")).toBeNull();
+});
+
+test("the constructor of a class with a virtual base gets a number that its name does not say", async () => {
+  const isPlaced = async (table: string) => {
+    const { signatures, names } = await openShapes((symbols) => [
+      ...symbols.map((symbol) => (symbol.sourceName === "Shape::add" ? { ...symbol, name: "??0?$Stream@D@@QEAA@PEAD@Z", sourceName: "Stream<char>::Stream<char>" } : symbol)),
+      { ...symbols.find(({ kind }) => kind === "data")!, name: table, sourceName: "table" },
+    ]);
+    const [start] = names.find("Stream<char>::Stream<char>");
+    expect(signatures.textAt(start!)).toBe("void Stream<char>::Stream<char>(Stream<char> *this, char *)");
+    return signatures.at(start!) !== null;
+  };
+  expect(await isPlaced("??_8?$Stream@D@@7B@")).toBe(false);
+  expect(await isPlaced("??_8?$Other@D@@7B@")).toBe(true);
+});
+
+test("the brackets of a pointer to an array are there also when the array is `const`", async () => {
+  const { signatures } = await openShapes();
+  expect(signatures.textOfImport(imported("?print@@YAXAEAY05$$CBDQEAY03$$CBH@Z", "tables.dll"))).toBe("void ?print@@YAXAEAY05$$CBDQEAY03$$CBH@Z(const char (&)[6], const int (*const)[4])");
+});
+
+test("what somebody declared goes before the name, also for the stub of an import", async () => {
+  const open = await openShapes();
+  const start = open.names.find("Shape::add")[0]!;
+  const named = open.signatures.at(start)!;
+  const declared = { ...named.function, variadic: true };
+  open.declarations.replace("test", { functions: new Map([[start, { by: "agent", function: declared }]]), headers: new Map(), types: named.types, written: new Set() });
+  expect(open.signatures.textAt(start)).toBe("int Shape::add(Point *, const Point &, ...)");
+  open.functions.importAt = () => imported("?find@Table@@QEBAPEBDH@Z", "tables.dll");
+  expect(open.signatures.at(start)!.origin).toBe("agent");
 });

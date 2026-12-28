@@ -99,10 +99,10 @@ export class NamedRecords {
     const { scope, isVirtual, isForBase, prototype: { proof, hasResultPlace, parameters } } = named;
     const { arguments: registers, byPosition } = conventionAt(this.open, start);
     const index = registers.indexOf(register);
-    if (isForBase && index > 0) return false;
+    if ((isForBase || hasResultPlace === "afterObject") && index > 0) return false;
     const objects = scope === "" || proof === "static" ? [0] : isVirtual || proof !== null ? [1] : [0, 1];
     const canHavePlace = () => proof !== "constructor" && this.canHaveHiddenPlace(start, flow);
-    const places = hasResultPlace !== null ? [Number(hasResultPlace)] : canHavePlace() ? [0, 1] : [0];
+    const places = hasResultPlace === "afterObject" ? [0] : hasResultPlace !== null ? [Number(hasResultPlace)] : canHavePlace() ? [0, 1] : [0];
     return places.every((place) => objects.every((object) => {
       // The compiler of Microsoft has the place for the result after the object, and GCC before it, also on Windows.
       const [ofObject, ofPlace] = hasResultPlace !== null ? [0, object] : [place, 0];
@@ -169,6 +169,7 @@ function parameterAt(texts: readonly string[], index: number): string | null {
 function firstParameter({ scope, isVirtual, prototype, isForBase }: Named, flow: ValueFlow, registers: readonly Register[], byPosition: boolean, canHaveHiddenPlace: boolean): { object: number | null; parameter: number | null } | null {
   const object = scope === "" || prototype?.proof === "static" ? null : 0;
   // Only names of Microsoft say it, and there the place for the result comes after the object.
+  if (prototype?.hasResultPlace === "afterObject") return { object, parameter: null };
   if (prototype && prototype.hasResultPlace !== null) return { object, parameter: Number(object !== null) + Number(prototype.hasResultPlace) };
   const texts = prototype?.parameters;
   const count = byPosition ? texts?.length ?? null : texts?.every((text) => IN_REGISTER.test(text) || IN_VECTOR.test(text)) ? texts.filter((text) => IN_REGISTER.test(text)).length : null;

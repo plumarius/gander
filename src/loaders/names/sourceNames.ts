@@ -34,8 +34,11 @@ export interface Prototype {
    * "static": it has no object. null: the name does not prove it.
    */
   proof: "constructor" | "method" | "static" | null;
-  /** The caller gives a place for the result. null: the name does not say it. */
-  hasResultPlace: boolean | null;
+  /**
+   * The caller gives a place for the result. null: the name does not say it.
+   * "afterObject": it does not say it either, but only the parameters after the object can be in two places.
+   */
+  hasResultPlace: boolean | "afterObject" | null;
   /** The types of the parameters, as C++ writes them. */
   parameters: readonly string[];
 }
@@ -47,7 +50,7 @@ export function readPrototypes(names: readonly string[]): Map<string, Prototype>
     // `[](auto &item) {}`: LLVM and GCC do not agree on what the short names in the rest of the symbol mean.
     if (/ [<>]|->|operator|'lambda/.test(text)) return [];
     const [scope, proof, place, parameters] = (name.startsWith("?") ? asOthers(text) : text).split("\n") as [string, string, string, string];
-    return [[name, { scope, proof: PROOFS[proof] ?? null, hasResultPlace: place === "" ? null : place === "y", parameters: splitParameters(parameters) }] as const];
+    return [[name, { scope, proof: PROOFS[proof] ?? null, hasResultPlace: place === "" ? null : place === "?" ? "afterObject" : place === "y", parameters: splitParameters(parameters) }] as const];
   }));
 }
 

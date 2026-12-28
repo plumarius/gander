@@ -40,7 +40,7 @@ export class Signatures {
   ) {
     this.ofLibc = new Map(libc?.functions.map((entry) => [entry.name!, entry]));
     this.isFromLibc = findLibcImports(imports);
-    this.named = new NameSignatures(symbols);
+    this.named = new NameSignatures(symbols, imports);
   }
 
   /**
@@ -65,7 +65,7 @@ export class Signatures {
     if (known) return { origin: "debugInfo", function: { ...known, name: this.names.given(start) ?? known.name }, types: this.debug.types };
     const imported = this.functions.importAt(start);
     // Who declared it could read the name too.
-    return (imported ? this.findImport(imported) : this.ofKnown(start)) ?? declared ?? withName(this.named.at(start), () => this.names.ofFunction(start));
+    return (imported ? this.describedImport(imported) : this.ofKnown(start)) ?? declared ?? (imported ? this.namedImport(imported) : withName(this.named.at(start), () => this.names.ofFunction(start)));
   }
 
   /** What the user, an agent or a header said. ADR 0003 has the order of the sources. */
@@ -80,12 +80,20 @@ export class Signatures {
   }
 
   private findImport(imported: Import): FoundSignature | null {
+    return this.describedImport(imported) ?? this.namedImport(imported);
+  }
+
+  private namedImport({ name, sourceName }: Import): NameSignature | null {
+    return withName(this.named.of(name), () => sourceName);
+  }
+
+  private describedImport(imported: Import): Signature | null {
     const { name } = imported;
     const found = this.isFromLibc(imported) ? this.inLibc(name, name) : null;
     if (found) return found;
     const { headers, types } = this.declarations.described;
     const known = headers.get(name);
-    return known ? { origin: "header", function: { ...known, name }, types: types! } : withName(this.named.of(name), () => imported.sourceName);
+    return known ? { origin: "header", function: { ...known, name }, types: types! } : null;
   }
 
   /** The one of a function of libc that is inside the program. */

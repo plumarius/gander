@@ -210,9 +210,10 @@ std::string readName(string_view name) {
 
 bool isStructor(const ms::SymbolNode &symbol) { return symbol.Name->getUnqualifiedIdentifier()->kind() == ms::NodeKind::StructorIdentifier; }
 
-/// The source says `auto`, and the compiler found the type. The name has a mark for it, or no result, as the one of a constructor.
+/// The source says `auto`, and the compiler found the type. The name has one of two marks for it, or no result, as the one of a constructor.
 bool hasUnknownResult(const ms::SymbolNode &symbol, const ms::TypeNode *result) {
   if (!result) return !isStructor(symbol);
+  if (result->kind() == ms::NodeKind::Custom) return true; // `?A?<auto>@@`, which lambdas have
   if (result->kind() != ms::NodeKind::PrimitiveType) return false;
   auto kind = static_cast<const ms::PrimitiveTypeNode *>(result)->PrimKind;
   return kind == ms::PrimitiveKind::Auto || kind == ms::PrimitiveKind::DecltypeAuto;
@@ -223,6 +224,8 @@ bool hasUnknownResult(const ms::SymbolNode &symbol, const ms::TypeNode *result) 
 const char *resultPlace(const ms::SymbolNode &symbol, const ms::FunctionSignatureNode &function, bool isMethod) {
   auto *result = function.ReturnType;
   if (hasUnknownResult(symbol, result)) return "";
+  // A pointer to a member has from 4 to 24 bytes, and the bases of its class decide how many.
+  if (result && result->kind() == ms::NodeKind::PointerType && static_cast<const ms::PointerTypeNode *>(result)->ClassParent) return "";
   if (!result || result->kind() != ms::NodeKind::TagType || static_cast<const ms::TagTypeNode *>(result)->Tag == ms::TagKind::Enum) return "n";
   std::string type = result->toString(SHORT);
   if (type.size() > 3 && type.compare(0, 3, "__m") == 0 && isdigit(static_cast<unsigned char>(type[3]))) return "n";
@@ -297,7 +300,7 @@ std::string readSignature(const std::string &name) {
   return found.size() > LONGEST ? "" : found;
 }
 
-/// As `readPrototype`, for a name of Microsoft, which always says if there is an object.
+/// As `readPrototype`, for a name of Microsoft, which always says if there is an object. `?`: only the place of the object is known.
 std::string readMicrosoftPrototype(string_view name) {
   ms::Demangler demangler;
   ms::SymbolNode *symbol = parseMicrosoft(demangler, name);
@@ -307,7 +310,7 @@ std::string readMicrosoftPrototype(string_view name) {
   std::string found = scopeOf(*symbol);
   bool isMethod = isMethodOf(*function);
   std::string place = resultPlace(*symbol, *function, isMethod);
-  if (isMethod && place.empty()) return ""; // its parameters can be in two places
+  if (isMethod && place.empty()) place = "?";
   found += isStructor(*symbol) ? "\nc" : isMethod ? "\nq" : "\ns";
   found += "\n" + place + "\n(";
   if (function->Params) found += function->Params->toString(SHORT);

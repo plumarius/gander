@@ -5,7 +5,7 @@ import { readAll } from "./sourceNames.ts";
 export interface NamedSignature {
   /** It is the first of the parameters. */
   hasObject: boolean;
-  /** The caller gives a place for the result, after the object. null: the size of the result decides it, and the name does not say the size. */
+  /** The caller gives a place for the result, after the object. null: the type or the size of the result decides it, and the name does not say it. */
   hasResultPlace: boolean | null;
   /** null: nothing. */
   returns: TypeId | null;
@@ -20,11 +20,11 @@ const CLASS = 0x13;
 const NO_TAG = 0;
 
 /** On Windows, where a `long` has 4 bytes. */
-const NUMBERS: Record<string, [size: number, format: NumberFormat, name?: string]> = {
+const NUMBERS = new Map<string, [size: number, format: NumberFormat, name?: string]>(Object.entries({
   bool: [1, "boolean"], char: [1, "character"], "signed char": [1, "signed"], "unsigned char": [1, "unsigned"], char8_t: [1, "character"], char16_t: [2, "character"], char32_t: [4, "character"],
   wchar_t: [2, "character"], short: [2, "signed"], "unsigned short": [2, "unsigned"], int: [4, "signed"], "unsigned int": [4, "unsigned"], long: [4, "signed"], "unsigned long": [4, "unsigned"],
   __int64: [8, "signed", "long long"], "unsigned __int64": [8, "unsigned", "unsigned long long"], float: [4, "float"], double: [8, "float"], "long double": [8, "float"],
-};
+}));
 /** The compiler knows these, and they go in registers of their own: `__m128`, `__m256i` or `__m512d`. */
 const VECTOR = /^__m(128|256|512)/;
 const SMALL_VECTOR = "__m64";
@@ -62,7 +62,8 @@ class TypeReader {
       case "const": case "volatile": return this.add({ kind: "qualified", qualifier: word, of: this.type() });
       case "pointer": return this.add({ kind: "pointer", syntax: rest as "*", of: this.type() });
       case "array": return this.add({ kind: "array", of: this.type(), counts: rest.split(" ").map((count) => (/^\d+$/.test(count) ? BigInt(count) : null)) });
-      case "enum": return this.add({ kind: "enum", name: rest, size: 4n, declared: null, values: [] });
+      // The name has the same letter for one of 1 byte and for one of 8.
+      case "enum": return this.add({ kind: "enum", name: rest, size: null, declared: null, values: [] });
       case "class": return this.classOf(rest);
       case "other": return this.add({ kind: "other", name: rest, tag: NO_TAG });
       case "function": {
@@ -73,7 +74,7 @@ class TypeReader {
         return this.add({ kind: "function", returns, parameters, variadic: more !== undefined });
       }
     }
-    const [size, format, name = line] = NUMBERS[line] ?? [];
+    const [size, format, name = line] = NUMBERS.get(line) ?? [];
     return this.add(size === undefined ? { kind: "other", name: line, tag: NO_TAG } : { kind: "number", name, size: BigInt(size), format: format! });
   }
 

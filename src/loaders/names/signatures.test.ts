@@ -32,12 +32,14 @@ test("a name does not always say if the caller gives a place for the result", ()
   expect(read("?mix@Shape@@SA?AUPoint@@MPEAV1@PEAU2@@Z")).toMatchObject({ hasResultPlace: null, returns: "Point", parameters: ["float", "* of Shape", "* of Point"] }); // a small one is in rax
   // The source says `auto`.
   expect(read("??$as@UBox@@@Shape@@QEBA?A_PXZ")).toMatchObject({ hasResultPlace: null, returns: "auto" });
+  expect(read("??R<lambda_1>@@QEBA?A?<auto>@@H@Z")).toMatchObject({ hasResultPlace: null, parameters: ["* of const of <lambda_1>", "int"] });
+  expect(read("?slot@Shape@@QEAAP81@EAAXXZH@Z")).toMatchObject({ hasResultPlace: null, returns: "void (__cdecl Shape::*)(void)" }); // from 8 to 24 bytes
   expect(read("?create@Shape@@QEBA@AEBUBox@@@Z")).toMatchObject({ hasResultPlace: null, returns: "auto", parameters: ["* of const of Shape", "& of const of Box"] });
 });
 
 test("other names have no signature, also damaged ones", () => {
   // The third one moves the object first, and the fourth one has another convention.
-  for (const name of ["main", "_ZN5Shape4growEv", "?area@Square@@W7EBAHXZ", "?g@@YQXN@Z", "?count@@3HA", "??_7Square@@6B@", "?", "?area@Shape@@UEBAHXZmore", "?f@@YA?AUA\nint@@XZ", `?f@@YAX${"PEA".repeat(100_000)}H@Z`]) expect(readSignature(name)).toBeNull();
+  for (const name of ["main", "_ZN5Shape4growEv", "?area@Square@@W7EBAHXZ", "?g@@YQXN@Z", "?count@@3HA", "??_7Square@@6B@", "?", "?area@Shape@@UEBAHXZmore", "?f@@YA?AUA\nint@@XZ", "?f@@YAXUA\nconstructor@@H@Z", `?f@@YAX${"PEA".repeat(100_000)}H@Z`]) expect(readSignature(name)).toBeNull();
   // Each parameter has the one before two times.
   const huge = `?f@@YAX${Array.from({ length: 9 }, (_, i) => (i === 0 ? "PEAH" : `P6AX${`${i - 1}`.repeat(9)}@Z`)).join("")}@Z`;
   expect(readSignature(huge)).toBeNull();

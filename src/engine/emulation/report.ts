@@ -7,6 +7,7 @@ import { isLikeCode } from "../values/integerText.ts";
 import { type Shape, shapeOf } from "../values/shape.ts";
 import { numberText } from "../values/simpleValue.ts";
 import { addressText, findPlace, meaningOf, nameIn, offsetText, stopText } from "./describe.ts";
+import { parametersToGive } from "./call.ts";
 import type { Emulation } from "./emulation.ts";
 import { libcNotes } from "./libcNotes.ts";
 import { integerOf } from "../run/integers.ts";
@@ -55,7 +56,8 @@ export async function describeEmulation(open: OpenImage, start: Address, emulati
   const changes: Change[] = [];
   const at = await findPlace(emulation, registerValue(registers, "rip"), registerValue(registers, "rsp"));
   const result = emulation.stop.kind === "returned" ? await resultText(open, start, emulation, registers) : null;
-  const parameters = open.signatures.at(start)?.function.parameters;
+  const signature = open.signatures.at(start);
+  const parameters = signature && parametersToGive(signature);
   for (const { argument, name: nameOf, at, bytes } of emulation.memory) {
     const name = nameOf(parameters?.[argument]?.name ?? `argument ${argument + 1}`);
     changes.push(...changesOf(open, emulation, name, bytes, (await emulation.target.read(at, bytes.length))!));
