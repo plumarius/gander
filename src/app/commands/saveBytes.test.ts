@@ -44,7 +44,10 @@ test("a file that gander cannot write is an error, and the program is never the 
 });
 
 test("the output can be a pipe", async () => {
-  expect((await gander("bytes", WRITES, "give_target", "--output", "/dev/stdout")).out).toStartWith(Buffer.from("48b82013000000000000c3", "hex").toString());
+  const file = join(folder, "piped.bin");
+  // Bun gives a socket to its programs, and Linux cannot open one as a file. The shell makes a pipe.
+  await Bun.spawn(["sh", "-c", '"$0" "$1" bytes "$2" give_target --output /dev/stdout | cat > "$3"', process.execPath, join(import.meta.dir, "../main.ts"), WRITES, file], { env: { ...process.env, XDG_CACHE_HOME: folder, XDG_DATA_HOME: folder } }).exited;
+  expect((await Bun.file(file).bytes()).toHex()).toStartWith("48b82013000000000000c3");
 });
 
 test("the memory goes on in the next mapping, when it starts where one ends", async () => {
