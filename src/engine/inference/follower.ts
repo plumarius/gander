@@ -4,7 +4,7 @@ import type { Call, CodeFunction } from "../discovery/function.ts";
 import { indexedReference } from "../discovery/numberReference.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import { argumentsOf, type Convention, conventionAt, type Placed, STACK_PROBE } from "./convention.ts";
+import { argumentsOf, type Convention, conventionAt, isStackProbe, type Placed, STACK_PROBE } from "./convention.ts";
 import { type Origin, originOf } from "./evidence.ts";
 import { inOrderOfRun, readGraph } from "./graph.ts";
 import { createNode, type Node, offsetOf, readGlobal, type Source } from "./node.ts";
@@ -13,7 +13,7 @@ import { RETURN_ADDRESS, stackRuleAt } from "./stackRule.ts";
 import { isShared, type SharedStack } from "./sharedStack.ts";
 import { isSameState, mergeStates, RBP, REGISTERS, RSP, slotOf, stackAfter, type State } from "./state.ts";
 import { pointedBy, sizeOfTyped } from "./typed.ts";
-import type { Step, ValueFlow } from "./valueFlow.ts";
+import type { History, Step, ValueFlow } from "./valueFlow.ts";
 
 /** Real functions need 5 or less. */
 const MAX_ROUNDS = 20;
@@ -38,7 +38,7 @@ export class Follower {
   private readonly saved = new Map<number, Register>();
   private readonly beforeCall = new Map<Node, Node>();
 
-  constructor(private readonly open: OpenImage, private readonly entry: CodeFunction, calls: readonly Call[], private readonly shared: SharedStack | null = null) {
+  constructor(private readonly open: OpenImage, private readonly entry: CodeFunction, calls: readonly Call[], private readonly shared: SharedStack | null = null, private readonly history: History | null = null) {
     this.convention = conventionAt(open, entry.address);
     for (const { from, to } of calls) {
       const signature = to.kind === "function" ? open.signatures.at(to.address) : to.kind === "import" ? open.signatures.ofImport(to.import) : null;
@@ -126,13 +126,14 @@ export class Follower {
     const { operation, access, writes, flow } = instruction;
     const operand = access ?? (operation.kind === "address" ? operation.of : null);
     const { signature, origin } = this.signatures.get(address) ?? {};
-    const convention = next && flow.kind === "call" && this.isProbe(next) ? STACK_PROBE : this.conventions.get(address) ?? this.convention;
+    const convention = next && flow.kind === "call" && isStackProbe(this.open, next) ? STACK_PROBE : this.conventions.get(address) ?? this.convention;
     const step: Step = {
       instruction, base: operand && operand.base !== null ? state.registers[operand.base]! : null, index: operand && operand.index !== null ? state.registers[operand.index]! : null,
       stack: state.registers[RSP]!, frame: state.registers[RBP]!,
       arguments: signature ? this.argumentsAt(state, argumentsOf(convention, signature)) : [],
     };
     this.steps.set(address, step);
+    this.history?.before.set(address, { nodes: [...state.registers], writtenBy: [...state.writtenBy] });
     const isKept = operation.kind === "store" && operation.from !== null && slotOf(state, operation.at) !== null;
     if (isKept) this.kept.add(state.registers[operation.from!]!);
     for (const register of registersRead(isKept ? { ...operation, from: null } : operation, operand)) this.read.add(state.registers[register]!);
@@ -145,6 +146,8 @@ export class Follower {
     const write = (register: Register, node: Node) => {
       state.registers[register] = node;
       state.writtenBy[register] = address;
+      const isRead = node.source.kind === "unknown" && this.nodes.get(`${address} slot`) === node; // from a place that others can write
+      if (isRead || this.nodes.get(`${address} ${register}`) === node) this.history?.madeBy.set(node, { at: address, register });
     };
     if (flow.kind === "call") {
       this.forgetWhatCallsWrite(state, step);
@@ -171,11 +174,6 @@ export class Follower {
       state.stack.set(slot, { value: value ?? this.node(`${address} stored`), writtenBy: address });
       if (value && value === this.start[operation.from!] && offsetOf(value) === null && !this.convention.changedByCalls.includes(operation.from!)) this.saved.set(slot, operation.from!);
     }
-  }
-
-  /** Only a function that got the size of its frame from a call subtracts a register from `rsp` right after it. */
-  private isProbe({ operation, writes, flow }: Instruction): boolean {
-    return this.open.image.platform.convention === "windows" && flow.kind === "next" && operation.kind === "other" && ((writes >> RSP) & 1) === 1;
   }
 
   /** The ones on the stack start where `rsp` is before the call. What the code did not write there itself is not one. */

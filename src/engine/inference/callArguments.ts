@@ -1,0 +1,103 @@
+import type { Address } from "../../shared/index.ts";
+import type { CallTarget, CodeFunction } from "../discovery/function.ts";
+import { describePointer } from "../listing/reference.ts";
+import type { OpenImage } from "../openImage.ts";
+import type { Signature } from "../signatures/signatures.ts";
+import { conventionAt } from "./convention.ts";
+import { type Expression, expressionText, numberText } from "./expression.ts";
+import type { Expressions } from "./expressions.ts";
+import { ParametersReader } from "./parametersRead.ts";
+import { shapeOfTyped, sizeOfTyped, type Typed } from "./typed.ts";
+import type { Step, ValueFlow } from "./valueFlow.ts";
+import { nameOfRegister } from "./variables.ts";
+
+const WORD = 8;
+/** gander does not know where the caller puts it: a number with a fraction, or a record in several registers. */
+const NOT_KNOWN = "?";
+const MORE = "...";
+
+/**
+ * What the program gives to each function that it calls, by the address of the call. The calls to a function that nothing says
+ * the parameters of are left out.
+ */
+export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueFlow, expressions: Expressions): Map<Address, readonly string[]> {
+  const reader = new ParametersReader(open);
+  const inRegister = (register: number, at: Address, type: Typed | null) =>
+    argumentText(expressions.ofRegister(register, at, (type && sizeOfTyped(type)) || WORD), type) ?? nameOfRegister(register);
+  /** The arguments that a text such as `"%s: %d"` asks for. */
+  const afterFormat = ({ name, parameters: { length: parameters } }: Signature["function"], known: Step["arguments"], at: Address): string[] => {
+    const source = known.at(-1)?.value.source;
+    const format = source?.kind === "globalAddress" ? describePointer(open, source.at) : null;
+    const asked = format?.kind === "string" ? (name?.includes("scanf") ? inputsIn(format.text) : formatsIn(format.text)) : [];
+    if (asked.length === 0) return [MORE];
+    const { arguments: registers, byPosition } = conventionAt(open, null);
+    const free = registers.slice(byPosition ? parameters : known.length);
+    return asked.map((isFloat) => {
+      const register = isFloat && !byPosition ? undefined : free.shift();
+      return isFloat || register === undefined ? NOT_KNOWN : inRegister(register, at, null);
+    });
+  };
+  const withSignature = (signature: Signature, { arguments: known }: Step, at: Address): string[] => {
+    const placed = known.map((argument) => {
+      const { place, type, value } = argument;
+      const isWide = "register" in place && type !== null && (sizeOfTyped(type) ?? 0) > WORD; // it has the first half
+      const text = isWide ? NOT_KNOWN : "register" in place ? inRegister(place.register, at, type) : argumentText(expressions.ofValue(value, at, (type && sizeOfTyped(type)) || WORD), type) ?? NOT_KNOWN;
+      return { argument, text };
+    });
+    const inOrder = placed.map(({ text }) => text);
+    const all = signature.function.parameters.map(({ name, type }) => {
+      const next = placed[0]?.argument;
+      const shape = type === null ? null : shapeOfTyped({ types: signature.types, id: type });
+      const isFloat = shape?.kind === "number" && shape.format === "float";
+      // On Windows a large record has no type here, because the register only has a pointer to it.
+      const isNext = next?.name === name && (next.type ? next.type.id === type : !isFloat);
+      return isNext ? placed.shift()!.text : NOT_KNOWN;
+    });
+    const texts = placed.length > 0 ? inOrder : all; // an argument in several registers has several places
+    return signature.function.variadic ? [...texts, ...afterFormat(signature.function, known, at)] : texts;
+  };
+
+  const found = new Map<Address, readonly string[]>();
+  for (const [at, to] of targetsOf(entry, flow)) {
+    const step = flow.steps.get(at);
+    if (!step) continue;
+    const signature = to.kind === "function" ? open.signatures.at(to.address) : to.kind === "import" ? open.signatures.ofImport(to.import) : null;
+    if (signature) {
+      found.set(at, withSignature(signature, step, at));
+      continue;
+    }
+    const parameters = to.kind === "function" ? reader.of(to.address) : null;
+    if (!parameters) continue;
+    // The others can have anything, because a function with `...` keeps all of them.
+    const count = parameters.isVariadic ? parameters.registers.findIndex((register) => register !== null && !expressions.isPrepared(register, at)) : -1;
+    const registers = count < 0 ? parameters.registers : parameters.registers.slice(0, count);
+    found.set(at, [...registers.map((register) => (register === null ? NOT_KNOWN : inRegister(register, at, null))), ...(parameters.isVariadic ? [MORE] : [])]);
+  }
+  return found;
+}
+
+/** true for each number with a fraction that a format of printf asks for, and false for each other argument. */
+function formatsIn(format: string): boolean[] {
+  const all = format.matchAll(/%[-+ #0']*(\*|\d+)?(?:\.(\*|\d+)?)?(?:hh|h|ll|l|z|j|t|L)?([a-zA-Z%])/g);
+  return [...all].flatMap(([, width, precision, kind]) => [...[width, precision].filter((text) => text === "*").map(() => false), ...(kind === "%" || kind === "m" ? [] : [/[aAeEfFgG]/.test(kind!)])]);
+}
+
+/** The same for scanf: a pointer for each value that it keeps. */
+function inputsIn(format: string): boolean[] {
+  const all = format.matchAll(/%(\*)?m?\d*(?:hh|h|ll|l|z|j|t|L)?(?:\[\^?\]?[^\]]*\]|([a-zA-Z%]))/g);
+  return [...all].flatMap(([, star, kind]) => (star || kind === "%" ? [] : [false]));
+}
+
+/** What each call goes to, also through a register when it can only be one function. */
+export function targetsOf({ calls }: CodeFunction, { called }: ValueFlow): Map<Address, CallTarget> {
+  const targets = new Map(calls.map(({ from, to }) => [from, to]));
+  for (const [at, { targets: [first, ...others], canChange }] of called) if (first && others.length === 0 && !canChange) targets.set(at, first);
+  return targets;
+}
+
+/** With the sign that the type says. */
+function argumentText(expression: Expression | null, type: Typed | null): string | null {
+  if (expression?.kind !== "number" || !type) return expression && expressionText(expression);
+  const shape = shapeOfTyped(type);
+  return numberText(shape?.kind === "number" && shape.format === "signed" ? BigInt.asIntN(Number(shape.size ?? WORD) * 8, expression.value) : expression.value);
+}

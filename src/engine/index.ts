@@ -23,6 +23,7 @@ export { type Block, findBlocks } from "./listing/blocks.ts";
 export { lettersIn } from "./listing/letters.ts";
 export { codeTextsNote } from "./texts/codeTexts.ts";
 export type { Called } from "./inference/called.ts";
+export { conditionText } from "./inference/conditions.ts";
 export { createListing, type ListingRow } from "./listing/listing.ts";
 export { ENDS_OF_LISTING, findRow, orderInListing } from "./listing/rowOrder.ts";
 export type { ClassInfo } from "./classes/readClasses.ts";

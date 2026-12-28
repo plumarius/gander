@@ -1,4 +1,4 @@
-import type { Register } from "../../decoder/index.ts";
+import type { Instruction, Register } from "../../decoder/index.ts";
 import type { Place } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { OpenImage } from "../openImage.ts";
@@ -50,6 +50,13 @@ export const WINDOWS: Convention = {
 
 /** `__chkstk`, which touches the pages of a large frame. It takes the size in rax, and changes nothing that the function has. */
 export const STACK_PROBE: Convention = { ...WINDOWS, arguments: [], changedByCalls: [10, 11], result: null };
+
+const RSP = 4;
+
+/** Only a function that got the size of its frame from a call subtracts a register from `rsp` right after it. `next` is the instruction after the call. */
+export function isStackProbe({ image }: Pick<OpenImage, "image">, { operation, writes, flow }: Instruction): boolean {
+  return image.platform.convention === "windows" && flow.kind === "next" && operation.kind === "other" && ((writes >> RSP) & 1) === 1;
+}
 
 const CONVENTIONS = { goRegisters: GO_REGISTERS, goStack: GO_STACK };
 const CONVENTIONS_OF_C = { systemV: C, windows: WINDOWS };

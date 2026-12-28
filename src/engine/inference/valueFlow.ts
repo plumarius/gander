@@ -17,6 +17,17 @@ export interface Step {
   arguments: readonly (Placed & { value: Node; writtenBy: Address | null })[];
 }
 
+/** `writtenBy`: the last instruction that wrote each one. null: it depends on the path, or none did. */
+export interface Registers { nodes: readonly Node[]; writtenBy: readonly (Address | null)[] }
+
+/** To say what a value is in words. It has much more data than the rest, so only who asks for it gets it. */
+export interface History {
+  /** The registers before each instruction. */
+  before: Map<Address, Registers>;
+  /** The instruction that computes, loads or gives each value first, and where it puts it. */
+  madeBy: Map<Node, { at: Address; register: Register }>;
+}
+
 export interface ValueFlow {
   steps: ReadonlyMap<Address, Step>;
   /** In the order in which the code makes them. */

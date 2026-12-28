@@ -8,6 +8,7 @@ the options of one with examples. Each topic has one more page,
 such as `gander skill run`. Read it before you do more than its examples here:
 
 - `names`: programs in C++, Rust or Go, static programs, and tables with the names of functions
+- `values`: what `socket()`, `arg1` and `u32(...)` mean in notes
 - `libraries`: which file and function each import is, also in a firmware image
 - `crash`: start from a log of ASan, gdb, systemd or the kernel, or from a core dump
 - `emulate`: run one function alone. What each answer means
@@ -42,14 +43,14 @@ A line of code has the address, the instruction and notes after `;`:
 
 ```
 0x1869  mov edi, dword ptr [r14 + 4]        ; addrinfo->ai_family; domain
-0x1875  call 0x1a10                         ; import socket
+0x1875  call 0x1a10                         ; import socket(addrinfo->ai_family, ...)
+0x187e  js 0x1860                           ; if socket() < 0
 ```
 
 The first line reads the member `ai_family` and prepares the parameter `domain` of the next call. A line without a note
 only means that gander does not know more. A number that is text says it, as in `cmp al, 0x6f  ; 'o'`.
 `0x5637d8 (sockets.used)` is an address inside of a variable: a member or an element when the file has its type, and `sockets+0x8` when not.
-`table[...]` is an element that the code chooses with an index. `table-0x8[...]` counts from 8 bytes before `table`.
-A plain number such as `mov eax, 0x4000000` gets no such name: it can be inside a variable by chance.
+`table[...]` is an element that the code chooses with an index.
 
 `case 3, 5..7` says which values of a `switch` get to that place, and `default` is where others go. `case 3 of 0x1639` says which jump. With `switch with 9 cases (inferred)` the last can be wrong.
 

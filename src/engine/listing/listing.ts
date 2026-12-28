@@ -3,6 +3,7 @@ import type { SourceLine } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { DiscoveredFunction } from "../discovery/function.ts";
 import { describeValues, type Meaning } from "../inference/describeValues.ts";
+import type { JumpCondition } from "../inference/conditions.ts";
 import type { OpenImage } from "../openImage.ts";
 import { type CodeText, findCodeTexts } from "../texts/findCodeTexts.ts";
 import { type Block, findBlocks } from "./blocks.ts";
@@ -27,6 +28,10 @@ export type ListingRow =
     neverReturns: boolean;
     /** null: the types do not say anything about it. */
     meaning: Meaning | null;
+    /** What must be true for a conditional jump to happen. null: it is no such jump, or gander has no words for it. */
+    condition: JumpCondition | null;
+    /** What a call gives to the function, in order. null: it is no call, or nothing says what the function takes. */
+    arguments: readonly string[] | null;
     /** Those that start in it, when the code compares or writes a text with numbers. */
     texts: readonly CodeText[];
     /** How many bytes the function has on the stack before it. null: not known, as after `alloca`. */
@@ -79,6 +84,8 @@ export function createListing(open: OpenImage, entry: DiscoveredFunction): Listi
       source: debug.lines.at(address),
       neverReturns: lastCalls.has(address),
       meaning: values?.meanings.get(address) ?? null,
+      condition: values?.conditions.get(address) ?? null,
+      arguments: values?.arguments.get(address) ?? null,
       texts: texts.get(address) ?? [],
       depth: values?.depths.get(address) ?? null,
       comment: commentAt(address),

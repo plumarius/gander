@@ -1,4 +1,4 @@
-import { casesText, codeTextsNote, type Correction, lettersIn, type ListingLine, type Reference, referenceText } from "../../engine/index.ts";
+import { casesText, codeTextsNote, conditionText, type Correction, lettersIn, type ListingLine, type Reference, referenceText } from "../../engine/index.ts";
 import { hex } from "../../shared/index.ts";
 import type { Workspace } from "../model/workspace.ts";
 import { theme } from "../theme.ts";
@@ -87,11 +87,13 @@ function renderInstruction(row: ListingLine & { kind: "instruction" }, workspace
           {inOperands ? <ReferenceText kind={reference.kind} text={nameOf(reference)} onFollow={follow} /> : null}
         </Operands>
       </box>
+      {row.condition ? <text fg={theme.muted} wrapMode="none" truncate flexShrink={1} paddingRight={2}>{`if ${conditionText(row.condition)}`}</text> : null}
       {meaning ? <text fg={meaning.from === null ? theme.muted : theme.dim} wrapMode="none" flexShrink={0}>{describeMeaning(row, reference !== null && !inOperands)}</text> : null}
       {reference && !inOperands ? <ReferenceText kind={reference.kind} text={referenceText(reference)} onFollow={follow} /> : null}
+      {row.arguments ? <text fg={theme.muted} wrapMode="none" truncate flexShrink={1} paddingRight={2}>{`(${row.arguments.join(", ")})`}</text> : null}
       {number ? <box flexShrink={0} paddingLeft={2}><ReferenceText kind={number.kind} text={referenceText(number)} onFollow={numberGoesTo && (() => workspace.open(numberGoesTo))} /></box> : null}
       {letters ? <text fg={theme.data} wrapMode="none" flexShrink={0} paddingLeft={meaning || (reference && !inOperands) ? 2 : 0} paddingRight={2}>{letters}</text> : null}
-      {row.neverReturns && !row.corrected.some(isAboutReturns) ? <text fg={theme.dim} wrapMode="none" flexShrink={0} paddingLeft={reference && !inOperands ? 2 : 0} paddingRight={2}>never returns</text> : null}
+      {row.neverReturns && !row.corrected.some(isAboutReturns) ? <text fg={theme.dim} wrapMode="none" flexShrink={0} paddingLeft={reference && !inOperands && !row.arguments ? 2 : 0} paddingRight={2}>never returns</text> : null}
     </>
   );
 }
@@ -104,11 +106,12 @@ function describeMeaning({ meaning }: ListingLine & { kind: "instruction" }, has
 }
 
 /** The line of the source, when it is not the one of the row before. */
-function renderSource({ source, comment, reference, target, meaning }: ListingLine & { kind: "instruction" }, before: ListingLine | undefined) {
+function renderSource({ source, comment, reference, target, meaning, condition, arguments: given }: ListingLine & { kind: "instruction" }, before: ListingLine | undefined) {
   const lineBefore = before?.kind === "instruction" ? before.source : null;
   if (!source || (source.line === lineBefore?.line && source.file === lineBefore.file)) return null;
-  const isFirst = comment === null && meaning === null && (reference === null || target !== null);
-  return <text fg={theme.dim} wrapMode="none" flexShrink={0} paddingLeft={isFirst ? 0 : 2}>{`${baseName(source.file)}:${source.line}`}</text>;
+  const isFirst = comment === null && ((meaning === null && (reference === null || target !== null)) || condition !== null || given !== null);
+  // It is the first to give its place away in a narrow panel.
+  return <text fg={theme.dim} wrapMode="none" truncate flexShrink={100} paddingLeft={isFirst ? 0 : 2}>{`${baseName(source.file)}:${source.line}`}</text>;
 }
 
 /** The color says that it is an import. */

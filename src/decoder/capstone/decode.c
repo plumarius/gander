@@ -9,8 +9,10 @@ enum { HAS_TARGET = 1, HAS_MEMORY = 2, WRITES_MEMORY = 4, WRITES_FLAGS = 8, HAS_
 // What gander needs to follow a value into a jump table, to know its type, or to join the parts of a text.
 enum Operation { OTHER, COPY, LOAD, ADDRESS, ADD, COMPARE_REGISTER, COMPARE_MEMORY, MASK, STORE, ADD_NUMBER, PUSH, POP, LEAVE, SUBTRACT_NUMBER,
   COMPARE_REGISTERS, COMPARE_WITH_MEMORY, XOR_NUMBER, XOR_REGISTER, XOR_MEMORY, OR_NUMBER, OR_REGISTER, ADD_SMALL, PUSH_NUMBER, MULTIPLY };
-enum Condition { ANY, BELOW, BELOW_OR_EQUAL, ABOVE_OR_EQUAL, ABOVE, EQUAL, NOT_EQUAL };
-enum { NO_REGISTER = 0xff };
+enum Condition { ANY, BELOW, BELOW_OR_EQUAL, ABOVE_OR_EQUAL, ABOVE, EQUAL, NOT_EQUAL, LESS, LESS_OR_EQUAL, GREATER_OR_EQUAL, GREATER, NEGATIVE, NOT_NEGATIVE };
+// What it computes from two values. The last two only change the flags.
+enum Operator { NO_OPERATOR, PLUS, MINUS, TIMES, AND, OR, XOR, SHIFT_LEFT, SHIFT_RIGHT, COMPARE, TEST };
+enum { NO_REGISTER = 0xff, IN_MEMORY = 0xfe, IS_NUMBER = 0xfd };
 
 typedef struct {
   uint64_t target; // of a direct jump or call
@@ -27,8 +29,14 @@ typedef struct {
   uint8_t width; // bytes that the instruction uses in memory, or of the register that it copies, or compares with a number
   uint8_t to, from, base, index; // general registers, from 0 to 15
   uint8_t scale;
-  uint8_t unused[7];
-} Record; // 56 bytes
+  uint8_t sign_to; // bytes that get the sign of the value that it copies or loads, as in movsx. 0: none
+  uint8_t operator, left, right; // each side is a register from 0 to 15, IN_MEMORY or IS_NUMBER
+  uint8_t operator_width, result; // result: the register that gets it, or NO_REGISTER
+  uint8_t unused;
+  int64_t number; // of the side that is IS_NUMBER, with its sign
+  uint16_t reads; // like writes. What is in memory needs the ones of its address
+  uint8_t unused_too[6];
+} Record; // 72 bytes
 
 static csh handle;
 static cs_insn *instruction;
@@ -62,6 +70,12 @@ static enum Condition condition_of(unsigned id) {
     case X86_INS_JA: return ABOVE;
     case X86_INS_JE: return EQUAL;
     case X86_INS_JNE: return NOT_EQUAL;
+    case X86_INS_JL: return LESS;
+    case X86_INS_JLE: return LESS_OR_EQUAL;
+    case X86_INS_JGE: return GREATER_OR_EQUAL;
+    case X86_INS_JG: return GREATER;
+    case X86_INS_JS: return NEGATIVE;
+    case X86_INS_JNS: return NOT_NEGATIVE;
     default: return ANY;
   }
 }
@@ -111,6 +125,61 @@ static enum Operation operation_of(const cs_insn *in, const cs_x86_op *a, const 
       return b->type == X86_OP_IMM ? OR_NUMBER : holds_value(b) ? OR_REGISTER : OTHER;
     default: return OTHER;
   }
+}
+
+static enum Operator operator_of(unsigned id) {
+  switch (id) {
+    case X86_INS_ADD: return PLUS;
+    case X86_INS_SUB: return MINUS;
+    case X86_INS_IMUL: return TIMES;
+    case X86_INS_AND: return AND;
+    case X86_INS_OR: return OR;
+    case X86_INS_XOR: return XOR;
+    case X86_INS_SHL: case X86_INS_SAL: return SHIFT_LEFT;
+    case X86_INS_SHR: return SHIFT_RIGHT;
+    case X86_INS_CMP: return COMPARE;
+    case X86_INS_TEST: return TEST;
+    default: return NO_OPERATOR;
+  }
+}
+
+// Leaves the operator out when a side is something else, such as ah.
+static void compute(Record *r, enum Operator operator, const cs_x86_op *left, const cs_x86_op *right) {
+  const cs_x86_op *sides[] = { left, right };
+  uint8_t found[2];
+  for (int i = 0; i < 2; i++) {
+    const cs_x86_op *op = sides[i];
+    if (op->type == X86_OP_IMM) r->number = op->imm;
+    else if (op->type != X86_OP_MEM && !holds_value(op)) return;
+    found[i] = op->type == X86_OP_IMM ? IS_NUMBER : op->type == X86_OP_MEM ? IN_MEMORY : general(op->reg);
+  }
+  r->operator = operator;
+  r->left = found[0];
+  r->right = found[1];
+}
+
+static void describe_operator(const cs_insn *in, Record *r) {
+  const cs_x86 *x86 = &in->detail->x86;
+  const cs_x86_op *a = &x86->operands[0], *b = &x86->operands[1];
+  const cs_x86_op one = { .type = X86_OP_IMM, .imm = in->id == X86_INS_DEC ? -1 : 1 }, zero = { .type = X86_OP_IMM, .imm = 0 };
+  r->result = NO_REGISTER;
+  if (x86->op_count == 1) {
+    if (in->id == X86_INS_INC || in->id == X86_INS_DEC) compute(r, PLUS, a, &one);
+    if (in->id == X86_INS_NEG) compute(r, MINUS, &zero, a);
+  } else if (x86->op_count == 2) {
+    enum Operator operator = operator_of(in->id);
+    // `shl eax, cl` only takes some bits of cl.
+    bool is_shift = operator == SHIFT_LEFT || operator == SHIFT_RIGHT;
+    if (operator != NO_OPERATOR && !(is_shift && b->type != X86_OP_IMM)) compute(r, operator, a, b);
+    if (in->id == X86_INS_LEA && a->size == 4 && general(b->mem.base) != NO_REGISTER) {
+      const cs_x86_op base = { .type = X86_OP_REG, .reg = b->mem.base }, index = { .type = X86_OP_REG, .reg = b->mem.index }, number = { .type = X86_OP_IMM, .imm = b->mem.disp };
+      if (b->mem.index == X86_REG_INVALID) compute(r, PLUS, &base, &number);
+      else if (b->mem.scale == 1 && b->mem.disp == 0) compute(r, PLUS, &base, &index);
+    }
+  } else if (x86->op_count == 3 && in->id == X86_INS_IMUL) compute(r, TIMES, b, &x86->operands[2]);
+  if (r->operator == NO_OPERATOR) return;
+  r->operator_width = a->size;
+  if (r->operator != COMPARE && r->operator != TEST && a->type == X86_OP_REG) r->result = general(a->reg);
 }
 
 // Capstone only says that some instructions write memory: it leaves out `movups [rdi], xmm0` and most of AVX.
@@ -210,12 +279,26 @@ static void describe_operands(const cs_insn *in, Record *r) {
     r->to = r->from = 0;
     r->width = 4;
   }
+  switch (in->id) {
+    case X86_INS_MOVSX: case X86_INS_MOVSXD: r->sign_to = x86->operands[0].size; break;
+    case X86_INS_CDQE: r->sign_to = 8; break;
+  }
+  describe_operator(in, r);
   // Capstone leaves out the result, and that the processor uses rcx and r11 to come back.
   if (in->id == X86_INS_SYSCALL) r->writes |= 1 << 0 | 1 << 1 | 1 << 11;
   if (in->id == X86_INS_INT) r->writes |= 1 << 0;
   cs_regs read, write;
   uint8_t reads, writes;
   if (cs_regs_access(handle, in, read, &reads, write, &writes)) return;
+  // `xor eax, eax` and `or eax, -1` give the same for any value, `sbb eax, eax` only needs the carry, and `nop [rax]` does nothing.
+  const cs_x86_op *a = &in->detail->x86.operands[0], *b = &in->detail->x86.operands[1];
+  bool is_whole = in->detail->x86.op_count == 2 && a->type == X86_OP_REG && a->size >= 4;
+  bool is_same = is_whole && b->type == X86_OP_REG && a->reg == b->reg && (in->id == X86_INS_XOR || in->id == X86_INS_SUB || in->id == X86_INS_SBB);
+  bool needs_none = in->id == X86_INS_NOP || is_same || (is_whole && in->id == X86_INS_OR && b->type == X86_OP_IMM && b->imm == -1);
+  for (int i = 0; i < reads && !needs_none; i++) {
+    uint8_t reg = general(read[i]);
+    if (reg != NO_REGISTER) r->reads |= 1 << reg;
+  }
   for (int i = 0; i < writes; i++) {
     if (write[i] == X86_REG_EFLAGS) r->has |= WRITES_FLAGS;
     uint8_t reg = general(write[i]);

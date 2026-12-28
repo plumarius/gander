@@ -119,8 +119,24 @@ results of the functions that it calls. So a program without debug information s
 ```
 mov      edi, dword ptr [r14 + 4]          domain = addrinfo->ai_family
 mov      esi, dword ptr [r14 + 8]          type = addrinfo->ai_socktype
-call     socket
+call     socket                            (addrinfo->ai_family, addrinfo->ai_socktype, addrinfo->ai_protocol)
+test     eax, eax
+js       0x1860                            if socket() < 0
 ```
+
+A conditional jump says what must be true for it to happen, and a call says what it gives to the function. A value has the shortest text that
+gander knows: the name of its variable, how the code made it, or the register that has it at that row.
+
+- `socket()` is what that call gave back. With several calls to the same function, `fread()@1854` has the end of the address of the call.
+- `arg1` is the first argument of the function on screen, when it has no name.
+- `u8[rbx + 1]` is the byte that the code read there. `i8` is a byte with a sign. The program can have written another one since.
+- The names of the registers say how many bytes a computation has. `eax*32` loses what does not fit in 4 bytes. `u32(...)` is around such a computation inside of one with 8.
+- `signed` and `unsigned` say how the jump compares, when it can change the answer.
+- `?` is an argument that gander does not find, such as a number with a fraction. `...` means that the function can take more.
+
+When nothing says what a function takes, gander looks for the registers that its code reads before it writes them. In three programs of C and C++ with
+debug information, 1,464 of 1,516 functions (96%) have the right number. The others can have fewer: an argument that the function never uses looks as if it was not there.
+Go functions without a signature show no arguments. A row says nothing when the comparison is before a call, or when several paths come together after it.
 
 `domain` is the parameter of the next call that the instruction prepares. A `catch`, and the code that destroys the local variables after an exception, know what the registers had at the call that threw. When the compiler uses the same place of
 the stack for two variables, the debug information says in which block of the source each one is. When gander still cannot tell which one it is, it says nothing. A function with more than
