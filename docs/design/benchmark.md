@@ -174,6 +174,7 @@ Fixed after round 3:
 
 - **The version text of a program hid the fix in `changes`.** In `update-windows`, 83 functions only have another version text, and now they are one row. The list has 21 rows
   of functions and not 103, and the right one is row 19 and not row 100. This does not help `versions`, where the compiler changed the functions.
+- **`bytes` did not write a file.** In `rabbithole`, `sprint` and `database`, the agents turned its JSON into a file with Python. `bytes ./a.out table 256 --output table.bin` writes it.
 
 From rounds 2 and 3, not fixed yet. The first ones cost most:
 
@@ -181,7 +182,6 @@ From rounds 2 and 3, not fixed yet. The first ones cost most:
 |---|---|---|
 | Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4 | 558 rows, and most of them only show another compiler option. Idea: use the names from tables. To run both functions of a pair was measured, and it is not worth it as an order: see below |
 | `emulate` does not take programs for Windows | both Windows exercises, 8 of 8 | the agents wanted to call one function of the `.exe` |
-| `bytes` does not write a file | `rabbithole`, `sprint`, `database` | the agents turned JSON into a file with Python |
 | Code of the C++ library fills a function | `ledger`, both groups, both rounds | one line for each `std::string::push_back` |
 | A string with one or two letters has no text in a note | `firmware-wifi`, 4 of 4 | `(no name)` in place of `"\\"` |
 | One command for each function | `firmware-page`, 3 of 4, and others | the code of all the own functions of a library, without stubs |
