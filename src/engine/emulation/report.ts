@@ -1,8 +1,9 @@
-import { type Address, address } from "../../shared/index.ts";
+import { type Address, address, hex } from "../../shared/index.ts";
 import { conventionAt } from "../inference/convention.ts";
 import { nameOfRegister } from "../inference/variables.ts";
 import { shapeOfTyped, sizeOfTyped } from "../inference/typed.ts";
 import type { OpenImage } from "../openImage.ts";
+import { isLikeCode } from "../values/integerText.ts";
 import { type Shape, shapeOf } from "../values/shape.ts";
 import { numberText } from "../values/simpleValue.ts";
 import { addressText, findPlace, meaningOf, nameIn, offsetText, stopText } from "./describe.ts";
@@ -131,7 +132,9 @@ export async function resultText(open: OpenImage, start: Address, emulation: Emu
       }
     }
     const size = Math.min(WORD, whole); // the rest of the register can have anything
-    add(shape?.kind === "number" ? numberText(shape, { bits: null }, Uint8Array.from(registers.get(register)!.subarray(0, size))) : await pointerText(open, emulation, BigInt.asUintN(size * 8, value)), own);
+    const signed = shape?.kind === "number" && shape.format === "signed" ? BigInt.asIntN(size * 8, value) : 0n;
+    const code = isLikeCode(signed) ? ` (${hex(BigInt.asUintN(size * 8, signed))})` : "";
+    add(shape?.kind === "number" ? `${numberText(shape, { bits: null }, Uint8Array.from(registers.get(register)!.subarray(0, size)))}${code}` : await pointerText(open, emulation, BigInt.asUintN(size * 8, value)), own);
   }
   const isUnknown = convention.language === "C" ? returns !== null && placed.length === 0 : results.some(({ type }) => type === null || sizeOfTyped({ types: signature.types, id: type }) === null);
   if (isUnknown) texts.push("(gander cannot tell the value of this type)");

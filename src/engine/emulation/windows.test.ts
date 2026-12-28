@@ -61,6 +61,13 @@ emulatorTest("printf, rand and strcmp do what they do on Windows", async () => {
   expect((await emulate("compare_texts", ["text:goosa", "text:goose"])).result).toBe("0xffffffff"); // -1, and glibc gives -4
 });
 
+emulatorTest("the name of a function says where its arguments go and what its result is", async () => {
+  const exports = await read(join(FIXTURES, "exports.dll")); // built from exports.cpp
+  expect((await emulate("half", ["3", "2"], {}, exports)).result).toBe("3.5");
+  expect((await emulate("check", ["1"], {}, exports)).result).toBe("-2147024809 (0x80070057)");
+  expect((await emulate("check", ["0"], {}, exports)).result).toBe("-3");
+});
+
 emulatorTest("what has no room ends as on Windows", async () => {
   expect(await emulate("cut", ["bytes:7a7a7a7a7a", "text:abcdef"])).toEqual({ ...RETURNED, result: "0xffffffff", changes: ['argument 1 = "abcdz"'] });
   expect(await emulate("copy", ["zeros:4", "bytes:6162636465"])).toEqual({ ...RETURNED, result: "0x22" });

@@ -3,6 +3,7 @@ import type { Address } from "../../shared/index.ts";
 import type { CallTarget, CodeFunction } from "../discovery/function.ts";
 import { describePointer } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
+import { isLikeCode } from "../values/integerText.ts";
 import type { Signature } from "../signatures/signatures.ts";
 import { conventionAt } from "./convention.ts";
 import { type Expression, expressionText, numberText } from "./expression.ts";
@@ -108,5 +109,8 @@ export function targetsOf({ calls }: CodeFunction, { called }: ValueFlow): Map<A
 function argumentText(expression: Expression | null, type: Typed | null): string | null {
   if (expression?.kind !== "number" || !type) return expression && expressionText(expression);
   const shape = shapeOfTyped(type);
-  return numberText(shape?.kind === "number" && shape.format === "signed" ? BigInt.asIntN(Number(shape.size ?? WORD) * 8, expression.value) : expression.value);
+  if (shape?.kind !== "number" || shape.format !== "signed") return numberText(expression.value);
+  const bits = Number(shape.size ?? WORD) * 8;
+  const signed = BigInt.asIntN(bits, expression.value);
+  return numberText(isLikeCode(signed) ? BigInt.asUintN(bits, signed) : signed);
 }
