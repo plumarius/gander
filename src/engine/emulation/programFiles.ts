@@ -3,12 +3,13 @@ import type { Import } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { nearNames } from "../nearNames.ts";
 import type { OpenImage } from "../openImage.ts";
+import { fileKey } from "../project/libraryFiles.ts";
 import { type Library, LinkScope } from "../project/linkScope.ts";
-import { OF_SYSTEM } from "../project/ofSystem.ts";
+import { isOfSystem } from "../project/ofSystem.ts";
 import type { ProgramFile } from "./emulatedFile.ts";
 
-/** `libz.so.1:inflate`. The name of a function of C++ can have a `:` too. */
-const IN_LIBRARY = /^([^:]*\.so[^:]*):([^:].*)$/;
+/** `libz.so.1:inflate` or `zlib1.dll:inflate`. The name of a function of C++ can have a `:` too. */
+const IN_LIBRARY = /^([^:]*\.(?:so[^:]*|dll)):([^:].*)$/i;
 
 type Open = (path: string) => Promise<OpenImage | { problem: string }>;
 
@@ -22,7 +23,7 @@ export class ProgramFiles {
     if ("problem" in scope) return scope;
     const [, ...libraries] = scope.libraries;
     // gander has its own libc, because the one of the system needs the start that only the system gives it.
-    const here = libraries.filter((library): library is Library & { kind: "found" } => library.kind === "found" && !OF_SYSTEM.test(library.name));
+    const here = libraries.filter((library): library is Library & { kind: "found" } => library.kind === "found" && !isOfSystem(library.name));
     const paths = new Map<ProgramFile, string>([[{ open: program, name: basename(path) }, path]]);
     for (const { name, path } of here) {
       const opened = await open(path);
@@ -35,9 +36,10 @@ export class ProgramFiles {
   /** The file and the address of a function: one of the program, one that it takes from a library, one that only a library has, or `libz.so.1:inflate`. */
   find(text: string): { path: string; address: Address } | { problem: string } | null {
     const [program, ...libraries] = this.files;
+    const { system } = program!.open.image.platform;
     const [, library, name] = IN_LIBRARY.exec(text) ?? [];
     if (library !== undefined) {
-      const file = this.files.find((file) => file.name === library || basename(this.paths.get(file)!) === library);
+      const file = this.files.find((file) => [file.name, basename(this.paths.get(file)!)].some((name) => fileKey(system, name) === fileKey(system, library)));
       if (!file) return { problem: `the program has no library ${library}${this.files.length > 1 ? `. It has ${libraries.map(({ name }) => name).join(", ")}` : ""}` };
       return this.findIn(file, name!) ?? { problem: `there is no function ${name} in ${library}. ${nearNames(file.open.names, name!)}` };
     }
@@ -67,13 +69,13 @@ export class ProgramFiles {
   whereIs(imported: Import): string | null {
     const link = this.scope.link(imported);
     if (link.kind === "ambiguous") return `${link.library}, and more than one file here has that name. Choose one, such as --libraries ${link.candidates[0]}`;
-    const missing = link.kind === "libraryNotFound" ? link.libraries.filter((name) => !OF_SYSTEM.test(name)) : [];
+    const missing = link.kind === "libraryNotFound" ? link.libraries.filter((name) => !isOfSystem(name)) : [];
     return missing.length === 0 ? null : `${missing.join(", ")}, and then give the folder with --libraries`;
   }
 
   /** The libraries of the program that are not here. */
   get missing(): readonly string[] {
-    return this.scope.libraries.flatMap(({ kind, name }) => (kind !== "found" && !OF_SYSTEM.test(name) ? [name] : []));
+    return this.scope.libraries.flatMap(({ kind, name }) => (kind !== "found" && !isOfSystem(name) ? [name] : []));
   }
 
   private findIn(file: ProgramFile, name: string): { path: string; address: Address } | { problem: string } | null {

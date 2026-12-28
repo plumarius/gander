@@ -20,6 +20,11 @@ The libraries in the folder of the program need no `--libraries`. All of them ar
 the one of gander. `file` says that the function is in a library, and then the names in the arguments, in `--set` and in the answer are of that
 library. Something of another file has its name before it, as in `libbar.so:count = 0x4` or `a.out:config`. `fuzz` takes the same functions.
 
+A function of a program for Windows (PE) runs too, with its arguments where Windows puts them, and its DLLs next to it or in `--libraries`: `store.dll:open_it`.
+The functions of the C library of Windows run, with those of memory, locks and time of the system, such as `HeapAlloc`. At another one, such as `CreateFileW`,
+the function stops: give its result with `--returns CreateFileW=-1`. The constructors of C++ and `DllMain` do not run, so a global variable that they
+fill is zeros: give its value with `--set`. A `throw` stops at the import `_CxxThrowException` or `RaiseException`. For a text of UTF-16, use `bytes:680069000000`, which is "hi".
+
 An argument is a number, `text:...`, `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`
 before negative numbers, and the options before the `--`.
 A struct is `'{...}'` with its members, each one where C puts it: `u8:`, `u16:`, `u32:` and `u64:` with a number, `skip:12` for 12 bytes of zeros,
@@ -47,7 +52,8 @@ The answer says why the function stopped:
 - `it calls the import abort`, `exit` or `__chk_fail`: the program ends itself. `__chk_fail` is a write over the end that the compiler checks.
 - `fopen calls open("notes.txt", 0x8000) of the system`: `fopen` is what the function called. Give the result of the system call:
   `--returns open=-2` says that there is no such file, and `--returns open=0 --stdin notes.txt` gives it your file.
-- `it stops itself`: an instruction such as `ud2` or `int3`, which compilers put where the code must never get.
+- `it calls the function 0x18 of the system`: a program for Windows that asks the system without a DLL.
+- `it stops itself`: an instruction such as `ud2`, `int3` or `int 0x29`, which compilers put where the code must never get.
 - `it was stopped while it ran`: the time of `--seconds` ended.
 - `the emulator does not know this instruction`: most of AVX-512.
 

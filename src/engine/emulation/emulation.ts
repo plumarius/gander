@@ -78,7 +78,7 @@ export class Emulation {
 
   /** Gets a function ready to run its first instruction. For one that chooses, such as `strlen` in a static program, that is the first one of the chosen function. */
   static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null, files: all = [{ open, name: "" }] }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
-    if (open.image.platform.system !== "linux") return { problem: "gander can only emulate programs for Linux" };
+    if (!["linux", "windows"].includes(open.image.platform.system!)) return { problem: "gander can only emulate programs for Linux and Windows" };
     const files = await placeFiles(all);
     const own = files.find((file) => file.open === open)!;
     const placeOfOwn = placesOf(files, own);
@@ -279,7 +279,7 @@ export class Emulation {
     this.steps = steps!;
     this.stop = this.describe(reason);
     if (this.stop.kind === "returned" || this.stop.kind === "step" || this.stop.kind === "breakpoint") return;
-    const by = (await this.simulatedHere()) ?? (await this.runningCall())?.import;
+    const by = (await this.runningCall())?.import ?? (await this.simulatedHere());
     if (by) this.stop = { ...this.stop, by: by.sourceName } as EmulationStop;
   }
 

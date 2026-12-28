@@ -2,7 +2,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import type { QemuProgram } from "../../debugger/index.ts";
 import { elfOf, type Image } from "../../loaders/index.ts";
 import { LinkScope } from "../project/linkScope.ts";
-import { OF_SYSTEM } from "../project/ofSystem.ts";
+import { isOfSystem } from "../project/ofSystem.ts";
 import { resolveInside } from "../project/resolveInside.ts";
 import { userFolders } from "../storage/folders.ts";
 
@@ -21,7 +21,7 @@ async function librariesOutside(path: string, places: readonly string[], system:
   const [, ...libraries] = scope.libraries;
   return new Map(libraries.flatMap((library) => {
     // The loader opens a name with a folder as a path, and it could lead out of the folder of gander.
-    if (library.kind !== "found" || OF_SYSTEM.test(library.name) || library.name.includes("/")) return [];
+    if (library.kind !== "found" || isOfSystem(library.name) || library.name.includes("/")) return [];
     const file = resolve(library.path);
     return root !== null && file.startsWith(root) ? [] : [[library.name, file]];
   }));

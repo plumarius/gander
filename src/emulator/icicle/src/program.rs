@@ -165,6 +165,9 @@ impl Program {
         if cpu.mem.read_bytes(at, &mut instruction, perm::NONE).is_err() || instruction != SYSTEM_CALL {
             return Some(Reason::NotInstruction);
         }
+        if at < self.rules.linux_from {
+            return Some(Reason::SystemCall);
+        }
         let number = cpu.read_var::<u64>(self.places.result);
         let arguments = self.places.of_system.map(|place| cpu.read_var::<u64>(place));
         match system::answer(&self.rules, &mut self.world, cpu, number, arguments) {

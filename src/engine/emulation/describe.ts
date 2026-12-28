@@ -1,3 +1,4 @@
+import type { InstructionText } from "../../decoder/index.ts";
 import { type Address, address, hex } from "../../shared/index.ts";
 import { describePointer, placedText } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
@@ -5,7 +6,7 @@ import type { EmulatedFile } from "./emulatedFile.ts";
 import type { Emulation } from "./emulation.ts";
 import type { Call } from "../discovery/function.ts";
 import { integerOf, readInteger } from "../run/integers.ts";
-import { argumentIndex, BREAK, BREAK_SIZE, GOROUTINE, GOROUTINE_SIZE, HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, START, START_SIZE, THREAD } from "./layout.ts";
+import { argumentIndex, BREAK, BREAK_SIZE, GOROUTINE, GOROUTINE_SIZE, HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, START, START_SIZE, THREAD, WINDOWS_PROCESS, WINDOWS_THREAD, WINDOWS_THREAD_SIZE, WINDOWS_VARIABLES } from "./layout.ts";
 import { boundsText } from "./bounds.ts";
 import { systemCallOf } from "./systemCall.ts";
 import { readText } from "./programText.ts";
@@ -42,6 +43,9 @@ export function meaningOf(open: OpenImage, emulation: Emulation, value: bigint):
   if (ofThread !== null) return ofThread;
   if (value >= BREAK && value < BREAK + BREAK_SIZE) return "brk";
   if (value >= HEAP && value < THREAD) return "malloc";
+  if (value >= WINDOWS_VARIABLES && value < START) return `thread variables${offsetText(value - WINDOWS_VARIABLES)}`;
+  if (value >= WINDOWS_PROCESS && value < WINDOWS_THREAD + WINDOWS_THREAD_SIZE) return `PEB${offsetText(value - WINDOWS_PROCESS)}`;
+  if (value >= WINDOWS_THREAD && value < WINDOWS_PROCESS) return `TEB${offsetText(value - WINDOWS_THREAD)}`;
   if (value >= START && value < START + START_SIZE) return "what the system gives to main";
   if (value >= GOROUTINE && value < GOROUTINE + GOROUTINE_SIZE) return `goroutine${offsetText(value - GOROUTINE)}`;
   const index = importIndex(address(value));
@@ -120,16 +124,20 @@ export async function stopText(open: OpenImage, emulation: Emulation, at: Addres
       const found = at === null ? null : emulation.fileAt(at);
       const position = found?.file.open.code.positionOf(found.at) ?? null;
       const flow = position === null ? undefined : found!.file.open.code.block(position)[0]?.flow.kind;
-      return flow === undefined || flow === "invalid" ? "there is no instruction here" : flow === "stop" ? "it stops itself" : "the emulator does not know this instruction";
+      return flow === undefined || flow === "invalid" ? "there is no instruction here" : flow === "stop" || isFastFail(found!.file.open.code.text(position!)) ? "it stops itself" : "the emulator does not know this instruction";
     }
     case "step": case "breakpoint": return "it is paused";
     case "signal": case "exited": case "killed": case "exec": case "entersSystem": case "leavesSystem": case "writes": case "badUse": return stop.kind; // only a process has these
   }
 }
 
+/** `int 0x29`, which ends a program for Windows at once, such as when its canary is not the same. */
+const isFastFail = ({ mnemonic, operands }: InstructionText) => mnemonic === "int" && operands === "0x29";
+
 /** `open("flag.txt", 0x0, 0x0)`: the system call with the arguments that its function in libc has, or with three when nobody knows it. */
 async function systemCallText(open: OpenImage, emulation: Emulation): Promise<string> {
-  const { name, values } = systemCallOf(await emulation.target.registers());
+  const { name, values } = systemCallOf(open, await emulation.target.registers());
+  if (values === null) return name;
   const known = open.libc?.functions.find((entry) => entry.name === name)?.parameters?.length;
   const texts = values.slice(0, known).map(async (value) => {
     const text = await readText(emulation.target, value, MAX_TEXT); // most numbers are not an address

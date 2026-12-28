@@ -15,8 +15,8 @@ their source. It shows assembly with names, types and meanings. It never changes
 ![The code of parse_record at the call to memcpy that broke the heap, next to the calls of an ASan log](docs/example/crash.png)
 
 It is at an early stage. It opens x86-64 files: programs, libraries, objects and kernel modules of Linux (ELF), and
-programs, libraries and drivers of Windows (PE), with the names of the PDB next to them. Only programs for Linux run or
-get emulated. It does not decompile, and [that is a decision](docs/adr/0001-no-decompiler.md).
+programs, libraries and drivers of Windows (PE), with the names of the PDB next to them. `emulate` and `fuzz` take both,
+and `run` only programs for Linux. It does not decompile, and [that is a decision](docs/adr/0001-no-decompiler.md).
 
 ## Install
 

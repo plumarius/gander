@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, and shapes.dll with its PDB. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, and emulate.dll. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -26,4 +26,15 @@ cp "$made/log_release.dll" links/Log.dll
 clang --target=x86_64-windows-msvc -O2 -fno-exceptions -fno-rtti -ffreestanding -c shapes.cpp -o "$made/shapes.obj"
 cd "$made"
 lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build\shapes.pdb' /pdbsourcepath:/src /Brepro /out:"$from/shapes.dll" /implib:shapes.lib /pdb:"$from/shapes.pdb" shapes.obj
+cd "$from"
+printf 'LIBRARY ucrtbase.dll\nEXPORTS\n malloc\n free\n strcmp\n wcslen\n qsort\n rand\n printf\n vprintf\n _snprintf\n strcpy_s\n memmove_s\n _errno\n' > "$made/crt.def"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetProcessHeap\n HeapAlloc\n HeapFree\n HeapReAlloc\n VirtualAlloc\n' > "$made/system.def"
+printf 'LIBRARY things.dll\nEXPORTS\n OpenThing\n' > "$made/things.def"
+for each in crt system things; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each.lib"; done
+clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c emulate.c -o "$made/emulate.obj"
+printf 'EXPORTS\n shim_alloc = KERNEL32.HeapAlloc\n' > "$made/shim.def"
+echo 'int nothing;' > "$made/shim.c" && clang --target=x86_64-windows-msvc -c "$made/shim.c" -o "$made/shim.obj"
+lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/shim.def" /out:links/shim.dll /implib:"$made/shim.lib" "$made/shim.obj"
+cd "$made"
+lld-link /dll /nodefaultlib /noentry /Brepro /out:"$from/emulate.dll" /implib:emulate.lib emulate.obj crt.lib system.lib things.lib shim.lib
 rm -r "$made"

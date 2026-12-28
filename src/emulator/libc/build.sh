@@ -14,7 +14,7 @@ echo "$hash  musl.tar.gz" | shasum -a 256 -c - >/dev/null
 [ -d "musl-$version" ] || tar xzf musl.tar.gz
 cd "musl-$version"
 mkdir -p src/gander
-cp "$here/gander.c" "$here/glibc.c" src/gander/
+cp "$here"/*.c src/gander/
 # Linux gives each process code that reads the clock. There is none here, so the clock is a system call.
 grep -v VDSO_ arch/x86_64/syscall_arch.h >syscall_arch.h && mv syscall_arch.h arch/x86_64/
 # There are no files, so the time zone is the one that a computer without /etc/localtime has.

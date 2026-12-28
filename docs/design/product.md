@@ -253,6 +253,10 @@ function, unless `--returns getpid=5` says what it gives back. An import that is
 since 1.17 also runs, with a goroutine that is all zeros, and gives all its results: `half: 3, odd: true`. Still missing: structs that
 are not behind a pointer (also the strings and slices of Go), arguments of Go on the stack, closures of Go that use variables from outside, and most AVX-512 instructions.
 
+A function of a program for Windows runs in the same way ([ADR 0025](../adr/0025-emulate-programs-for-windows.md)). The functions of the C library of
+Windows and some of the system run too, such as `HeapAlloc`, `memcpy_s`, `wcslen` and `printf`. The function stops at any other: `it calls the import CreateFileW`.
+Still missing: exceptions, texts of UTF-16 as arguments, and what runs before `main` or in `DllMain`, such as the constructors of C++.
+
 `gander fuzz <file> <function> <arguments>` runs a function with many inputs, to find the ones that break it. `input` is where the
 bytes go that change, and `size` is how many there are:
 

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { address } from "../../shared/index.ts";
-import type { Image } from "../image/image.ts";
+import { type Image, peOf } from "../image/image.ts";
 import type { UnwindInfo } from "../image/unwindInfo.ts";
 import { loadPe, readCodeRules } from "./index.ts";
 
@@ -50,6 +50,12 @@ test("pointers and functions come from each table that has them", () => {
   const from = (origin: string) => image.functionHints.filter((hint) => hint.origin === origin).map(({ address }) => Number(address - RVA));
   expect(from("pointerCheck")).toEqual([0x1000, 0x1019, 0x1060, 0x10b0, 0x10d0, 0x10e0, 0x1110, 0x1120, 0x1140, 0x1150, 0x1160, 0x11a8, 0x11d2, 0x11e5]);
   expect(from("unwindTable")).toEqual([0x1000, 0x1019, 0x103e, 0x104e, 0x1060, 0x10b0, 0x10e0, 0x11a8, 0x11d2, 0x1262]);
+});
+
+test("a file says where the first values of its thread variables are", async () => {
+  const other = load(await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe/emulate.dll")).bytes());
+  expect(peOf(other)!.threadData).toEqual({ start: at(0x4000), size: 12, zeros: 0, index: at(0x3000) });
+  expect(peOf(image)!.threadData).toEqual({ start: at(0x3024), size: 1, zeros: 0, index: at(0x3028) });
 });
 
 test("the stack is right at each instruction, also in an epilogue and in a part of a function", () => {

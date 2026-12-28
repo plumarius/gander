@@ -15,6 +15,6 @@ export function parseResult(open: OpenImage, text: string, files: readonly Progr
   if (imports.length > 1) return { problem: `${name} can be ${imports.map((entry) => entry.name).join(", ")}` };
   if (functions.length > 1) return { problem: `${name} can be ${functions.map(hex).join(", ")}` };
   if (imports[0]?.kind === "data") return { problem: `${name} is data and not a function, so it gives nothing back` };
-  if (imports.length + functions.length === 0 && !files.some((file) => functionsGiven(file.open, new Set([name])).length > 0) && systemCallNumber(name) === null) return { problem: `there is no function or system call ${name}. ${nearNames(open.names, name)}` };
+  if (imports.length + functions.length === 0 && !files.some((file) => functionsGiven(file.open, new Set([name])).length > 0) && (open.image.platform.system === "windows" || systemCallNumber(name) === null)) return { problem: `there is no function or system call ${name}. ${nearNames(open.names, name)}` };
   return { name: imports[0]?.name ?? name, value: BigInt(value!) };
 }

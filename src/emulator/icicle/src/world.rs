@@ -24,6 +24,8 @@ pub struct Rules {
     pub hooks: HashMap<u64, Hook>,
     /// What the user gives as the results of system calls, by their numbers.
     pub results: HashMap<u64, u64>,
+    /// Only code from this address on makes system calls of Linux. Before it is a program for another system.
+    pub linux_from: u64,
     /// What the program reads from its standard input. None: the user did not say it.
     pub input: Option<Vec<u8>>,
     /// Nobody looks at the registers of the calls, and they take long.
