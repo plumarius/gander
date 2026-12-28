@@ -21,6 +21,8 @@ table: `gander uses ./a.out .data.rel.ro+0x138` says which code uses it.
 - gander reads `.dwo` and `.dwp` files when they are next to the program.
 - The names of a Windows program are in its PDB. gander reads them when it is next to the program and from the same build. `gander info` says its name and
   its `buildId`, which is what a symbol server needs to find it.
+- The names of C++ in a PDB, and in the imports and exports of a DLL, also have the types of the function: `gander function` shows
+  `int Shape::add(Point *, const Point &)`. They have no members, so declare `struct Point` to see them.
 - The linker of Windows joins functions with equal code, so one address can have many names, also of another class. `symbols` shows all of them.
 
 ## C++ without symbols

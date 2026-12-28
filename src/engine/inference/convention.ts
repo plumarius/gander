@@ -91,8 +91,13 @@ const isNotVector = (placed: Placed<AnyPlace>): placed is Placed => !("vector" i
 /** The caller wrote it before the call. */
 const isFromCaller = (place: Place | undefined): place is Place & { kind: "callFrame" } => place?.kind === "callFrame" && place.offset >= 0n;
 
-function inOrder({ function: { parameters, returns }, types }: Signature, convention: Convention, shapeOf: typeof argumentShape): Placed<AnyPlace>[] {
-  const hidden: ArgumentShape[] = returns !== null && convention.returnsInMemory?.({ types, id: returns }) ? [{ kind: "general" }] : [];
+/** Which argument is the place for the result that the caller gives. null: it gives none. */
+export function resultPlaceOf({ function: { returns }, types, resultPlace }: Signature, convention: Convention): number | null {
+  return resultPlace ?? (returns !== null && convention.returnsInMemory?.({ types, id: returns }) ? 0 : null);
+}
+
+function inOrder(signature: Signature, convention: Convention, shapeOf: typeof argumentShape): Placed<AnyPlace>[] {
+  const { function: { parameters }, types } = signature;
   const known: Placed<ArgumentShape>[] = [];
   for (const { name, type: id } of parameters) {
     const type = id === null ? null : { types, id };
@@ -100,7 +105,11 @@ function inOrder({ function: { parameters, returns }, types }: Signature, conven
     if (place === null) break;
     known.push({ place, name, type: place.isPointer ? null : type });
   }
-  const places = assign(convention, [...hidden, ...known.map(({ place }) => place)]).slice(hidden.length);
+  const shapes: ArgumentShape[] = known.map(({ place }) => place);
+  const hidden = resultPlaceOf(signature, convention);
+  if (hidden !== null) shapes.splice(hidden, 0, { kind: "general" });
+  const places = assign(convention, shapes);
+  if (hidden !== null) places.splice(hidden, 1);
   return known.map(({ name, type }, i) => ({ place: places[i]!, name, type }));
 }
 
@@ -130,10 +139,11 @@ function shapeOnWindows(type: Typed | null): ArgumentShape {
   return { kind: shape?.kind === "number" && shape.format === "float" ? "float" : "general" };
 }
 
-function resultsOnWindows({ function: { returns }, types }: Signature): Placed<AnyPlace>[] {
+function resultsOnWindows(signature: Signature): Placed<AnyPlace>[] {
+  const { function: { returns }, types } = signature;
   if (returns === null) return [];
   const type = { types, id: returns };
-  if (isResultBehindPointer(type)) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
+  if (resultPlaceOf(signature, WINDOWS) !== null) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
   return [{ place: isVector(type) || shapeOnWindows(type).kind === "float" ? { vector: 0 } : { register: 0 }, name: null, type }];
 }
 

@@ -8,6 +8,7 @@ interface Demangler {
   free(at: number): void;
   read_names(at: number, size: number): number;
   read_prototypes(at: number, size: number): number;
+  read_signatures(at: number, size: number): number;
   answer_size(): number;
 }
 
@@ -70,9 +71,10 @@ function splitParameters(text: string): string[] {
   return all.length === 1 && all[0] === "void" ? [] : all;
 }
 
-type Reader = "read_names" | "read_prototypes";
+type Reader = "read_names" | "read_prototypes" | "read_signatures";
 
-function readAll(names: readonly string[], reader: Reader): Map<string, string> {
+/** What the demangler says of each name. Those that it cannot read are left out. */
+export function readAll(names: readonly string[], reader: Reader): Map<string, string> {
   const encoded = [...new Set(names.filter((name) => ENCODED.test(name)))];
   const found = new Map<string, string>();
   for (let start = 0; start < encoded.length; start += BATCH) {

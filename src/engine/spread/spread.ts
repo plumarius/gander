@@ -139,7 +139,7 @@ export class Spread {
         solveTypes(this.open, flow, variables, hints);
         for (const callee of this.giveToCallees(entry, flow)) waiting.add(callee);
         // A function with a signature says itself what it takes and returns.
-        if (!this.open.signatures.at(start) && this.tellCallers(start, flow, hints)) addWithCallers(start);
+        if (!this.open.signatures.describedAt(start) && this.tellCallers(start, flow, hints)) addWithCallers(start);
       }
       yield;
     }
@@ -148,7 +148,7 @@ export class Spread {
   /** Gives the types of the arguments to the functions without a signature. Says for which ones there was something new. */
   private giveToCallees({ address, calls }: CodeFunction, flow: ValueFlow): Address[] {
     return this.callsOf(calls, flow).filter(({ at, callee, convention, registers }) => {
-      if (this.open.signatures.at(callee)) return false;
+      if (this.open.signatures.describedAt(callee)) return false;
       const isNew = convention.arguments.map((register) => {
         const place = placeOf(callee, register);
         const value = registers[register]!;
@@ -208,7 +208,7 @@ export class Spread {
 
   /** What the name of a function says about a parameter. It is what the source says, as a declaration of the user, which goes before it. */
   private namedAt(start: Address, register: Register): Arrival | null {
-    const target = this.open.signatures.at(start) ? null : this.named?.at(start, register);
+    const target = this.open.signatures.describedAt(start) ? null : this.named?.at(start, register);
     return target ? { target, origin: { kind: "name", at: start }, through: start } : null;
   }
 

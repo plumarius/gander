@@ -46,9 +46,10 @@ export function solveTypes(open: OpenImage, flow: ValueFlow, variables: LocalVar
 /** What is known about a value before looking at the others. */
 function startOf(open: OpenImage, node: Node, variables: LocalVariables, hints: readonly Hint[]): Pick<Node, "type" | "target" | "provenance"> {
   const own = targetOf(open, node, variables);
-  if (node.declared) return { type: node.declared, target: own ?? pointedBy(node.declared), provenance: { origin: node.declared.origin, isFromCaller: false } };
-  // A function can take a `Shape` and treat it as a `Circle` in one branch, and that is not true for the others.
   const named = hints.find(({ kind }) => kind === "named");
+  // The name of a symbol has the name of a class, and somebody can have declared what the class has.
+  if (node.declared && !(named && node.declared.origin.kind === "name")) return { type: node.declared, target: own ?? pointedBy(node.declared), provenance: { origin: node.declared.origin, isFromCaller: false } };
+  // A function can take a `Shape` and treat it as a `Circle` in one branch, and that is not true for the others.
   if (named) return { type: null, target: named.target, provenance: { origin: named.origin, isFromCaller: false } };
   const needed = decideNeeded(neededBy(node, hints));
   // A pointer to a number is weaker than any record, because code often looks at the first bytes of one.

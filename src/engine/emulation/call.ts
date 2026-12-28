@@ -19,7 +19,9 @@ export interface Call { registers: Map<string, Uint8Array>; stack: bigint[]; res
 export type SizePlace = { register: string } | { entry: number };
 
 /** Puts the arguments where the function takes them. `addressOf`: the address that the function gets for an argument that is in memory. */
-export function prepareCall(signature: Signature | null, given: readonly FuzzArgument[], convention: Convention, addressOf: (index: number) => bigint): Call | { problem: string } {
+export function prepareCall(described: Signature | null, given: readonly FuzzArgument[], convention: Convention, addressOf: (index: number) => bigint): Call | { problem: string } {
+  // The name does not say how large the result is, so the user gives its place as one more argument.
+  const signature = described?.resultPlace === undefined ? described : null;
   const parameters = signature?.function.parameters;
   if (signature && given.length < parameters!.length) {
     return { problem: `it needs ${parameters!.length} arguments: ${parameters!.map(({ name }, i) => name ?? `argument ${i + 1}`).join(", ")}` };

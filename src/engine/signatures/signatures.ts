@@ -6,14 +6,20 @@ import type { Names } from "../names.ts";
 import { signatureText } from "../types/typeText.ts";
 import type { DeclaredFunction, Declarations } from "../declarations/declarations.ts";
 import { findLibcImports } from "./libc.ts";
+import { type NameSignature, NameSignatures } from "./nameSignatures.ts";
 
 /** The types that a function takes and returns, as its callers see them. */
 export interface Signature {
-  origin: DeclaredFunction["by"] | "debugInfo" | "library";
+  /** "name": the one of its symbol, which only Microsoft writes with all the types. */
+  origin: DeclaredFunction["by"] | "debugInfo" | "library" | "name";
   function: DebugFunction;
   /** Where the types of the function are. */
   types: TypeTable;
+  /** Which argument is the place for the result, when the name says that the caller gives one. Without it, the type of the result decides. */
+  resultPlace?: number;
 }
+
+type FoundSignature = Signature | NameSignature;
 
 /** What other names of a function have before it, as in `__isoc99_sscanf` and `__newlocale`. */
 const PREFIX = /^__(?:isoc(?:99|23)_|(?=\w+(?:_l|locale)$))/;
@@ -25,25 +31,41 @@ const LIBC = new Set(["glibc", "musl", "uClibc", "dietlibc", "klibc", "Rust"]);
 export class Signatures {
   private readonly ofLibc: ReadonlyMap<string, DebugFunction>;
   private readonly isFromLibc: (imported: Import) => boolean;
+  private readonly named: NameSignatures;
 
   /** `libc`: null when nothing of the image is from there. */
   constructor(
-    { imports }: Image, private readonly debug: DebugInfo, private readonly debugFunctions: ReadonlyMap<Address, DebugFunction>,
+    { imports, symbols }: Image, private readonly debug: DebugInfo, private readonly debugFunctions: ReadonlyMap<Address, DebugFunction>,
     private readonly libc: DebugInfo | null, private readonly functions: Functions, private readonly names: Names, private readonly known: KnownParts, private readonly declarations: Declarations,
   ) {
     this.ofLibc = new Map(libc?.functions.map((entry) => [entry.name!, entry]));
     this.isFromLibc = findLibcImports(imports);
+    this.named = new NameSignatures(symbols);
   }
 
-  /** The signature of the function that starts at an address. A stub has the one of what it jumps to. */
+  /**
+   * The signature of the function that starts at an address. A stub has the one of what it jumps to.
+   * null: also when the name says the types and not where the arguments are.
+   */
   at(address: Address): Signature | null {
+    return whenPlaced(this.find(address));
+  }
+
+  /** As `at`, without the names of symbols. They say less than the types that go from one function to another. */
+  describedAt(address: Address): Signature | null {
+    const found = this.find(address);
+    return found?.origin === "name" ? null : found;
+  }
+
+  private find(address: Address): FoundSignature | null {
     const start = this.functions.realStart(address);
     const declared = this.declaredAt(start);
     if (declared?.origin === "user") return declared;
     const known = this.debugFunctions.get(start);
     if (known) return { origin: "debugInfo", function: { ...known, name: this.names.given(start) ?? known.name }, types: this.debug.types };
     const imported = this.functions.importAt(start);
-    return (imported ? this.ofImport(imported) : this.ofKnown(start)) ?? declared;
+    // Who declared it could read the name too.
+    return (imported ? this.findImport(imported) : this.ofKnown(start)) ?? declared ?? withName(this.named.at(start), () => this.names.ofFunction(start));
   }
 
   /** What the user, an agent or a header said. ADR 0003 has the order of the sources. */
@@ -54,12 +76,16 @@ export class Signatures {
   }
 
   ofImport(imported: Import): Signature | null {
+    return whenPlaced(this.findImport(imported));
+  }
+
+  private findImport(imported: Import): FoundSignature | null {
     const { name } = imported;
     const found = this.isFromLibc(imported) ? this.inLibc(name, name) : null;
     if (found) return found;
     const { headers, types } = this.declarations.described;
     const known = headers.get(name);
-    return known ? { origin: "header", function: { ...known, name }, types: types! } : null;
+    return known ? { origin: "header", function: { ...known, name }, types: types! } : withName(this.named.of(name), () => imported.sourceName);
   }
 
   /** The one of a function of libc that is inside the program. */
@@ -80,12 +106,16 @@ export class Signatures {
 
   /** As C declares it. */
   textAt(start: Address): string | null {
-    return textOf(this.at(start));
+    return textOf(this.find(start));
   }
 
   textOfImport(imported: Import): string | null {
-    return textOf(this.ofImport(imported));
+    return textOf(this.findImport(imported));
   }
 }
+
+const withName = (found: NameSignature | null, nameOf: () => string): NameSignature | null => found && { ...found, function: { ...found.function, name: nameOf() } };
+
+const whenPlaced = (found: FoundSignature | null): Signature | null => (found && "isPlaced" in found && !found.isPlaced ? null : found);
 
 const textOf = (signature: Signature | null) => signature && signatureText(signature.types, signature.function);
