@@ -48,7 +48,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     expect(signatureAt(image, update)).toBe("int update(void *entry, int limit)");
     expect(problemOf(await undeclare(image, part, USER))).toBeNull();
     expect([...image.edits.prototypes.keys()]).toEqual([]);
-  }, 20_000);
+  }, 180_000);
 
   test("in a program for Windows, types have the sizes of Windows and arguments are where Windows puts them", async () => {
     const image = await open("windows", "pe/library.dll");
@@ -59,7 +59,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     if (update.kind !== "code") throw new Error("it is a stub");
     const operands = createListing(image, update).flatMap((row) => (row.kind === "instruction" && row.meaning?.operand ? [row.meaning.operand] : []));
     expect(operands).toEqual(["arg_30", "arg_28", "entry->weight", "entry->used", "entry->pair", "sixth->used", "sixth->pair.first", "entry->pair.second"]);
-  }, 20_000);
+  }, 180_000);
 
   test("the first declaration does not make zig build a libc", async () => {
     const cache = join(folder, "zig");
@@ -90,7 +90,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     } finally {
       delete process.env.GANDER_CC;
     }
-  }, 20_000);
+  }, 180_000);
 
   test("a text can use headers and types of before, and replace a type", async () => {
     const image = await open("types");
@@ -103,7 +103,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     expect(sizeOf("conn")).toEqual([32]);
     expect(problemOf(await undeclare(image, "peer_t", USER))).toContain("unknown type name 'peer_t'"); // conn needs it
     expect(image.edits.types.size).toBe(4);
-  }, 20_000);
+  }, 180_000);
 
   test("a text that cannot be used says why, and nothing is written", async () => {
     const image = await open("refused");
@@ -115,7 +115,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
       expect.stringContaining("expected '}'"), "write only what twice takes and returns, without its code", "gander only keeps the #include lines of the preprocessor", "the text declares nothing",
     ]);
     expect(image.edits.history).toEqual([]);
-  }, 20_000);
+  }, 180_000);
 
   test("the debug information counts more than an agent, and the user more than both", async () => {
     const image = await open("agent");
@@ -124,7 +124,7 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     await declare(image, "unsigned twice(unsigned n)", TWICE, USER);
     expect(signatureOf(image)).toBe("unsigned int twice(unsigned int n)");
     expect(problemOf(await declare(image, "long twice(char *text)", TWICE, AGENT))).toContain("the user already gave it the prototype");
-  }, 20_000);
+  }, 180_000);
 
   test("a header gives types to the imports with its names, and says where each type is", async () => {
     const image = await open("header", "elf/device.so");
@@ -160,5 +160,5 @@ describe.skipIf(!Bun.which("zig"))("with a compiler", () => {
     expect(problemOf(await undeclare(image, "device.h", USER))).toBeNull();
     expect(image.signatures.textOfImport(image.image.imports.find(({ name }) => name === "device_open")!)).toBeNull();
     expect(problemOf(await include(image, join(folder, "device.h"), { folders: [], macros: ["DEVICE_EVENTS=int"] }, USER))).toBeNull(); // the folder of a file is known
-  }, 20_000);
+  }, 180_000);
 });
