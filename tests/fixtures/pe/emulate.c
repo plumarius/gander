@@ -51,6 +51,7 @@ EXPORT int free_twice(void) {
   return HeapFree(heap, 0, bytes) + HeapFree(heap, 0, bytes);
 }
 EXPORT int is_password(const char *text) { return strcmp(text, "goose") == 0; }
+EXPORT int compare_texts(const char *a, const char *b) { return strcmp(a, b); }
 static int compare(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
 EXPORT void order(int *all, int count) { qsort(all, count, sizeof *all, compare); }
 EXPORT word letters(const wide *text) { return wcslen(text); }

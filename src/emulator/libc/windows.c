@@ -162,7 +162,9 @@ FUNCTION(void *, memcpy)(void *to, const void *from, size_t size) { return simul
 ALSO(memmove, memcpy) ALSO(RtlMoveMemory, memcpy) ALSO(RtlCopyMemory, memcpy)
 FUNCTION(void *, memset)(void *to, int byte, size_t size) { return simulated_memset(to, byte, size); }
 FUNCTION(void, RtlZeroMemory)(void *to, size_t size) { simulated_memset(to, 0, size); }
-FUNCTION(int, memcmp)(const void *a, const void *b, size_t size) { return simulated_memcmp(a, b, size); }
+/* The ones that compare give -1, 0 or 1 here, and the difference of the two letters in glibc. */
+static int sign_of(int result) { return (result > 0) - (result < 0); }
+FUNCTION(int, memcmp)(const void *a, const void *b, size_t size) { return sign_of(simulated_memcmp(a, b, size)); }
 FUNCTION(void *, memchr)(const void *at, int byte, size_t size) { return simulated_memchr(at, byte, size); }
 FUNCTION(int, memcpy_s)(void *to, size_t room, const void *from, size_t size) {
 	if (!size) return 0;
@@ -179,8 +181,8 @@ FUNCTION(int, memmove_s)(void *to, size_t room, const void *from, size_t size) {
 
 FUNCTION(size_t, strlen)(const char *text) { return simulated_strlen(text); }
 FUNCTION(size_t, strnlen)(const char *text, size_t limit) { return simulated_strnlen(text, limit); }
-FUNCTION(int, strcmp)(const char *a, const char *b) { return simulated_strcmp(a, b); }
-FUNCTION(int, strncmp)(const char *a, const char *b, size_t limit) { return simulated_strncmp(a, b, limit); }
+FUNCTION(int, strcmp)(const char *a, const char *b) { return sign_of(simulated_strcmp(a, b)); }
+FUNCTION(int, strncmp)(const char *a, const char *b, size_t limit) { return sign_of(simulated_strncmp(a, b, limit)); }
 FUNCTION(char *, strcpy)(char *to, const char *from) { return simulated_strcpy(to, from); }
 FUNCTION(char *, strncpy)(char *to, const char *from, size_t size) { return simulated_strncpy(to, from, size); }
 FUNCTION(char *, strcat)(char *to, const char *from) { return simulated_strcat(to, from); }

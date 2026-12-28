@@ -1,0 +1,10 @@
+ANSI_X3.4-1968 0 241 -1 0 -1 1
+UTF-8 1 209 2 0 -1 0
+0 1
+Invalid argument, Unknown error 1000, Segmentation fault
+%k (nil) 101
+0 0 9.99989e-321 34
+0 34 2
+-1 84 2
+34 0
+2025-W01-1 MON 30  0

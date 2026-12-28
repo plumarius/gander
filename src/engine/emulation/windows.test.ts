@@ -55,9 +55,10 @@ emulatorTest("the functions of the C library and of the system find the exact by
   expect((await emulate("is_password", ["text:goose"])).result).toBe("0x1");
 });
 
-emulatorTest("printf and rand do what they do on Windows", async () => {
+emulatorTest("printf, rand and strcmp do what they do on Windows", async () => {
   expect((await emulate("show", ["42"])).output).toBe("00042 text 2.50 -5000000000 wide\u20ac\n");
   expect((await emulate("random_number")).result).toBe("0x29"); // the first one of Windows is always 41
+  expect((await emulate("compare_texts", ["text:goosa", "text:goose"])).result).toBe("0xffffffff"); // -1, and glibc gives -4
 });
 
 emulatorTest("what has no room ends as on Windows", async () => {

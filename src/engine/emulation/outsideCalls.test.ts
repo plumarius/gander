@@ -41,7 +41,7 @@ async function emulate(name: string, texts: readonly string[], options?: Emulati
 }
 
 const results = (values: Record<string, bigint>) => ({ results: new Map(Object.entries(values)) });
-const returned = { stopped: "it returned", where: null, output: null, changes: [] };
+const returned = { stopped: "it returned", where: null, output: null, changes: [], notes: [] };
 
 emulatorTest("the functions of libc run, and what the program prints is in the report", async () => {
   expect(loaded.image.copies.map(({ name }) => name)).toEqual(["stdout"]);
