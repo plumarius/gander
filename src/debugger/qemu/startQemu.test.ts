@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyGiven, findImage, mount, placeInside } from "./startQemu.ts";
+import { copyGiven, findImage, imageName, mount, placeInside, prepareImage } from "./startQemu.ts";
 
 const folder = await realpath(await mkdtemp(join(tmpdir(), "gander-")));
 afterAll(() => rm(folder, { recursive: true }));
@@ -65,4 +65,17 @@ test("a Docker that does not answer is not one without the image", async () => {
     return findImage(join(folder, name), "gander-qemu:1", 2);
   };
   expect(await Promise.all([fake("stuck", "exec sleep 60"), fake("without", "exit 1"), fake("with", "exit 0")])).toEqual(["noAnswer", "missing", "found"]);
+});
+
+test("the image is downloaded, and built only when nobody published it", async () => {
+  const image = await imageName();
+  const prepare = async (name: string, pull: string) => {
+    const [program, log] = [join(folder, name), join(folder, `${name}.log`)];
+    await Bun.write(program, `#!/bin/sh\necho "$1" >> '${log}'\ncase $1 in image) exit 1 ;; pull) ${pull} ;; esac\n`);
+    await chmod(program, 0o755);
+    expect(await prepareImage(program, () => {})).toBe(image);
+    return (await Bun.file(log).text()).trim().split("\n");
+  };
+  expect(await prepare("published", "exit 0")).toEqual(["image", "pull"]);
+  expect(await prepare("changed", "exit 1")).toEqual(["image", "pull", "build"]);
 });

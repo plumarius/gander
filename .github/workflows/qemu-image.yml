@@ -1,0 +1,90 @@
+# Publishes the image with gander's own QEMU, which `gander run` downloads, and the exact source of its programs.
+# Its name has the hash of the files that make it, so each version is published once and never changes.
+# A pull request builds and tests it, and publishes nothing.
+name: qemu-image
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - src/debugger/qemu/Dockerfile
+      - src/debugger/qemu/packages.sh
+      - src/debugger/qemu/patches/**
+      - src/debugger/qemu/relay.c
+      - src/debugger/qemu/start.sh
+      - src/debugger/qemu/startQemu.ts # it makes the name
+      - src/debugger/qemu/talk.c
+      - .github/workflows/qemu-image.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions: {}
+
+# Two runs must not both publish the same name.
+concurrency:
+  group: qemu-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Image for ${{ matrix.processor }}
+    strategy:
+      matrix:
+        include:
+          - { processor: amd64, system: ubuntu-24.04 }
+          - { processor: arm64, system: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 40
+    permissions:
+      contents: read # check out the code
+      packages: write # push the image of this processor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: echo "IMAGE=$(bun tools/qemu/imageName.ts)" >> "$GITHUB_ENV"
+      - run: docker build -t "$IMAGE" src/debugger/qemu
+      # From the same stages as the image, so the versions are the same.
+      - run: docker build -t "$IMAGE-source" --target source src/debugger/qemu
+      - run: bun run test src/engine/debugging src/engine/recording src/app/commands/fileNames.test.ts
+      - if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROCESSOR: ${{ matrix.processor }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for name in "$IMAGE-source" "$IMAGE"; do
+            docker tag "$name" "$name-$PROCESSOR"
+            docker push "$name-$PROCESSOR"
+          done
+
+  publish:
+    name: Publish the image
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the code
+      packages: write # give the image its name
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      # The source first, so there is never an image without it.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          image=$(bun tools/qemu/imageName.ts)
+          if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then echo "$image is published already"; exit 0; fi
+          for name in "$image-source" "$image"; do
+            docker buildx imagetools create -t "$name" "$name-amd64" "$name-arm64"
+          done

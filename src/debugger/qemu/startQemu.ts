@@ -198,12 +198,15 @@ function start(command: string, onOutput: QemuProgram["onOutput"]): Connected {
   return { ...connected, ...(onOutput && { recorded: connected.ended }), interrupt: () => process.kill("SIGINT") };
 }
 
+/** Where CI publishes the image of each version of its files. */
+const PUBLISHED = "ghcr.io/plumarius/gander-qemu";
+
 /** Another one when a file of it changes. */
 export async function imageName(): Promise<string> {
   const hash = new Bun.CryptoHasher("sha256");
   const patches = [...new Bun.Glob("patches/*.patch").scanSync(import.meta.dir)].sort();
-  for (const file of ["Dockerfile", ...patches, "relay.c", "start.sh", "talk.c"]) hash.update(await Bun.file(join(import.meta.dir, file)).bytes());
-  return `gander-qemu:${hash.digest("hex").slice(0, 12)}`;
+  for (const file of ["Dockerfile", "packages.sh", ...patches, "relay.c", "start.sh", "talk.c"]) hash.update(await Bun.file(join(import.meta.dir, file)).bytes());
+  return `${PUBLISHED}:${hash.digest("hex").slice(0, 12)}`;
 }
 
 /** "noAnswer": Docker is there, but its server is stuck, and would keep gander waiting forever. */
@@ -220,13 +223,15 @@ export async function hasImage(isRoot = false): Promise<boolean> {
   return docker !== null && (await findImage(docker, await imageName())) === "found";
 }
 
-/** Builds the image the first time, and again when its files change. */
-async function prepareImage(container: string, say: (text: string) => void): Promise<string | { problem: string }> {
+/** Downloads the image the first time, and again when its files change. Nobody published it when the files changed here, and then it builds it. */
+export async function prepareImage(container: string, say: (text: string) => void): Promise<string | { problem: string }> {
   const image = await imageName();
   const found = await findImage(container, image);
   if (found === "noAnswer") return { problem: `${container} does not answer after ${ANSWER_SECONDS} seconds. Look if it works with: ${basename(container)} ps` };
   if (found === "found") return image;
-  say("Building the image with QEMU. This happens only once, and takes a minute or two");
+  say("Downloading the image with QEMU, of about 9 MB. This happens only once");
+  if ((await Bun.$`${container} pull ${image}`.quiet().nothrow()).exitCode === 0) return image;
+  say("There is no image to download, so gander builds it. This happens only once, and takes a minute or two");
   const built = await Bun.$`${container} build -t ${image} ${import.meta.dir}`.quiet().nothrow();
   return built.exitCode === 0 ? image : { problem: `${container} cannot build the image with QEMU: ${built.stderr.toString().trim().split("\n").slice(-3).join(" ")}` };
 }

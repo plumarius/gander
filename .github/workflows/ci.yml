@@ -37,7 +37,7 @@ jobs:
       - run: bun run test
 
   # The tests that run programs in gander's own QEMU. Without its image they are
-  # skipped, so this job builds the image first, which compiles QEMU.
+  # skipped, so this job downloads it first, or builds it when its files changed.
   qemu:
     name: Tests with QEMU
     runs-on: ubuntu-latest
@@ -53,8 +53,8 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: |
-          image=$(bun -e 'import { imageName } from "./src/debugger/qemu/startQemu.ts"; console.log(await imageName())')
-          docker build -t "$image" src/debugger/qemu
+          image=$(bun tools/qemu/imageName.ts)
+          docker pull "$image" || docker build -t "$image" src/debugger/qemu
       - run: bun run test src/engine/debugging src/engine/recording src/app/commands/fileNames.test.ts
       # The same without Docker: as a user, which Ubuntu only lets with the profile of the README, and as root.
       # Nothing answers at this DOCKER_HOST, and the first run fails when bubblewrap does not work. The tests would only be skipped.
