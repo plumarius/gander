@@ -106,6 +106,8 @@ gander takes it as an address when the program has data there, so a few big cons
 A function that comes from libc shows its signature, also in a program without debug information, and
 `gander type <file> sockaddr_in` shows the types of libc. The program must take the function from libc: one with
 the same name in another library has other types. [How they are made](../../tools/libc-types/README.md).
+A program for Windows has the same for the functions of Windows and its C library, so `gander type app.exe OVERLAPPED` works
+([ADR 0027](../adr/0027-types-of-windows.md)).
 
 A static program has the code of its libraries inside. Without symbols, gander compares its functions with the ones of the libraries that it knows, and
 gives them their names, and the signature when they are of libc. What a known function uses gets its name too, such as `stdout`. `gander inside` lists the libraries, `gander functions --own` the

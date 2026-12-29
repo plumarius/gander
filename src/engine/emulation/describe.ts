@@ -138,7 +138,7 @@ const isFastFail = ({ mnemonic, operands }: InstructionText) => mnemonic === "in
 async function systemCallText(open: OpenImage, emulation: Emulation): Promise<string> {
   const { name, values } = systemCallOf(open, await emulation.target.registers());
   if (values === null) return name;
-  const known = open.libc?.functions.find((entry) => entry.name === name)?.parameters?.length;
+  const known = open.libraryTypes?.functions.find((entry) => entry.name === name)?.parameters?.length;
   const texts = values.slice(0, known).map(async (value) => {
     const text = await readText(emulation.target, value, MAX_TEXT); // most numbers are not an address
     return text === null ? addressText(open, emulation, value) : JSON.stringify(text);

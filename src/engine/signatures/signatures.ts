@@ -3,9 +3,9 @@ import type { Address } from "../../shared/index.ts";
 import type { Functions } from "../discovery/functions.ts";
 import type { KnownParts } from "../known/knownParts.ts";
 import type { Names } from "../names.ts";
-import { signatureText } from "../types/typeText.ts";
+import { signatureText, typeText } from "../types/typeText.ts";
 import type { DeclaredFunction, Declarations } from "../declarations/declarations.ts";
-import { findLibcImports } from "./libc.ts";
+import { findLibraryFunctions, type LibraryFunctions } from "./libraryFunctions.ts";
 import { type NameSignature, NameSignatures } from "./nameSignatures.ts";
 
 /** The types that a function takes and returns, as its callers see them. */
@@ -21,26 +21,21 @@ export interface Signature {
 
 type FoundSignature = Signature | NameSignature;
 
-/** What other names of a function have before it, as in `__isoc99_sscanf` and `__newlocale`. */
-const PREFIX = /^__(?:isoc(?:99|23)_|(?=\w+(?:_l|locale)$))/;
-
 /** What gander calls the libraries that have the functions of C. The one of Rust for musl has a copy of musl. */
 const LIBC = new Set(["glibc", "musl", "uClibc", "dietlibc", "klibc", "Rust"]);
 
 /** Decides the signature of each function. */
 export class Signatures {
-  private readonly ofLibc: ReadonlyMap<string, DebugFunction>;
-  private readonly isFromLibc: (imported: Import) => boolean;
+  private readonly libraries: LibraryFunctions | null;
   private readonly named: NameSignatures;
 
-  /** `libc`: null when nothing of the image is from there. */
+  /** `libraryTypes`: of the functions that come with the system. */
   constructor(
-    { imports, symbols }: Image, private readonly debug: DebugInfo, private readonly debugFunctions: ReadonlyMap<Address, DebugFunction>,
-    private readonly libc: DebugInfo | null, private readonly functions: Functions, private readonly names: Names, private readonly known: KnownParts, private readonly declarations: Declarations,
+    image: Image, private readonly debug: DebugInfo, private readonly debugFunctions: ReadonlyMap<Address, DebugFunction>,
+    private readonly libraryTypes: DebugInfo | null, private readonly functions: Functions, private readonly names: Names, private readonly known: KnownParts, private readonly declarations: Declarations,
   ) {
-    this.ofLibc = new Map(libc?.functions.map((entry) => [entry.name!, entry]));
-    this.isFromLibc = findLibcImports(imports);
-    this.named = new NameSignatures(symbols, imports);
+    this.libraries = libraryTypes && findLibraryFunctions(image, libraryTypes);
+    this.named = new NameSignatures(image.symbols, image.imports);
   }
 
   /**
@@ -89,27 +84,35 @@ export class Signatures {
 
   private describedImport(imported: Import): Signature | null {
     const { name } = imported;
-    const found = this.isFromLibc(imported) ? this.inLibc(name, name) : null;
-    if (found) return found;
+    const found = this.libraries?.ofImport(imported);
+    if (found) return this.asSignature(found, name);
     const { headers, types } = this.declarations.described;
     const known = headers.get(name);
     return known ? { origin: "header", function: { ...known, name }, types: types! } : null;
   }
 
-  /** The one of a function of libc that is inside the program. */
+  /** The one of a function of a library that is inside the program. */
   private ofKnown(start: Address): Signature | null {
+    if (this.libraries?.isProgram()) return this.ofOwn(start);
     const part = this.known.at(start);
     if (!part?.library || !LIBC.has(part.library.name)) return null;
     for (const name of part.names) {
-      const found = this.inLibc(name, this.names.ofFunction(start));
-      if (found) return found;
+      const found = this.libraries?.named(name);
+      if (found) return this.asSignature(found, this.names.ofFunction(start));
     }
     return null;
   }
 
-  private inLibc(name: string, shown: string): Signature | null {
-    const found = this.ofLibc.get(name) ?? this.ofLibc.get(name.replace(PREFIX, ""));
-    return found ? { origin: "library", function: { ...found, name: shown }, types: this.libc!.types } : null;
+  /** The one of a function of Windows, in the library that has it. */
+  private ofOwn(start: Address): Signature | null {
+    const [first, ...others] = this.named.symbolsAt(start).flatMap((name) => this.libraries!.named(name) ?? []);
+    // The linker can put functions with equal code at one address. The names of their parameters can be different.
+    const typesOf = ({ returns, parameters, variadic }: DebugFunction) => [returns, ...parameters.map(({ type }) => type)].map((type) => typeText(this.libraryTypes!.types, type)).concat(String(variadic)).join();
+    return first && others.every((other) => typesOf(other) === typesOf(first)) ? this.asSignature(first, this.names.ofFunction(start)) : null;
+  }
+
+  private asSignature(found: DebugFunction, shown: string): Signature {
+    return { origin: "library", function: { ...found, name: shown }, types: this.libraryTypes!.types };
   }
 
   /** As C declares it. */

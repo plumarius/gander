@@ -21,7 +21,7 @@ async function open(name: string) {
   const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf", name)).bytes();
   const loaded = loadImage(bytes);
   if (loaded.kind !== "loaded") throw new Error(loaded.reason);
-  return analyzeImage(await openDecoder(), loaded.image, await readDebugInfo(loaded.image, bytes), bytes, { libc: await readLibc() });
+  return analyzeImage(await openDecoder(), loaded.image, await readDebugInfo(loaded.image, bytes), bytes, { libraryTypes: await readLibc() });
 }
 const imported = (name: string, library: string | null): Import => ({
   name, sourceName: name, kind: "function", optional: false, slots: [], from: (library === null ? { kind: "any" } : { kind: "named", library, version: "V" }) satisfies ImportLibrary,

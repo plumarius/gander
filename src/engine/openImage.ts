@@ -46,15 +46,15 @@ export interface OpenImage {
   declarations: Declarations;
   /** How to go up the stack from each instruction, as the file says it for exceptions. */
   readonly unwindInfo: UnwindInfo;
-  /** The types of libc, for an image that uses it. */
-  libc: DebugInfo | null;
+  /** The functions and types that come with the system of the image, such as those of libc. */
+  libraryTypes: DebugInfo | null;
 }
 
 /** What is known from outside the file. */
-interface Outside { edits?: Edits; libc?: DebugInfo | null; shelves?: readonly Shelf[] }
+interface Outside { edits?: Edits; libraryTypes?: DebugInfo | null; shelves?: readonly Shelf[] }
 
 /** Opens an image with the functions that the file names. `functions.discover` finds the others. */
-export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, bytes: Uint8Array, { edits = new Edits(), libc = null, shelves = [] }: Outside = {}): OpenImage {
+export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, bytes: Uint8Array, { edits = new Edits(), libraryTypes = null, shelves = [] }: Outside = {}): OpenImage {
   const memory = new Memory(image, bytes);
   const code = new Code(decoder, image, memory);
   let unwindInfo: UnwindInfo | undefined;
@@ -69,10 +69,10 @@ export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, byte
   const declarations = new Declarations();
   return {
     get unwindInfo() { return unwindInfoOfFile(); },
-    image, debug, declarations, memory, code, functions, names, known, classes, pointers, entries, edits, debugFunctions, libc,
+    image, debug, declarations, memory, code, functions, names, known, classes, pointers, entries, edits, debugFunctions, libraryTypes,
     relocations: new Relocations(image, memory),
     codeTexts: new CodeTexts(code, functions),
-    signatures: new Signatures(image, debug, debugFunctions, libc, functions, names, known, declarations),
+    signatures: new Signatures(image, debug, debugFunctions, libraryTypes, functions, names, known, declarations),
     variables: new Variables(debug, memory, names),
   };
 }

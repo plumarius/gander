@@ -3,13 +3,14 @@ import type { Diagnostic } from "../../shared/index.ts";
 import type { CodeRange } from "../image/codeRanges.ts";
 import type { DebugSection } from "../image/debugSection.ts";
 import { CallSites } from "./callSites.ts";
-import type { DebugInfo } from "./debugInfo.ts";
+import type { DebugFunction, DebugInfo } from "./debugInfo.ts";
 import { LineTable, type SourceLine } from "./lineTable.ts";
 import { readTypes } from "./readTypes.ts";
-import { readVariables } from "./readVariables.ts";
+import { readVariables, type VariablesOfFunction } from "./readVariables.ts";
 import { copyTables, Table, type TableBytes, Tables } from "./tables.ts";
 import { unpackedSize, unpackInParts } from "./unpack.ts";
 import type { TypeId } from "./types.ts";
+import type { DebugVariable } from "./variables.ts";
 
 /** Only for .dwp files. Nothing reads the macros, but the index of the file has them, and gimli looks for all that it has. */
 export const PACKAGE_SECTIONS = [".debug_cu_index", ".debug_tu_index", ".debug_macinfo", ".debug_macro"];
@@ -88,29 +89,44 @@ export async function readPdb(bytes: Uint8Array): Promise<Tables> {
 
 const toBytes = (code: readonly CodeRange[]) => new Uint8Array(BigUint64Array.from(code.flatMap(({ start, end }) => [start, end])).buffer);
 
-export function describeTables(bytes: TableBytes): DebugInfo {
+/** Describes each part when somebody asks for it: most commands on a file for Windows need nothing of the 22,000 functions of its system. `isKept`: for global variables. */
+export function describeTables(bytes: TableBytes, isKept: (variable: DebugVariable) => boolean = () => true): DebugInfo {
   const tables = new Tables(bytes);
-  const { functions, ranges, rows, problems, splitFiles } = tables;
-  const line = (file: number | null, line: number): SourceLine | null => (file === null ? null : { file: tables.string(file), line });
-  const variables = readVariables(tables);
+  const { rows, problems, splitFiles } = tables;
+  const line = (row: number): SourceLine | null => lineOf(tables, rows.optional(row, 2), rows.number(row, 3));
+  const variables = once(() => readVariables(tables));
+  const functions = once(() => readFunctions(tables, variables()));
+  const globals = once(() => (variables().get(null)?.locals ?? []).filter(isKept));
 
   return {
-    functions: Table.rows(0, functions.count).map((row) => {
-      const own = variables.get(row) ?? { parameters: [], results: [], locals: [] };
-      return {
-      name: tables.name(functions.optional(row, 0)),
-      ranges: Table.rows(functions.number(row, 3), functions.number(row, 4)).map((at) => ({ start: ranges.address(at, 0), size: ranges.wide(at, 2) - ranges.wide(at, 0) })),
-      declared: line(functions.optional(row, 1), functions.number(row, 2)),
-      returns: functions.optional(row, 5) as TypeId | null ?? (own.results.length === 1 ? own.results[0]!.type : null),
-      variadic: functions.number(row, 6) === 1,
-      ...own,
-      };
-    }),
-    lines: new LineTable(BigUint64Array.from({ length: rows.count }, (_, row) => rows.wide(row, 0)), (row) => line(rows.optional(row, 2), rows.number(row, 3))),
+    get functions() { return functions(); },
+    get globals() { return globals(); },
+    lines: new LineTable(BigUint64Array.from({ length: rows.count }, (_, row) => rows.wide(row, 0)), line),
     calls: new CallSites(tables),
     types: readTypes(tables),
-    globals: variables.get(null)?.locals ?? [],
     missingFiles: Table.rows(0, splitFiles.count).map((row) => ({ folder: tables.string(splitFiles.number(row, 0)), name: tables.string(splitFiles.number(row, 1)) })),
     diagnostics: Table.rows(0, problems.count).map((row) => ({ part: "debug information", problem: tables.string(problems.number(row, 0)) })),
   };
+}
+
+function readFunctions(tables: Tables, variables: ReadonlyMap<number | null, VariablesOfFunction>): DebugFunction[] {
+  const { functions, ranges } = tables;
+  return Table.rows(0, functions.count).map((row) => {
+    const own = variables.get(row) ?? { parameters: [], results: [], locals: [] };
+    return {
+      name: tables.name(functions.optional(row, 0)),
+      ranges: Table.rows(functions.number(row, 3), functions.number(row, 4)).map((at) => ({ start: ranges.address(at, 0), size: ranges.wide(at, 2) - ranges.wide(at, 0) })),
+      declared: lineOf(tables, functions.optional(row, 1), functions.number(row, 2)),
+      returns: functions.optional(row, 5) as TypeId | null ?? (own.results.length === 1 ? own.results[0]!.type : null),
+      variadic: functions.number(row, 6) === 1,
+      ...own,
+    };
+  });
+}
+
+const lineOf = (tables: Tables, file: number | null, line: number): SourceLine | null => (file === null ? null : { file: tables.string(file), line });
+
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | undefined;
+  return () => (made ??= { value: make() }).value;
 }
