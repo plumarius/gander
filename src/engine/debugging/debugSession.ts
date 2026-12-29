@@ -174,7 +174,7 @@ export class DebugSession implements Run {
 
   /** If the user wants the stop of a breakpoint where the process is now. The process goes on from it, so that does not stop it. */
   isWantedHere = (): Promise<boolean> => this.process.wanted.has({ kind: "breakpoint" }, () => this.process.registers());
-  get wanted(): Pick<WantedStops, "skipped" | "unread"> {
+  get wanted(): Pick<WantedStops, "skipped" | "unread" | "isUnknown"> {
     return this.process.wanted;
   }
 

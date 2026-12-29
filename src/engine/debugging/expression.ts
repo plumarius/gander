@@ -1,7 +1,7 @@
-import type { RegisterValues } from "../../debugger/index.ts";
 import { type Address, address } from "../../shared/index.ts";
-import { integerOf } from "../run/integers.ts";
 import { REGISTERS } from "../run/liveValues.ts";
+import { calculate } from "./evaluate.ts";
+import type { Calculation, Comparison, NumberOperation, TruthOperation } from "./operations.ts";
 
 /** What an expression needs from the open file. */
 export interface FileNames {
@@ -11,21 +11,11 @@ export interface FileNames {
   has(at: Address): boolean;
 }
 
-/** A process that is stopped. */
-export interface Moment {
-  registers: RegisterValues;
-  read(at: Address, size: number): Promise<Uint8Array | null>;
-  /** The process can have the open file at another address. null: it does not have it. */
-  toProcess(at: Address): Address | null;
-  /** How many times the process got to the places where the user wants to stop, with this one. */
-  hit: number;
-}
-
-type Get<Value> = (moment: Moment) => Promise<Value | null>;
-/** `get` gives null when the process does not have the memory. `constant`: the same in every process, except that the file can be at another address. */
-export interface NumberPart { kind: "number"; text: string; get: Get<bigint>; constant: bigint | null; isName: boolean; hasSign: boolean; size: number; isRead: boolean }
-interface TextPart { kind: "text"; text: string; get: Get<Buffer> }
-interface TruthPart { kind: "truth"; text: string; get: Get<boolean> }
+/** `constant`: the same in every process, except that the file can be at another address. */
+export interface NumberPart { kind: "number"; text: string; operation: NumberOperation; constant: bigint | null; isName: boolean; hasSign: boolean; size: number; isRead: boolean }
+/** `at`: where the text is. */
+interface TextPart { kind: "text"; text: string; at: NumberOperation }
+interface TruthPart { kind: "truth"; text: string; operation: TruthOperation }
 type Part = NumberPart | TextPart | TruthPart;
 
 /** What the user wrote is wrong. */
@@ -33,17 +23,12 @@ class Mistake extends Error {}
 
 const TOKEN = /\s*(?:(\d\w*)|([a-z_.$](?:[\w.$@]|::)*)|("(?:[^"\\]|\\.)*")|(&&|\|\||==|!=|<=|>=|[<>=&+*()[\]-]))/iy;
 const LEVELS = [["||"], ["&&"], ["==", "!=", "<", ">", "<=", ">=", "contains", "="], ["&"], ["+", "-"], ["*"]];
-const COMPARISONS: Record<string, (a: bigint, b: bigint) => boolean> = {
-  "==": (a, b) => a === b, "!=": (a, b) => a !== b, "<": (a, b) => a < b, ">": (a, b) => a > b, "<=": (a, b) => a <= b, ">=": (a, b) => a >= b,
-};
 const MIRRORED: Record<string, string> = { "<": ">", ">": "<", "<=": ">=", ">=": "<=" };
 const ESCAPES: Record<string, string> = { n: "\n", r: "\r", t: "\t", "0": "\0" };
-const PAGE = 4096n;
-const MAX_TEXT = 4096;
 
 /** Each name of a register, with the bytes of the 8 that it is. */
-const PARTS = new Map<string, { whole: string; first: number; size: number }>([...REGISTERS, "rip"].flatMap((whole) => {
-  const part = (name: string, size: number, first = 0) => [name, { whole, first, size }] as const;
+const PARTS = new Map<string, { name: string; first: number; size: number }>([...REGISTERS, "rip"].flatMap((whole) => {
+  const part = (name: string, size: number, first = 0) => [name, { name: whole, first, size }] as const;
   const short = whole.slice(1);
   if (whole === "rip") return [part(whole, 8)];
   if (/\d/.test(whole)) return [part(whole, 8), part(`${whole}d`, 4), part(`${whole}w`, 2), part(`${whole}b`, 1)];
@@ -62,10 +47,8 @@ export function parseTruth(text: string, names: FileNames): TruthPart | { proble
 }
 
 /** Where the process has the memory at an address. The address of something in the file is the same thing in a process that moved it. */
-export const placeOf = ({ constant, get }: NumberPart, names: FileNames): Get<bigint> => {
-  const inFile = constant !== null && constant >= 0n && names.has(address(constant)) ? address(constant) : null;
-  return inFile === null ? get : async ({ toProcess }) => toProcess(inFile);
-};
+export const placeOf = ({ constant, operation }: NumberPart, names: FileNames): NumberOperation =>
+  constant !== null && constant >= 0n && names.has(address(constant)) ? { kind: "inFile", at: address(constant) } : operation;
 
 function parse<Result>(text: string, names: FileNames, check: (part: Part, parser: Parser) => Result): Result | { problem: string } {
   try {
@@ -114,7 +97,7 @@ class Parser {
       if (this.tokens[this.at]?.kind === "string") left = this.compareText(left, operator, start);
       else {
         const right = this.level(level + 1);
-        left = level < 2 ? this.join(left, operator, right, start) : level === 2 ? this.compare(left, operator, right, start) : this.calculate(left, operator, right, start);
+        left = level < 2 ? this.join(left, operator, right, start) : level === 2 ? this.compare(left, operator, right, start) : this.calculate(left, operator as Calculation, right, start);
       }
     }
     return left;
@@ -122,14 +105,7 @@ class Parser {
 
   private join(left: Part, operator: string, right: Part, start: number): TruthPart {
     for (const { kind, text } of [left, right]) if (kind !== "truth") fail(`${text} compares nothing`);
-    const [one, other] = [left as TruthPart, right as TruthPart];
-    // What the process does not have is not true, but the other side of || can be.
-    return { kind: "truth", text: this.since(start), get: async (moment) => {
-      const first = await one.get(moment);
-      if (first === (operator === "||")) return first;
-      const second = await other.get(moment);
-      return second === (operator === "||") ? second : first === null || second === null ? null : second;
-    } };
+    return { kind: "truth", text: this.since(start), operation: { kind: "join", operator: operator as "&&" | "||", left: (left as TruthPart).operation, right: (right as TruthPart).operation } };
   }
 
   private compare(left: Part, operator: string, right: Part, start: number): TruthPart {
@@ -144,10 +120,7 @@ class Parser {
     }
     this.checkSign(a, operator, b);
     this.checkSign(b, MIRRORED[operator] ?? operator, a);
-    return { kind: "truth", text: this.since(start), get: async (moment) => {
-      const [one, other] = [await a.get(moment), await b.get(moment)];
-      return one === null || other === null ? null : COMPARISONS[operator]!(one, other);
-    } };
+    return { kind: "truth", text: this.since(start), operation: { kind: "compare", operator: operator as Comparison, left: a.operation, right: b.operation } };
   }
 
   /** `edi<0` is never true, and nobody means that. */
@@ -159,24 +132,17 @@ class Parser {
   private compareText(left: Part, operator: string, start: number): TruthPart {
     const quoted = this.tokens[this.at++]!.text;
     if (left.kind !== "text") fail(`${left.text} is not a text. text[${left.text}] is the one at that address`);
-    if (operator !== "==" && operator !== "!=" && operator !== "contains") fail(`${operator} does not compare texts. Use ==, != or contains`);
+    if (operator !== "==" && operator !== "!=" && operator !== "contains") return fail(`${operator} does not compare texts. Use ==, != or contains`);
     const wanted = Buffer.concat(Array.from(quoted.slice(1, -1).matchAll(/\\x([0-9a-f]{2})|\\(.)|[^\\]+/gis), ([whole, code, letter]) => (code ? Buffer.from(code, "hex") : Buffer.from(letter ? ESCAPES[letter] ?? letter : whole))));
-    return { kind: "truth", text: this.since(start), get: async (moment) => {
-      const found = await (left as TextPart).get(moment);
-      return found && (operator === "contains" ? found.includes(wanted) : found.equals(wanted) === (operator === "=="));
-    } };
+    return { kind: "truth", text: this.since(start), operation: { kind: "compareText", operator, at: (left as TextPart).at, wanted } };
   }
 
-  private calculate(left: Part, operator: string, right: Part, start: number): NumberPart {
+  private calculate(left: Part, operator: Calculation, right: Part, start: number): NumberPart {
     const [a, b] = [this.number(left), this.number(right)];
-    const result = (one: bigint, other: bigint) => (operator === "+" ? one + other : operator === "-" ? one - other : operator === "*" ? one * other : one & other);
     return {
-      kind: "number", text: this.since(start), size: 8, isRead: false, isName: a.isName || b.isName, constant: a.constant === null || b.constant === null ? null : result(a.constant, b.constant),
+      kind: "number", text: this.since(start), size: 8, isRead: false, isName: a.isName || b.isName, constant: a.constant === null || b.constant === null ? null : calculate(operator, a.constant, b.constant),
       hasSign: operator === "-" || (operator === "&" ? a.hasSign && b.hasSign : a.hasSign || b.hasSign),
-      get: async (moment) => {
-        const [one, other] = [await a.get(moment), await b.get(moment)];
-        return one === null || other === null ? null : result(one, other);
-      },
+      operation: { kind: "calculate", operator, left: a.operation, right: b.operation },
     };
   }
 
@@ -189,11 +155,11 @@ class Parser {
     if (kind === "digits") {
       if (!/^(?:0x[0-9a-f]+|\d+)$/i.test(text)) fail(`${text} is not a number. A hexadecimal one starts with 0x`);
       const value = BigInt(text);
-      return { ...number, constant: value, get: async () => value };
+      return { ...number, constant: value, operation: { kind: "constant", value } };
     }
     if (text === "-") {
       const of = this.number(this.one());
-      return { ...of, text: this.since(start), constant: of.constant === null ? null : -of.constant, hasSign: true, isRead: false, get: async (moment) => { const value = await of.get(moment); return value === null ? null : -value; } };
+      return { ...of, text: this.since(start), constant: of.constant === null ? null : -of.constant, hasSign: true, isRead: false, operation: { kind: "negative", of: of.operation } };
     }
     if (text === "(") {
       const inside = this.level(0);
@@ -210,33 +176,25 @@ class Parser {
       this.at++;
       const of = this.number(this.level(0));
       this.close(")");
-      return { ...of, text: this.since(start), hasSign: true, isRead: false, get: async (moment) => { const value = await of.get(moment); return value === null ? null : BigInt.asIntN(of.size * 8, value); } };
+      return { ...of, text: this.since(start), hasSign: true, isRead: false, operation: { kind: "signed", of: of.operation, size: of.size } };
     }
-    if (text === "hit") return { ...number, get: async ({ hit }) => BigInt(hit) };
+    if (text === "hit") return { ...number, operation: { kind: "hit" } };
     const register = PARTS.get(text.toLowerCase());
-    if (register) return { ...number, size: register.size, get: async ({ registers }) => integerOf(registers.get(register.whole)!.subarray(register.first, register.first + register.size)) };
+    if (register) return { ...number, size: register.size, operation: { kind: "register", ...register } };
     const found = this.names.find(text);
     if (typeof found === "object") fail(found.problem);
     const at = found as Address;
-    return { ...number, constant: at, isName: true, get: async ({ toProcess }) => toProcess(at) };
+    return { ...number, constant: at, isName: true, operation: { kind: "inFile", at } };
   }
 
   /** `type` null: a text. */
   private readAt(start: number, type: { size: number; hasSign: boolean } | null): Part {
     this.at++;
-    const place = placeOf(this.number(this.level(0)), this.names);
+    const at = placeOf(this.number(this.level(0)), this.names);
     this.close("]");
-    const get = async (moment: Moment) => {
-      const at = await place(moment);
-      return at === null ? null : address(BigInt.asUintN(64, at));
-    };
     const text = this.since(start);
-    if (type === null) return { kind: "text", text, get: async (moment) => { const at = await get(moment); return at === null ? null : readText(moment, at); } };
-    return { kind: "number", text, constant: null, isName: false, isRead: true, ...type, get: async (moment) => {
-      const at = await get(moment);
-      const bytes = at === null ? null : await moment.read(at, type.size);
-      return bytes && (type.hasSign ? BigInt.asIntN(type.size * 8, integerOf(bytes)) : integerOf(bytes));
-    } };
+    if (type === null) return { kind: "text", text, at };
+    return { kind: "number", text, constant: null, isName: false, isRead: true, ...type, operation: { kind: "read", at, ...type } };
   }
 
   private close(what: string): void {
@@ -246,20 +204,4 @@ class Parser {
   private since(first: number): string {
     return this.text.slice(this.tokens[first]!.start, this.tokens[this.at - 1]!.end);
   }
-}
-
-/** The bytes until a zero. The memory can end in the page after it, so it goes one page at a time. */
-async function readText({ read }: Moment, start: Address): Promise<Buffer | null> {
-  const parts: Uint8Array[] = [];
-  for (let at = start, size = 0; size < MAX_TEXT;) {
-    const length = Math.min(Number(PAGE - (at % PAGE)), MAX_TEXT - size);
-    const bytes = await read(at, length);
-    if (bytes === null) return size === 0 ? null : Buffer.concat(parts);
-    const end = bytes.indexOf(0);
-    parts.push(end < 0 ? bytes : bytes.subarray(0, end));
-    if (end >= 0) break;
-    size += length;
-    at = address(at + BigInt(length));
-  }
-  return Buffer.concat(parts);
 }

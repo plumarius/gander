@@ -157,6 +157,13 @@ export class Target {
     await this.connection.ask(`${isOn ? "Z" : "z"}0,${at.toString(16)},1`);
   }
 
+  /** The breakpoints only stop the program when this code of `encode` is true. `hits`: how many times it got to them until now. null: all of them stop it. false: the target cannot. Only the QEMU of gander can. */
+  async stopWhen(condition: { code: Uint8Array; hits: number } | null): Promise<boolean> {
+    const answer = await this.connection.ask(`QGander.if:${condition === null ? "" : `${condition.hits.toString(16)};${condition.code.toHex()}`}`);
+    if (answer !== "OK" && answer !== "") throw new Error(`QEMU does not understand the condition: ${answer}`);
+    return answer === "OK";
+  }
+
   /** Stops when something writes there. false: the target cannot. */
   async watchWrites(at: Address, size: number): Promise<boolean> {
     return (await this.connection.ask(`Z2,${at.toString(16)},${size.toString(16)}`)) === "OK";

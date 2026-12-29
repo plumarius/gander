@@ -23,7 +23,7 @@ test("each example of the guide is one that gander takes", async () => {
     const given = readArguments(wordsOf(line));
     if ("problem" in given) throw new Error(`${line}: ${given.problem}`);
     for (const read of given.values.read ?? []) expect([line, parseMemoryQuestion(read, ANY_FILE)]).toEqual([line, expect.not.objectContaining({ problem: expect.anything() })]);
-    if (given.values.if !== undefined) expect([line, parseCondition(given.values.if, ANY_FILE)]).toEqual([line, expect.any(Function)]);
+    if (given.values.if !== undefined) expect([line, parseCondition(given.values.if, ANY_FILE)]).toEqual([line, { evaluate: expect.any(Function), encode: expect.any(Function) }]);
     const [name, ...rest] = given.words;
     if (name === "project") {
       const action = PROJECT_ACTIONS[rest[0] ?? ""];

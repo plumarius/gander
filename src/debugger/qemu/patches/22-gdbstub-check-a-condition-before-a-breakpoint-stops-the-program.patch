@@ -1,0 +1,816 @@
+gdbstub: check a condition before a breakpoint stops the program
+
+Each stop that the debugger did not want took four packets, and all the blocks were translated again. QGander.if gives the
+condition to QEMU as code for a small machine with a stack, and the breakpoints only stop the program when it is true. QEMU
+leaves out only what it is sure about, and the debugger decides the rest. Each answer about a stop says how many were left out.
+
+The block of the breakpoint checks it when it starts, so each arrival counts once. The check for breakpoints before a block can run
+many times for one arrival. An instruction that starts again because it has to run alone does not count again. A signal can also
+make a system call start again, so a breakpoint on one still goes to the debugger each time.
+
+An exec gives the counts to the QEMU of the new program, after the descriptor of the debugger.
+
+
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index 4cdcc76ba6d6e38e0e575dd47ba44cccc47c9115..50d61feb0dce183648348a8ea54d373e24f26a43 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -44,6 +44,9 @@
+ #include "tb-internal.h"
+ #include "internal-common.h"
+ #include "internal-target.h"
++#ifdef CONFIG_USER_ONLY
++#include "user/stop-condition.h"
++#endif
+ 
+ /* -icount align implementation. */
+ 
+@@ -320,6 +323,16 @@ static bool check_for_breakpoints_slow(CPUState *cpu, vaddr pc,
+         return false;
+     }
+ 
++#ifdef CONFIG_USER_ONLY
++    /*
++     * The block of a breakpoint checks its condition when it starts, and not
++     * here: this can run many times before one block does.
++     */
++    if (stop_condition_on) {
++        return false;
++    }
++#endif
++
+     QTAILQ_FOREACH(bp, &cpu->breakpoints, entry) {
+         /*
+          * If we have an exact pc match, trigger the breakpoint.
+diff --git a/accel/tcg/meson.build b/accel/tcg/meson.build
+index 593dc4f37309cc5515c54db25f35385d30d0719f..e95ef881afb1bcb175403c3ac6b49e38ff21d257 100644
+--- a/accel/tcg/meson.build
++++ b/accel/tcg/meson.build
+@@ -11,7 +11,7 @@ tcg_specific_ss.add(files(
+   'translate-all.c',
+   'translator.c',
+ ))
+-tcg_specific_ss.add(when: 'CONFIG_USER_ONLY', if_true: files('user-exec.c', 'watch-writes.c', 'watch-heap.c'))
++tcg_specific_ss.add(when: 'CONFIG_USER_ONLY', if_true: files('user-exec.c', 'watch-writes.c', 'watch-heap.c', 'stop-condition.c'))
+ tcg_specific_ss.add(when: 'CONFIG_SYSTEM_ONLY', if_false: files('user-exec-stub.c'))
+ if get_option('plugins')
+   tcg_specific_ss.add(files('plugin-gen.c'))
+diff --git a/accel/tcg/stop-condition.c b/accel/tcg/stop-condition.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c81e3e678c437a4cb1946080374053e352dba44
+--- /dev/null
++++ b/accel/tcg/stop-condition.c
+@@ -0,0 +1,346 @@
++/*
++ * Checks a condition of the debugger at its breakpoints, so the program of user
++ * mode only stops when the debugger wants it.
++ *
++ * The condition is code for a small machine with a stack, where each operation
++ * takes its values from the top. Numbers have 128 bits, and those of the
++ * debugger have no limit. So when a number does not fit, the program stops, and
++ * the debugger decides.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "qemu/bitops.h"
++#include "qemu/bswap.h"
++#include "cpu.h"
++#include "exec/exec-all.h"
++#include "user/stop-condition.h"
++
++/* By the numbers of the debugger. */
++typedef enum {
++    OP_UNKNOWN,          /* a number that the process does not have */
++    OP_CONSTANT,         /* 8 bytes: the number */
++    OP_REGISTER,         /* 3 bytes: which one, its first byte, and how many */
++    OP_HIT,
++    OP_READ,             /* 2 bytes: how many to read from memory, and if they have a sign */
++    OP_SIGNED,           /* 1 byte: how many of the number have a sign */
++    OP_NEGATIVE,
++    OP_ADD,
++    OP_SUBTRACT,
++    OP_MULTIPLY,
++    OP_AND,
++    OP_EQUAL,
++    OP_NOT_EQUAL,
++    OP_LESS,
++    OP_GREATER,
++    OP_LESS_OR_EQUAL,
++    OP_GREATER_OR_EQUAL,
++    OP_TEXT_EQUAL,       /* 2 bytes: the length of the other text, which comes next */
++    OP_TEXT_NOT_EQUAL,   /* the same */
++    OP_TEXT_CONTAINS,    /* the same */
++    OP_BOTH,
++    OP_EITHER,
++    OPS,
++} Op;
++
++typedef enum { NOTHING, NUMBER, TRUTH } Kind;
++
++/* takes: how many values, all of the kind `of`. */
++static const struct { uint8_t bytes, takes; Kind of, gives; } shapes[OPS] = {
++    [OP_UNKNOWN] = { 0, 0, NOTHING, NUMBER },
++    [OP_CONSTANT] = { 8, 0, NOTHING, NUMBER },
++    [OP_REGISTER] = { 3, 0, NOTHING, NUMBER },
++    [OP_HIT] = { 0, 0, NOTHING, NUMBER },
++    [OP_READ] = { 2, 1, NUMBER, NUMBER },
++    [OP_SIGNED] = { 1, 1, NUMBER, NUMBER },
++    [OP_NEGATIVE] = { 0, 1, NUMBER, NUMBER },
++    [OP_ADD ... OP_AND] = { 0, 2, NUMBER, NUMBER },
++    [OP_EQUAL ... OP_GREATER_OR_EQUAL] = { 0, 2, NUMBER, TRUTH },
++    [OP_TEXT_EQUAL ... OP_TEXT_CONTAINS] = { 2, 1, NUMBER, TRUTH },
++    [OP_BOTH ... OP_EITHER] = { 0, 2, TRUTH, TRUTH },
++};
++
++#define MAX_DEPTH 32
++#define MAX_TEXT 4096
++/* The debugger reads a text in these parts, because the memory can end after one. */
++#define TEXT_PART 4096
++
++/* A truth is 0 or 1. is_known: false when the process does not have the memory. */
++typedef struct { __int128 number; bool is_known; } Value;
++
++typedef enum { LEAVE_OUT, LEAVE_OUT_UNREAD, STOP } Answer;
++
++bool stop_condition_on;
++
++/* It only changes while the debugger talks, and then no thread runs. */
++static uint8_t *condition;
++static size_t condition_size;
++
++static uint64_t hits;
++/* Since the last time that the debugger got them. */
++static uint64_t left_out, unread;
++/* The number of the hit that stops this thread. 0: something else does. */
++static __thread uint64_t own_hit;
++
++static bool is_size(uint8_t size)
++{
++    return size == 1 || size == 2 || size == 4 || size == 8;
++}
++
++/* So nothing has to look at it again. */
++static bool is_good(const uint8_t *code, size_t size)
++{
++    Kind stack[MAX_DEPTH];
++    int depth = 0;
++
++    for (size_t at = 0; at < size; ) {
++        uint8_t op = code[at++];
++
++        if (op >= OPS || size - at < shapes[op].bytes || depth < shapes[op].takes) {
++            return false;
++        }
++        for (int i = 0; i < shapes[op].takes; i++) {
++            if (stack[--depth] != shapes[op].of) {
++                return false;
++            }
++        }
++        const uint8_t *more = code + at;
++        at += shapes[op].bytes;
++        switch (op) {
++        case OP_REGISTER:
++            if (more[0] >= STOP_CONDITION_REGISTERS || !is_size(more[2]) || more[1] + more[2] > 8) {
++                return false;
++            }
++            break;
++        case OP_READ:
++        case OP_SIGNED:
++            if (!is_size(more[0])) {
++                return false;
++            }
++            break;
++        case OP_TEXT_EQUAL ... OP_TEXT_CONTAINS:
++            if (size - at < lduw_le_p(more)) {
++                return false;
++            }
++            at += lduw_le_p(more);
++            break;
++        }
++        if (depth == MAX_DEPTH) {
++            return false;
++        }
++        stack[depth++] = shapes[op].gives;
++    }
++    return depth == 1 && stack[0] == TRUTH;
++}
++
++bool stop_condition_set(uint64_t count, const uint8_t *code, size_t size)
++{
++    if (!is_good(code, size)) {
++        return false;
++    }
++    g_free(condition);
++    condition = g_memdup2(code, size);
++    condition_size = size;
++    hits = count;
++    left_out = unread = 0;
++    stop_condition_on = true;
++    return true;
++}
++
++void stop_condition_remove(void)
++{
++    stop_condition_on = false;
++}
++
++void stop_condition_fork(void)
++{
++    stop_condition_on = false;
++    hits = left_out = unread = own_hit = 0;
++}
++
++/* As the packet `m`: it gives an error for memory that is not there, and never a signal to the program. */
++static bool read_memory(CPUState *cpu, vaddr addr, void *to, size_t size)
++{
++    return cpu_memory_rw_debug(cpu, addr, to, size, false) == 0;
++}
++
++/* Until a zero, or until the memory ends. false: the process has nothing there. */
++static bool read_text(CPUState *cpu, vaddr start, uint8_t *text, size_t *size)
++{
++    *size = 0;
++    while (*size < MAX_TEXT) {
++        vaddr at = start + *size;
++        size_t part = MIN(TEXT_PART - at % TEXT_PART, MAX_TEXT - *size);
++
++        if (!read_memory(cpu, at, text + *size, part)) {
++            return *size > 0;
++        }
++        const uint8_t *end = memchr(text + *size, 0, part);
++        if (end) {
++            *size = end - text;
++            return true;
++        }
++        *size += part;
++    }
++    return true;
++}
++
++static Value compare_text(CPUState *cpu, Op op, vaddr start, const uint8_t *wanted, size_t length)
++{
++    uint8_t text[MAX_TEXT];
++    size_t size;
++
++    if (!read_text(cpu, start, text, &size)) {
++        return (Value) { 0, false };
++    }
++    if (op == OP_TEXT_CONTAINS) {
++        return (Value) { memmem(text, size, wanted, length) != NULL, true };
++    }
++    bool is_same = size == length && memcmp(text, wanted, length) == 0;
++    return (Value) { is_same == (op == OP_TEXT_EQUAL), true };
++}
++
++static Answer decide(CPUState *cpu, const uint64_t *registers, uint64_t hit)
++{
++    Value stack[MAX_DEPTH + 1];
++    Value *top = stack; /* the first one is never used */
++
++    for (const uint8_t *at = condition, *end = at + condition_size; at < end; ) {
++        Op op = *at++;
++        const uint8_t *more = at;
++
++        at += shapes[op].bytes;
++        /* From here, a is the first value that the operation takes, and also its result. b is the second one. */
++        top += 1 - shapes[op].takes;
++        Value *a = top, *b = top + 1;
++        switch (op) {
++        case OP_UNKNOWN:
++            *a = (Value) { 0, false };
++            break;
++        case OP_CONSTANT:
++            *a = (Value) { ldq_le_p(more), true };
++            break;
++        case OP_REGISTER:
++            *a = (Value) { extract64(registers[more[0]], more[1] * 8, more[2] * 8), true };
++            break;
++        case OP_HIT:
++            *a = (Value) { hit, true };
++            break;
++        case OP_READ:
++            if (a->is_known) {
++                uint8_t bytes[8] = { 0 };
++
++                a->is_known = read_memory(cpu, (uint64_t)a->number, bytes, more[0]);
++                a->number = more[1] ? (__int128)sextract64(ldq_le_p(bytes), 0, more[0] * 8) : (__int128)ldq_le_p(bytes);
++            }
++            break;
++        case OP_SIGNED:
++            a->number = sextract64((uint64_t)a->number, 0, more[0] * 8);
++            break;
++        case OP_NEGATIVE:
++            if (__builtin_sub_overflow((__int128)0, a->number, &a->number)) {
++                return STOP;
++            }
++            break;
++        case OP_ADD:
++            if (__builtin_add_overflow(a->number, b->number, &a->number)) {
++                return STOP;
++            }
++            break;
++        case OP_SUBTRACT:
++            if (__builtin_sub_overflow(a->number, b->number, &a->number)) {
++                return STOP;
++            }
++            break;
++        case OP_MULTIPLY:
++            if (__builtin_mul_overflow(a->number, b->number, &a->number)) {
++                return STOP;
++            }
++            break;
++        case OP_AND:
++            a->number &= b->number;
++            break;
++        case OP_EQUAL:
++            a->number = a->number == b->number;
++            break;
++        case OP_NOT_EQUAL:
++            a->number = a->number != b->number;
++            break;
++        case OP_LESS:
++            a->number = a->number < b->number;
++            break;
++        case OP_GREATER:
++            a->number = a->number > b->number;
++            break;
++        case OP_LESS_OR_EQUAL:
++            a->number = a->number <= b->number;
++            break;
++        case OP_GREATER_OR_EQUAL:
++            a->number = a->number >= b->number;
++            break;
++        case OP_TEXT_EQUAL ... OP_TEXT_CONTAINS:
++            at += lduw_le_p(more);
++            if (a->is_known) {
++                *a = compare_text(cpu, op, (uint64_t)a->number, more + 2, lduw_le_p(more));
++            }
++            break;
++        case OP_BOTH:
++        case OP_EITHER: {
++            /* One side can decide it alone, also when the other one is unknown. */
++            bool decides = op == OP_EITHER;
++
++            if ((a->is_known && a->number == decides) || (b->is_known && b->number == decides)) {
++                *a = (Value) { decides, true };
++            } else {
++                *a = (Value) { !decides, a->is_known && b->is_known };
++            }
++            break;
++        }
++        default:
++            g_assert_not_reached();
++        }
++        if (shapes[op].takes == 2 && shapes[op].of == NUMBER) {
++            a->is_known = a->is_known && b->is_known;
++        }
++    }
++    return !top->is_known ? LEAVE_OUT_UNREAD : top->number ? STOP : LEAVE_OUT;
++}
++
++void stop_condition_check(CPUState *cpu, const uint64_t *registers, bool can_decide, uintptr_t ra)
++{
++    uint64_t hit = qatomic_add_fetch(&hits, 1);
++    Answer answer = can_decide ? decide(cpu, registers, hit) : STOP;
++
++    if (answer == STOP) {
++        own_hit = hit;
++        cpu->exception_index = EXCP_DEBUG;
++        cpu_loop_exit_restore(cpu, ra);
++    }
++    qatomic_inc(&left_out);
++    if (answer == LEAVE_OUT_UNREAD) {
++        qatomic_inc(&unread);
++    }
++}
++
++char *stop_condition_counts(void)
++{
++    return g_strdup_printf("%" PRIx64 ",%" PRIx64 ",%" PRIx64, left_out, unread, hits);
++}
++
++bool stop_condition_take_over(const char *counts)
++{
++    return sscanf(counts, "%" SCNx64 ",%" SCNx64 ",%" SCNx64, &left_out, &unread, &hits) == 3;
++}
++
++char *stop_condition_take(void)
++{
++    uint64_t hit = own_hit;
++
++    own_hit = 0;
++    if (!stop_condition_on && left_out == 0) {
++        return NULL;
++    }
++    g_autofree char *counts = stop_condition_counts();
++    left_out = unread = 0;
++    return hit ? g_strdup_printf("gander.if:%s,%" PRIx64 ";", counts, hit) : g_strdup_printf("gander.if:%s;", counts);
++}
+diff --git a/gdbstub/gdbstub.c b/gdbstub/gdbstub.c
+index 94225f8e036786712d665ffc4e7ec18ed694a0cb..c35797f527e14fdaedb5cd46fc4ac8f4c9e99da6 100644
+--- a/gdbstub/gdbstub.c
++++ b/gdbstub/gdbstub.c
+@@ -1946,6 +1946,12 @@ static const GdbCmdParseEntry gdb_gen_set_table[] = {
+         .cmd_startswith = true,
+         .schema = "s0",
+     },
++    {
++        .handler = gdb_handle_set_condition,
++        .cmd = "Gander.if:",
++        .cmd_startswith = true,
++        .schema = "s0",
++    },
+ #endif
+ };
+ 
+diff --git a/gdbstub/internals.h b/gdbstub/internals.h
+index 43332b38a1a3d63b14eb5b5b20a775e260d04f50..f08bc9ac2363d6bda1822b93168858f998502c85 100644
+--- a/gdbstub/internals.h
++++ b/gdbstub/internals.h
+@@ -175,6 +175,7 @@ void gdb_handle_v_file_readlink(GArray *params, void *user_ctx); /* user */
+ void gdb_handle_query_xfer_exec_file(GArray *params, void *user_ctx); /* user */
+ void gdb_handle_set_catch_syscalls(GArray *params, void *user_ctx); /* user */
+ void gdb_handle_set_heap(GArray *params, void *user_ctx); /* user */
++void gdb_handle_set_condition(GArray *params, void *user_ctx); /* user */
+ void gdb_handle_query_supported_user(const char *gdb_supported); /* user */
+ bool gdb_handle_set_thread_user(uint32_t pid, uint32_t tid); /* user */
+ bool gdb_handle_detach_user(uint32_t pid); /* user */
+diff --git a/gdbstub/user.c b/gdbstub/user.c
+index 82f43fe7594b29e6126408dae773f56aba50975b..b7698b2861baf72662a34829a9aae6e149e54fe3 100644
+--- a/gdbstub/user.c
++++ b/gdbstub/user.c
+@@ -23,6 +23,7 @@
+ #include "gdbstub/enums.h"
+ #include "hw/core/cpu.h"
+ #include "user/signal.h"
++#include "user/stop-condition.h"
+ #include "user/watch-heap.h"
+ #include "user/watch-writes.h"
+ #include "trace.h"
+@@ -230,11 +231,17 @@ void gdb_put_buffer(const uint8_t *buf, int len)
+     }
+ }
+ 
++static void say_end(char how, int number)
++{
++    g_autofree char *checked = stop_condition_take();
++    g_autofree char *packet = g_strdup_printf("%c%02x%s%s", how, number, checked ? ";" : "", checked ?: "");
++
++    gdb_put_packet(packet);
++}
++
+ /* Tell the remote gdb that the process has exited.  */
+ static void say_exit(int code)
+ {
+-    char buf[4];
+-
+     if (!gdbserver_state.init) {
+         return;
+     }
+@@ -248,8 +255,7 @@ static void say_exit(int code)
+     trace_gdbstub_op_exiting((uint8_t)code);
+ 
+     if (gdbserver_state.allow_stop_reply) {
+-        snprintf(buf, sizeof(buf), "W%02x", (uint8_t)code);
+-        gdb_put_packet(buf);
++        say_end('W', (uint8_t)code);
+         gdbserver_state.allow_stop_reply = false;
+     }
+ 
+@@ -301,6 +307,10 @@ static int talk_to_gdb(CPUState *cpu, int sig, const char *reason, void *siginfo
+             } else if (write) {
+                 g_string_append(gdbserver_state.str_buf, write);
+             }
++            g_autofree char *checked = stop_condition_take();
++            if (checked) {
++                g_string_append(gdbserver_state.str_buf, checked);
++            }
+             gdb_put_strbuf();
+             gdbserver_state.allow_stop_reply = false;
+         }
+@@ -344,15 +354,12 @@ static int talk_to_gdb(CPUState *cpu, int sig, const char *reason, void *siginfo
+ /* Tell the remote gdb that the process has exited due to SIG.  */
+ static void say_signalled(CPUArchState *env, int sig)
+ {
+-    char buf[4];
+-
+     if (!gdbserver_state.init || gdbserver_user_state.fd < 0 ||
+         !gdbserver_state.allow_stop_reply) {
+         return;
+     }
+ 
+-    snprintf(buf, sizeof(buf), "X%02x", gdb_target_signal_to_gdb(sig));
+-    gdb_put_packet(buf);
++    say_end('X', gdb_target_signal_to_gdb(sig));
+     gdbserver_state.allow_stop_reply = false;
+ }
+ 
+@@ -608,6 +615,7 @@ static void disable_gdbstub(CPUState *thread_cpu)
+         /* no cpu_watchpoint_remove_all for user-mode */
+         cpu_single_step(cpu, 0);
+     }
++    stop_condition_fork();
+     tb_flush(thread_cpu);
+ }
+ 
+@@ -902,6 +910,7 @@ int gdb_breakpoint_remove(CPUState *cs, int type, vaddr addr, vaddr len)
+ void gdb_breakpoint_remove_all(CPUState *cs)
+ {
+     cpu_breakpoint_remove_all(cs, BP_GDB);
++    stop_condition_remove();
+     watch_heap_remove_all();
+     watch_writes_remove_all();
+ }
+@@ -1123,12 +1132,12 @@ bool gdb_move_descriptor(void)
+     return true;
+ }
+ 
+-/* `descriptor:<number>:<program>`: this process ran another program before, and the debugger still waits for its next stop. */
++/* `descriptor:<number>:<counts>:<program>`: this process ran another program before, and the debugger still waits for its next stop. The counts are those of stop_condition_counts. */
+ bool gdbserver_start(const char *args, Error **errp)
+ {
+-    int fd, name;
++    int fd, counts, name;
+ 
+-    if (sscanf(args, "descriptor:%d:%n", &fd, &name) != 1) {
++    if (sscanf(args, "descriptor:%d:%n%*[^:]:%n", &fd, &counts, &name) != 1 || !stop_condition_take_over(args + counts)) {
+         return wait_for_gdb(args, errp);
+     }
+     qemu_set_cloexec(fd);
+@@ -1213,3 +1222,35 @@ void gdb_handle_set_heap(GArray *params, void *user_ctx)
+     }
+     gdb_put_packet("OK");
+ }
++
++/*
++ * QGander.if:<hits>;<code>: the breakpoints only stop the program when this
++ * condition is true. hits: how many times it got to them until now. The code
++ * is for stop-condition.c, with two letters for each byte. Without anything,
++ * all of them stop it again.
++ */
++void gdb_handle_set_condition(GArray *params, void *user_ctx)
++{
++    uint64_t hits;
++    int start;
++
++    if (!params->len) {
++        stop_condition_remove();
++        gdb_put_packet("OK");
++        return;
++    }
++    const char *text = gdb_get_cmd_param(params, 0)->data;
++    if (sscanf(text, "%" SCNx64 ";%n", &hits, &start) != 1) {
++        gdb_put_packet("E22");
++        return;
++    }
++    const char *code = text + start;
++    size_t length = strlen(code);
++    if (length % 2 != 0 || strspn(code, "0123456789abcdefABCDEF") != length) {
++        gdb_put_packet("E22");
++        return;
++    }
++    gdb_hextomem(gdbserver_state.mem_buf, code, length / 2);
++    bool is_good = stop_condition_set(hits, gdbserver_state.mem_buf->data, length / 2);
++    gdb_put_packet(is_good ? "OK" : "E22");
++}
+diff --git a/include/user/stop-condition.h b/include/user/stop-condition.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..230a6996d0b684edc70e35c2f4ab6fbe1bbaf135
+--- /dev/null
++++ b/include/user/stop-condition.h
+@@ -0,0 +1,46 @@
++/*
++ * Checks a condition of the debugger at its breakpoints, so the program of user
++ * mode only stops when the debugger wants it.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#ifndef USER_STOP_CONDITION_H
++#define USER_STOP_CONDITION_H
++
++#include "exec/vaddr.h"
++
++/* The 16 registers in the order of the debugger, and rip. */
++#define STOP_CONDITION_REGISTERS 17
++
++/*
++ * The breakpoints do not stop the program by themselves. The blocks that are
++ * translated from now on call stop_condition_check at each one.
++ */
++extern bool stop_condition_on;
++
++/* hits: how many times the program got to its breakpoints until now. false: the code is wrong. */
++bool stop_condition_set(uint64_t hits, const uint8_t *code, size_t size);
++void stop_condition_remove(void);
++
++/*
++ * A thread is at a breakpoint, and its instruction did not run yet. It goes to
++ * the debugger when the condition is true, and also when only the debugger can
++ * know it. can_decide: false when it always has to go there.
++ */
++void stop_condition_check(CPUState *cpu, const uint64_t *registers, bool can_decide, uintptr_t ra);
++
++/*
++ * What happened since the last time that this thread or another one told it, in
++ * the words of the debugger. NULL: there is no condition, and nothing to tell.
++ */
++char *stop_condition_take(void);
++
++/* For another program in this process, which exec starts: what the debugger does not know yet. */
++char *stop_condition_counts(void);
++/* false: these are not the counts of stop_condition_counts. */
++bool stop_condition_take_over(const char *counts);
++
++/* For the child of a fork. */
++void stop_condition_fork(void);
++
++#endif
+diff --git a/linux-user/syscall.c b/linux-user/syscall.c
+index 05e3f89c46a0cc658851684677ecba0461fbb59b..4b3b8e582f7d952902450fb602cdde6c7d9fd277 100644
+--- a/linux-user/syscall.c
++++ b/linux-user/syscall.c
+@@ -138,6 +138,7 @@
+ #include "signal-common.h"
+ #include "loader.h"
+ #include "user-mmap.h"
++#include "user/stop-condition.h"
+ #include "user/watch-writes.h"
+ #include "user/page-protection.h"
+ #include "user/safe-syscall.h"
+@@ -9147,9 +9148,11 @@ static int start_again(const char *name, int fd, GPtrArray *args, char **envp)
+     for (int i = 0; i < ARRAY_SIZE(start); i++) {
+         g_ptr_array_add(words, g_strdup(start[i]));
+     }
++    start_exclusive(); /* another thread could get to a breakpoint after the counts */
+     if (debugger >= 0) {
++        g_autofree char *counts = stop_condition_counts();
+         g_ptr_array_add(words, g_strdup("-g"));
+-        g_ptr_array_add(words, g_strdup_printf("descriptor:%d:%s", debugger, name));
++        g_ptr_array_add(words, g_strdup_printf("descriptor:%d:%s:%s", debugger, counts, name));
+         fcntl(debugger, F_SETFD, 0);
+     }
+     /* As arguments, because LD_LIBRARY_PATH of the program is not for QEMU. The last one that QEMU gets is the first one. */
+@@ -9172,6 +9175,7 @@ static int start_again(const char *name, int fd, GPtrArray *args, char **envp)
+     if (debugger >= 0) {
+         fcntl(debugger, F_SETFD, FD_CLOEXEC);
+     }
++    end_exclusive();
+     errno = error;
+     return ret;
+ }
+diff --git a/target/i386/helper.h b/target/i386/helper.h
+index a7e826727d00c3ab44edd3004bf80026eccb34a7..761ce539854c36160b293733e3638566183109f7 100644
+--- a/target/i386/helper.h
++++ b/target/i386/helper.h
+@@ -212,6 +212,7 @@ DEF_HELPER_1(emms, void, env)
+ DEF_HELPER_1(rdrand, tl, env)
+ 
+ #ifdef CONFIG_USER_ONLY
++DEF_HELPER_FLAGS_3(check_condition, TCG_CALL_NO_WG, void, env, i64, i32)
+ DEF_HELPER_FLAGS_2(heap_enter, TCG_CALL_NO_WG, void, env, i32)
+ DEF_HELPER_FLAGS_1(heap_leave, TCG_CALL_NO_WG, void, env)
+ #endif
+diff --git a/target/i386/tcg/translate.c b/target/i386/tcg/translate.c
+index 1aac27db0989ff7fbf5913d1f831d6463f7715e8..ea4a57f1c471ee40f75e46c67e4deec212925d0f 100644
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -34,6 +34,7 @@
+ 
+ #include "exec/log.h"
+ #ifdef CONFIG_USER_ONLY
++#include "user/stop-condition.h"
+ #include "user/watch-heap.h"
+ #endif
+ 
+@@ -143,6 +144,10 @@ typedef struct DisasContext {
+     TCGv_i32 tmp3_i32;
+     TCGv_i64 tmp1_i64;
+ 
++#ifdef CONFIG_USER_ONLY
++    bool checks_condition; /* the first instruction has a breakpoint with one */
++#endif
++
+     sigjmp_buf jmpbuf;
+     TCGOp *prev_insn_start;
+     TCGOp *prev_insn_end;
+@@ -1351,6 +1356,10 @@ static void do_gen_rep(DisasContext *s, MemOp ot, TCGv dshift,
+     bool can_loop =
+         (!(tb_cflags(s->base.tb) & (CF_USE_ICOUNT | CF_SINGLE_STEP))
+ 	 && !(s->flags & (HF_TF_MASK | HF_INHIBIT_IRQ_MASK)));
++#ifdef CONFIG_USER_ONLY
++    /* For the debugger, each iteration gets to the breakpoint again. */
++    can_loop &= !(s->checks_condition && s->base.num_insns == 1);
++#endif
+     bool had_rf = s->flags & HF_RF_MASK;
+ 
+     /*
+@@ -3769,8 +3778,59 @@ static void i386_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cpu)
+     dc->cc_srcT = tcg_temp_new();
+ }
+ 
++#ifdef CONFIG_USER_ONLY
++/*
++ * A step runs the instruction of a breakpoint that the debugger knows already.
++ * CF_NOIRQ is for one that starts again, because it needs to run alone or it
++ * changed the code of its own block.
++ */
++static bool has_condition(DisasContextBase *db, CPUState *cpu, vaddr pc)
++{
++    return stop_condition_on
++        && !(tb_cflags(db->tb) & (CF_SINGLE_STEP | CF_NOIRQ))
++        && cpu_breakpoint_test(cpu, pc, BP_GDB);
++}
++
++/*
++ * A signal can make a system call start again, and that is the same hit. Only
++ * the debugger knows it, because it steps the instruction.
++ */
++static bool is_system_call(CPUState *cpu, vaddr pc)
++{
++#ifdef TARGET_VSYSCALL_PAGE
++    if ((pc & TARGET_PAGE_MASK) == TARGET_VSYSCALL_PAGE) {
++        return true;
++    }
++#endif
++    uint8_t first = cpu_ldub_code(cpu_env(cpu), pc);
++
++    if (first != 0x0f && first != 0xcd) {
++        return false;
++    }
++    /* The instruction can end in a page that is not there. */
++    if ((pc & ~TARGET_PAGE_MASK) == TARGET_PAGE_SIZE - 1) {
++        return true;
++    }
++    return cpu_ldub_code(cpu_env(cpu), pc + 1) == (first == 0x0f ? 0x05 : 0x80);
++}
++#endif
++
+ static void i386_tr_tb_start(DisasContextBase *db, CPUState *cpu)
+ {
++#ifdef CONFIG_USER_ONLY
++    DisasContext *dc = container_of(db, DisasContext, base);
++
++    /*
++     * Each arrival at the instruction starts this block once, because a block
++     * before it ends there. The check for a signal comes first.
++     */
++    dc->checks_condition = has_condition(db, cpu, db->pc_first);
++    if (dc->checks_condition) {
++        bool can_decide = CODE64(dc) && !is_system_call(cpu, db->pc_first);
++
++        gen_helper_check_condition(tcg_env, tcg_constant_i64(db->pc_first), tcg_constant_i32(can_decide));
++    }
++#endif
+ }
+ 
+ static void i386_tr_insn_start(DisasContextBase *dcbase, CPUState *cpu)
+@@ -3852,6 +3912,10 @@ static void i386_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
+             dc->base.is_jmp = DISAS_EOB_NEXT;
+         } else if (!translator_is_same_page(&dc->base, dc->base.pc_next)) {
+             dc->base.is_jmp = DISAS_TOO_MANY;
++#ifdef CONFIG_USER_ONLY
++        } else if (has_condition(&dc->base, cpu, dc->base.pc_next)) {
++            dc->base.is_jmp = DISAS_TOO_MANY;
++#endif
+         }
+     }
+ }
+diff --git a/target/i386/tcg/user/condition_helper.c b/target/i386/tcg/user/condition_helper.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..25a101196915493d5423ab9bb9a086802a0953ac
+--- /dev/null
++++ b/target/i386/tcg/user/condition_helper.c
+@@ -0,0 +1,22 @@
++/*
++ * Tells stop-condition.c about the breakpoints that the program gets to.
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "cpu.h"
++#include "exec/exec-all.h"
++#include "exec/helper-proto.h"
++#include "user/stop-condition.h"
++
++void helper_check_condition(CPUX86State *env, uint64_t pc, uint32_t can_decide)
++{
++    const uint64_t registers[STOP_CONDITION_REGISTERS] = {
++        env->regs[R_EAX], env->regs[R_EBX], env->regs[R_ECX], env->regs[R_EDX],
++        env->regs[R_ESI], env->regs[R_EDI], env->regs[R_EBP], env->regs[R_ESP],
++        env->regs[8], env->regs[9], env->regs[10], env->regs[11],
++        env->regs[12], env->regs[13], env->regs[14], env->regs[15], pc,
++    };
++
++    stop_condition_check(env_cpu(env), registers, can_decide, GETPC());
++}
+diff --git a/target/i386/tcg/user/meson.build b/target/i386/tcg/user/meson.build
+index 6bc192e0427f7398596944dcb632c31c566a2918..f5edd4bf5e5960ee52071fd2ddf3e74f44c41643 100644
+--- a/target/i386/tcg/user/meson.build
++++ b/target/i386/tcg/user/meson.build
+@@ -1,4 +1,5 @@
+ i386_user_ss.add(when: ['CONFIG_TCG', 'CONFIG_USER_ONLY'], if_true: files(
++  'condition_helper.c',
+   'excp_helper.c',
+   'heap_helper.c',
+   'seg_helper.c',

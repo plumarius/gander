@@ -327,6 +327,9 @@ leaves out the stops where it is not true. `u32[rsp+8]` is what is in memory the
 the brackets say memory, as in assembly. `u32(rdi)` would look like a conversion, so it is an error that says what to write, as is `edi<0`, which is never true. `--at syscall:connect` stops when the program calls the system, from any function and also in a
 static program without names.
 
+Our QEMU checks the condition of a breakpoint by itself, and gander only gets the stops where it is true ([ADR 0028](../adr/0028-check-conditions-inside-qemu.md)). So `--if rdi==500000` at a function that runs all the time
+takes less than a second. gander looks at each stop for writes and calls of the system, and with another server.
+
 `--at write:counter` stops at each write to a variable, and `--at write:0x7f3a10:8` at each one to 8 bytes of the process, such as the heap. The place can be a sum, such as `write:0x7f3a10+0x150:4`:
 
 ```

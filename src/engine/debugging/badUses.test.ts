@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { type HeapUse, parseStop } from "../../debugger/stop.ts";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { HEAP, serverCommand, STORES } from "../../debugger/testServer.ts";
-import type { Condition } from "./condition.ts";
+import { type Condition, parseCondition } from "./condition.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { type ProgramStop, runProgram } from "./runProgram.ts";
-import { openProgram } from "./testProgram.ts";
+import { NO_FILE, openProgram } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -89,7 +89,7 @@ test.skipIf(!hasQemu)("a crash that is not at a block is not proof of a good hea
 }, 180_000);
 
 test.skipIf(!hasQemu)("the condition also chooses the bad writes", async () => {
-  const stops = await run("a", async () => false);
+  const stops = await run("a", parseCondition("rsp==0", NO_FILE) as Condition);
   expect(texts(stops)).toEqual([END]);
   expect(stops[0]!.notes[0]).toStartWith("--if left out 1 stop");
 }, 180_000);

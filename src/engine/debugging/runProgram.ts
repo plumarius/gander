@@ -98,6 +98,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   let end: "ended" | "silent" | "late" | null = null;
   let output: Pick<Output, "text" | "cutFrom"> = { text: "", cutFrom: null }; // a server can say more when gander ends the program
   let isGone = false;
+  let isUncounted = false;
   const silent = Promise.withResolvers<"silent">();
   const timers: Timer[] = [];
   const missing = new Map<string, string>();
@@ -150,6 +151,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
       if (process.reason.kind === "entersSystem") missing.delete(callKey(process.reason.call));
       if (view === null || view.ended) {
         processes.ended(process);
+        isUncounted ||= process.wanted.isUnknown;
         if (view === null && process === run && stops.length === 0) return { problem: `the connection ended${run.output.text === "" ? "" : `: ${run.output.text.trim()}`}` };
         if (view === null && process === run) isGone = true;
         // A process that the program made can end well, or start another program. That happens all the time.
@@ -182,7 +184,8 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   else if (end === null) last.notes.push(`gander ended it at stop ${limits.stops}. --stops gives it more`);
   const { skipped, unread, all } = processes;
   if (skipped > 0) last.notes.push(`--if left out ${skipped} stops at the places of --at${unread > 0 ? `. In ${unread} of them, the process does not have the memory that it reads` : ""}`);
-  if (skipped === 0) for (const text of missing.values()) last.notes.push(`it did not ${text}`);
+  if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
+  else if (skipped === 0) for (const text of missing.values()) last.notes.push(`it did not ${text}`);
   if (skipped === 0 && isCrashed && limits.badUses?.size && [...limits.badUses].every((use) => missing.has(badKey(use)))) last.notes.push(crashNote(limits.badUses));
   last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));

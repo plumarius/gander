@@ -3,11 +3,13 @@ import { type Address, address, hex } from "../../shared/index.ts";
 import { decodeFrom, sizeOfCode } from "../code/decodeFrom.ts";
 import type { LiveMemory } from "../run/liveMemory.ts";
 import type { ProcessPlaces } from "../run/processPlaces.ts";
-import { type FileNames, type Moment, parseNumber, placeOf } from "./expression.ts";
+import { evaluateNumber, type Moment } from "./evaluate.ts";
+import { type FileNames, parseNumber, placeOf } from "./expression.ts";
+import type { NumberOperation } from "./operations.ts";
 import type { Process } from "./process.ts";
 
 /** Memory that the user wants to see. `text`: such as `rsi`, `rsp+0x20`, `counter` or `u64[rdi+16]`. `size`: how many bytes, or how many instructions when it is code. */
-export interface MemoryQuestion { text: string; at: (moment: Moment) => Promise<bigint | null>; size: (moment: Moment) => Promise<bigint | null>; isCode: boolean }
+export interface MemoryQuestion { text: string; at: NumberOperation; size: NumberOperation; isCode: boolean }
 
 /** How many bytes to read when neither the user nor the file says it. */
 const READ_SIZE = 32;
@@ -27,7 +29,7 @@ export function parseMemoryQuestion(question: string, names: FileNames): MemoryQ
   const size = parseNumber(count ?? sizeText ?? `${known || READ_SIZE}`, names);
   if ("problem" in size) return wrong(size.problem);
   if (sizeText !== undefined && size.constant !== null && (size.constant < 1n || size.constant > MAX_READ)) return wrong(`the size has to be from 1 to ${MAX_READ}`);
-  return { text: text!, at: placeOf(place, names), size: size.get, isCode: count !== undefined };
+  return { text: text!, at: placeOf(place, names), size: size.operation, isCode: count !== undefined };
 }
 
 /** `read`: what the user asked for. Without `problem` it has `bytes`, or `code` when the question was about code. */
@@ -55,7 +57,7 @@ async function readStart(target: Process["target"], at: Address, size: number): 
 
 export async function readMemory({ text, at: place, size: wanted, isCode }: MemoryQuestion, process: Process, live: LiveMemory, places: ProcessPlaces, decoder: Decoder): Promise<MemoryAnswer> {
   const moment: Moment = { registers: await process.registers(), read: (at, size) => process.target.read(at, size), toProcess: (at) => places.toRun(at), hit: process.wanted.hit };
-  const [found, whole] = [await place(moment), await wanted(moment)];
+  const [found, whole] = [await evaluateNumber(place, moment), await evaluateNumber(wanted, moment)];
   const nothing: MemoryAnswer = { read: text, address: null, bytes: null, cutFrom: null, code: [], problem: null };
   if (found === null || whole === null) return { ...nothing, problem: "the process does not have the memory that says where it is" };
   const at = address(BigInt.asUintN(64, found));

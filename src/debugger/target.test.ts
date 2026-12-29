@@ -107,3 +107,15 @@ test("a target without a list of threads as a file, or the size of files, still 
   expect(await (await target).threads()).toEqual([{ id: "01", name: "CPU#0" }, { id: "02", name: "CPU#1" }]);
   expect(await (await target).readFile("/a")).toEqual(Buffer.from("abc"));
 });
+
+test("a target that checks a condition says what it left out, also when the program ends", async () => {
+  const condition = { code: Uint8Array.of(3, 1), hits: 31 };
+  const { target, asked } = connectTo({ ...DESCRIPTION, "QGander.if:1f;0301": "OK", "QGander.if:": "OK", c: "T05swbreak:;thread:1;gander.if:a,2,2a,29;", s: "W03;gander.if:ff,0,100;" });
+  const connected = await target;
+  expect([await connected.stopWhen(condition), await connected.stopWhen(null)]).toEqual([true, true]);
+  expect(asked.slice(-2)).toEqual(["QGander.if:1f;0301", "QGander.if:"]);
+  expect((await connected.run()).checked).toEqual({ leftOut: 10, unread: 2, hits: 42, hit: 41 });
+  expect(await connected.step()).toMatchObject({ reason: { kind: "exited", code: 3 }, checked: { leftOut: 255, unread: 0, hits: 256, hit: null } });
+  expect(await (await connectTo(DESCRIPTION).target).stopWhen(condition)).toBe(false); // another server
+  await expect((await connectTo({ ...DESCRIPTION, "QGander.if:1f;0301": "E22" }).target).stopWhen(condition)).rejects.toThrow("does not understand");
+});

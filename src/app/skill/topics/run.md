@@ -73,7 +73,8 @@ It does not see a write or a read that starts inside of another block, or a prog
 - A register has no sign. `signed(edi)<0` looks at its 32 bits with one.
 - `text[rsi]=="GET"` is all the text until its zero, and `text[rsi] contains "GET"` a part of it. `!=` works too, and `\n` or `\x1b` in the quotes.
 - `hit>=500` leaves out the first 499 stops of the process.
-- Each stop that `--if` leaves out takes 2 to 10 ms, so a place that runs thousands of times needs more `--seconds`. A stop with `and not by --at` is only where the time ended.
+- `--if` is fast at a place in the code: a million stops that it leaves out take about a second. With `syscall:`, `write:`, `bad-write`, `bad-read` or `--debug`, each one takes 1 to 10 ms, and thousands of them need more `--seconds`.
+  A stop with `and not by --at` is only where the time ended.
 - When the process does not have the memory, it does not stop, and `notes` says how many times.
 
 ```sh

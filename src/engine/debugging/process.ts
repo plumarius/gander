@@ -146,6 +146,7 @@ export class Process {
     const signals = new Map(this.signals);
     this.signals.clear();
     this.places.clear();
+    await this.wanted.giveCondition(this.temporary !== null);
     await this.stopped(await this.target.run(signals));
     // A breakpoint there did not stop it yet.
     const { reason } = this.stop;
@@ -265,6 +266,7 @@ export class Process {
     const signal = this.signals.get(thread ?? "") ?? null;
     this.signals.delete(thread ?? "");
     this.places.delete(thread);
+    await this.wanted.giveCondition(this.temporary !== null);
     await this.stopped(await this.target.step(thread, signal));
     if (this.stop.thread === thread) this.unfinished.delete(thread);
     else this.unfinished.set(thread, pc);
@@ -273,13 +275,11 @@ export class Process {
 
   private async stopped(stop: Stop): Promise<void> {
     this.stop = stop = this.interruption.explain(stop);
+    this.wanted.stopped(stop);
     this.selected = this.known = this.threadList = null;
-    if (this.ended) {
-      await lastOutput(this.connected);
-    } else {
-      this.places.set(stop.thread, (await this.place()).pc);
-      await this.watches.stopped(stop);
-    }
+    if (this.ended) return lastOutput(this.connected);
+    this.places.set(stop.thread, (await this.place()).pc);
+    await this.watches.stopped(stop);
     if (stop.reason.kind === "signal" && stop.thread !== null) this.signals.set(stop.thread, stop.reason.signal);
   }
 

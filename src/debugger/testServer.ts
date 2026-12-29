@@ -33,6 +33,9 @@ export const LOUD = join(FIXTURES, "loud");
 /** It frees the same memory twice. */
 export const CRASH = join(FIXTURES, "crash");
 
+/** It gets to its functions many times, with other values each time. It has debug information. */
+export const CONDITIONS = join(FIXTURES, "conditions");
+
 /** Such as `ssh linux`, to record the sessions again. */
 const machine = process.env.GANDER_RECORD;
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;

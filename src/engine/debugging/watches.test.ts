@@ -6,11 +6,11 @@ import type { QemuProgram } from "../../debugger/index.ts";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { CRASH, serverCommand, STORES, WRITES } from "../../debugger/testServer.ts";
 import type { Address } from "../../shared/index.ts";
-import type { Condition } from "./condition.ts";
+import { type Condition, parseCondition } from "./condition.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
-import { openProgram } from "./testProgram.ts";
+import { NO_FILE, openProgram } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -28,6 +28,7 @@ async function writesTo(name: string, size: number, server: string | QemuProgram
 }
 
 const inQemu = async (kind: string) => qemuProgram((await openProgram(WRITES)).image, WRITES, [], { words: kind });
+const NEVER = parseCondition("rsp==0", NO_FILE) as Condition;
 const numbers = (writes: readonly (readonly Uint8Array[])[]) => writes.map((both) => both.map((bytes) => Number(Buffer.from(bytes).readBigUInt64LE())));
 const texts = (writes: readonly (readonly Uint8Array[])[]) => writes.map(([, after]) => Buffer.from(after!).toString("latin1").replace(/\0+$/, ""));
 
@@ -52,7 +53,7 @@ test.skipIf(!hasQemu)("threads that write at the same moment stop one time for e
 }, 180_000);
 
 test.skipIf(!hasQemu)("the condition also chooses the writes, and the last stop says what it left out", async () => {
-  const [none, never] = await Promise.all([writesTo("counter", 8, await inQemu("t"), async () => false), writesTo("name", 16, await inQemu("o"))]);
+  const [none, never] = await Promise.all([writesTo("counter", 8, await inQemu("t"), NEVER), writesTo("name", 16, await inQemu("o"))]);
   expect(none.last).toMatchObject({ stopped: "it ended with 0", notes: ["--if left out 200 stops at the places of --at"] });
   expect(never.last.notes).toEqual(["it did not write to name"]);
 }, 180_000);
@@ -61,7 +62,7 @@ test.skipIf(!hasQemu)("the end of the time does not look like a stop that the co
   const path = join(CRASH, "../oneline"); // it calls `add` once, and then it runs for ever
   const open = await openProgram(path);
   const places = [{ text: "add", address: open.names.find("add")[0]! }];
-  const run = (places: { text: string; address: Address }[]) => qemuProgram(open.image, path, []).then((server) => runProgram(open, path, server, async () => null, new LibraryStore(folder), { places, condition: async () => false, reads: [], stops: 9, seconds: 2 }, () => {}));
+  const run = (places: { text: string; address: Address }[]) => qemuProgram(open.image, path, []).then((server) => runProgram(open, path, server, async () => null, new LibraryStore(folder), { places, condition: NEVER, reads: [], stops: 9, seconds: 2 }, () => {}));
   expect(await Promise.all([run(places), run([])])).toMatchObject([[{ stopped: "it was stopped while it ran, and not by --at" }], [{ stopped: "it was stopped while it ran" }]]);
 }, 180_000);
 

@@ -41,8 +41,22 @@ export type StopReason =
   /** A signal ended the program. */
   | { kind: "killed"; signal: number };
 
+/** What a target did with the condition of `Target.stopWhen` since the stop before this one. */
+export interface Checked {
+  /** How many times the process got to a breakpoint and went on. */
+  leftOut: number;
+  /** How many of these needed memory that the process does not have. */
+  unread: number;
+  /** How many times it got to a breakpoint since the start, with those that threads did not tell yet. */
+  hits: number;
+  /** Which one of these times stopped it. null: it stopped for another reason. */
+  hit: number | null;
+}
+
 export interface Stop {
   reason: StopReason;
+  /** null: the target checked no condition. */
+  checked: Checked | null;
   /** How many instructions ran since the start. null: the target does not count them. */
   steps: number | null;
   /** The one that stopped, in the words of the target. null: it does not say it. */
@@ -60,12 +74,19 @@ const TRAP = 5; // and 0 when it stopped only because the target took control of
 /** Reads the answer that a target gives when it stops, such as `T05thread:1;`. */
 export function parseStop(text: string): Stop {
   const signal = parseInt(text.slice(1, 3), 16);
-  if (text.startsWith("W")) return { reason: { kind: "exited", code: signal }, steps: null, thread: null, place: null };
-  if (text.startsWith("X")) return { reason: { kind: "killed", signal }, steps: null, thread: null, place: null };
   const fields = new Map(text.slice(3).split(";").map((field) => field.split(":", 2) as [string, string]));
+  const checked = checkedIn(fields.get("gander.if"));
+  if (text.startsWith("W")) return { reason: { kind: "exited", code: signal }, checked, steps: null, thread: null, place: null };
+  if (text.startsWith("X")) return { reason: { kind: "killed", signal }, checked, steps: null, thread: null, place: null };
   const steps = fields.get("gander.steps");
   const [pc, stack] = [fields.get(INSTRUCTION), fields.get(STACK_POINTER)];
-  return { reason: describeReason(signal, fields), steps: steps === undefined ? null : parseInt(steps, 16), thread: fields.get("thread") ?? null, place: pc && stack ? { pc: addressIn(pc), stack: addressIn(stack) } : null };
+  return { reason: describeReason(signal, fields), checked, steps: steps === undefined ? null : parseInt(steps, 16), thread: fields.get("thread") ?? null, place: pc && stack ? { pc: addressIn(pc), stack: addressIn(stack) } : null };
+}
+
+function checkedIn(text: string | undefined): Checked | null {
+  if (text === undefined) return null;
+  const [leftOut, unread, hits, hit] = text.split(",").map((digits) => parseInt(digits, 16));
+  return { leftOut: leftOut!, unread: unread!, hits: hits!, hit: hit ?? null };
 }
 
 /** The bytes of a register, from the least significant one. */

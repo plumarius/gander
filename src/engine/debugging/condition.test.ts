@@ -3,7 +3,8 @@ import { address } from "../../shared/index.ts";
 import { integerBytes } from "../run/integers.ts";
 import { REGISTERS } from "../run/liveValues.ts";
 import { parseCondition } from "./condition.ts";
-import type { FileNames, Moment } from "./expression.ts";
+import { evaluateNumber, type Moment } from "./evaluate.ts";
+import type { FileNames } from "./expression.ts";
 import { parseMemoryQuestion } from "./readMemory.ts";
 
 /** The file has `counter` at 0x4000, `table` at 0x4010 and `shop::r8` at 0x4020. The process has the file 0x10000 bytes later. */
@@ -34,7 +35,7 @@ const moment: Moment = {
 async function holds(text: string): Promise<boolean | null> {
   const condition = parseCondition(text, FILE);
   if ("problem" in condition) throw new Error(condition.problem);
-  return condition(moment);
+  return condition.evaluate(moment);
 }
 const problem = (text: string) => (parseCondition(text, FILE) as { problem: string }).problem;
 
@@ -74,7 +75,7 @@ test("what to read is a place, with a size", async () => {
   const read = async (text: string) => {
     const question = parseMemoryQuestion(text, FILE);
     if ("problem" in question) throw new Error(question.problem);
-    return [await question.at(moment), await question.size(moment), question.isCode];
+    return [await evaluateNumber(question.at, moment), await evaluateNumber(question.size, moment), question.isCode];
   };
   expect(await read("rdi:rdx")).toEqual([0x14040n, 1n, false]);
   expect(await read("rdi-0x10+8:0x20")).toEqual([0x14038n, 32n, false]);
