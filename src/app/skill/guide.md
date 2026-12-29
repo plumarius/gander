@@ -67,7 +67,7 @@ gander strings ./a.out "not found"          # with the code and the tables that 
 gander imports ./a.out
 gander uses ./a.out recv                    # who calls it, or reads or writes a variable
 gander offset ./a.out 0x150 write           # who writes a member of a struct, as [rbx + 0x150]?
-gander type ./a.out sockaddr_in             # members and offsets, also of libc
+gander type ./a.out sockaddr_in             # members and offsets, also of libc or Windows
 gander value ./a.out table                  # a variable with its type
 gander bytes ./a.out 0x4020 64              # 64 bytes, as when it starts. --output out.bin saves them
 gander relocations ./a.out 0x4020 64        # what the loader writes there

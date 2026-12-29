@@ -1,5 +1,5 @@
 import { findTypes, type NamedType, typeText } from "../../engine/index.ts";
-import type { DebugVariable, Member, Place, TypeTable } from "../../loaders/index.ts";
+import type { DebugType, DebugVariable, Member, Place, TypeTable } from "../../loaders/index.ts";
 import { hex } from "../../shared/index.ts";
 import type { Row } from "../output.ts";
 import type { CodeCommand } from "./command.ts";
@@ -20,7 +20,8 @@ export const typeCommands: Record<string, CodeCommand> = {
       // What the user says first, and then the program, because it can be for another version of libc.
       const types = [...(declarations.types ? [declarations.types] : []), debug.types, ...(libraryTypes ? [libraryTypes.types] : [])].find((types) => findTypes(types, name!).length > 0);
       if (!types) return { problem: `there is no type ${name}` };
-      const found = findTypes(types, name!);
+      // `typedef struct conn conn` says nothing more than the struct.
+      const found = findTypes(types, name!).filter((type) => type.kind !== "alias" || !isRecordNamed(name!, type.of === null ? null : types.get(type.of)));
       // `findTypes` gives one of these only when the image has nothing better.
       if (found.every((type) => type.kind !== "alias" && type.size === null)) return { problem: `${name} is only announced, and the file does not say what it has inside` };
       // Two files of the source can have different types with the same name.
@@ -49,6 +50,8 @@ export const typeCommands: Record<string, CodeCommand> = {
 
 /** How many types without a name are shown inside one. In a damaged file, one can be inside itself. */
 const MAX_NAMELESS = 1000;
+
+const isRecordNamed = (name: string, type: DebugType | null) => (type?.kind === "struct" || type?.kind === "union" || type?.kind === "class" || type?.kind === "enum") && type.name === name;
 
 const sizeText = (size: bigint | null) => (size === null ? null : Number(size));
 

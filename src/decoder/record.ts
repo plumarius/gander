@@ -17,30 +17,20 @@ export function readRecord(view: DataView, at: number, base: number): Instructio
   const has = view.getUint8(at + 40);
   const flow = readFlow(view, at, has);
   const memory = has & HAS_MEMORY ? address(view.getBigUint64(at + 8, true)) : null;
-  const arithmetic = readArithmetic(view, at);
-  const fixed = fixedResult(arithmetic);
   return {
     offset: base + view.getUint32(at + 32, true),
     size: view.getUint8(at + 38),
     flow,
     memory,
-    operation: (flow.kind === "jump" || flow.kind === "call") && flow.to === null ? readJump(view, at)
-      : fixed !== null ? { kind: "store", at: readOperand(view, at), from: null, number: fixed, width: arithmetic!.width } : readOperation(view, at),
+    operation: (flow.kind === "jump" || flow.kind === "call") && flow.to === null ? readJump(view, at) : readOperation(view, at),
     access: has & HAS_ACCESS ? { ...readOperand(view, at), width: view.getUint8(at + 43) } : null,
-    arithmetic,
+    arithmetic: readArithmetic(view, at),
     reads: view.getUint16(at + 64, true),
     writes: view.getUint16(at + 36, true),
     writesMemory: (has & WRITES_MEMORY) !== 0,
     writesFlags: (has & WRITES_FLAGS) !== 0,
     asksEqual: (has & ASKS_EQUAL) !== 0,
   };
-}
-
-/** `and dword ptr [rsp + 0x20], 0` writes a 0 with fewer bytes than `mov`, and `or` does it for -1. */
-function fixedResult(arithmetic: Arithmetic | null): bigint | null {
-  if (arithmetic?.left.kind !== "memory" || arithmetic.right.kind !== "number") return null;
-  const { operator, right: { value } } = arithmetic;
-  return (operator === "and" && value === 0n) || (operator === "or" && value === -1n) ? value : null;
 }
 
 function readFlow(view: DataView, at: number, has: number): Flow {
