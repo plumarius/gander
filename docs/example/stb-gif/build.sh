@@ -4,10 +4,13 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
+# Linux has sha256sum, and macOS has shasum.
+if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+
 build() { # version, commit of stb, SHA-256 of stb_image.h
   mkdir -p "stb-$1"
   curl -fsSL "https://raw.githubusercontent.com/nothings/stb/$2/stb_image.h" -o "stb-$1/stb_image.h"
-  echo "$3  stb-$1/stb_image.h" | shasum -a 256 -c - >&2
+  echo "$3  stb-$1/stb_image.h" | $sum -c - >&2
   # -s takes out the names, and -rdynamic keeps the public ones, as in a library.
   zig cc -target x86_64-linux-gnu.2.31 -O2 -s -rdynamic -fno-sanitize=undefined -I"stb-$1" "$here/frames.c" -o "frames-$1"
 }
