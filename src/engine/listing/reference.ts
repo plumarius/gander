@@ -87,12 +87,33 @@ export const placedText = (reference: Reference) => (reference.kind === "inside"
 /** Short enough for formats such as "%d" and "rb". */
 const MIN_STRING = 2;
 const MAX_STRING = 4096;
+/** More texts of one letter in a row are a text with two bytes for each letter. */
+const MAX_LETTERS = 8;
 
-/** Text that a program can read: printable, long enough, and with a zero byte at the end. The bytes of an address are not text. */
-export function readString(open: OpenImage, at: Address, minimum = MIN_STRING): string | null {
-  const text = readTypedString(open, at, minimum);
-  return text === null || isUnmarkedPointer(open, at) ? null : text;
+/** Text that a program can read: printable, long enough, and with a zero byte at the end. The bytes of an address are not text. Without a `minimum`, one letter can be text too. */
+export function readString(open: OpenImage, at: Address, minimum?: number): string | null {
+  const text = readTypedString(open, at, minimum ?? 1);
+  if (text === null || (minimum === undefined && text.length < MIN_STRING && !isOneLetter(open, at))) return null;
+  return isUnmarkedPointer(open, at) ? null : text;
 }
+
+/**
+ * A text of one letter, such as "/". A number such as 0x2f has the same bytes, and the start of a text with two bytes for each letter too. But compilers put
+ * the texts one after the other without space, so another text of more letters comes after it, also when there are more of one letter in between.
+ * At the end of all the texts there is only the one before, and then an odd address says that it is not a number.
+ */
+function isOneLetter(open: OpenImage, at: Address): boolean {
+  if (open.memory.canChange(at)) return false;
+  let next = address(at + 2n);
+  for (let count = 0; count < MAX_LETTERS; count++, next = address(next + 2n)) {
+    const text = readTypedString(open, next, 1);
+    if (text !== null && text.length >= MIN_STRING) return true;
+    if (text === null) return count === 0 && at % 2n === 1n && /[\x20-\x7e\n]\0?$/.test(lettersAt(open, address(at - 2n), 2));
+  }
+  return false;
+}
+
+const lettersAt = ({ memory }: OpenImage, at: Address, size: number) => Buffer.from(memory.read(at, size)).toString("latin1");
 
 /** Like `readString`, for a place where a type says that there is text. */
 export function readTypedString({ memory }: OpenImage, at: Address, minimum = 0): string | null {
