@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type Connected, runCommand } from "../connect.ts";
 import { callerOfSudo, findBubblewrap, GUIDE, inBubblewrap, type Isolated, MAX_PROCESSES, type Unpacked, type User, userOf } from "./bubblewrap.ts";
+import { findMachine, inMachine, type Machine } from "./machine.ts";
 import { splitProcesses } from "./processes.ts";
 import type { Recorded } from "./recorded.ts";
 
@@ -85,7 +86,7 @@ export async function startQemu({ path, words, input, variables, peers, isRoot, 
   const inside = placeInside({ path, input, peers, system }, given, process.cwd());
   const wants = { ...(record && { GANDER_RECORD: "1" }), ...(results && { GANDER_GET: results.paths.join("\n") }) };
   const isolated = { inside, user, capabilities, variables: wants };
-  const command = "folder" in runner ? [...await inBubblewrap(runner, isolated), "sh", "/start.sh"] : inContainer(runner, isolated);
+  const command = "folder" in runner ? [...await inBubblewrap(runner, isolated), "sh", "/start.sh"] : "machine" in runner ? inMachine(runner, isolated) : inContainer(runner, isolated);
   const started = start(`${[...command, ...inside.command, String(all.length), ...all].map(quote).join(" ")} ${words}`, onOutput);
   removeAfter(started, given);
   return splitProcesses(started, {
@@ -105,17 +106,23 @@ function removeAfter(started: Connected, folder: string): void {
 /** The variables of the user are the last ones, so they win. */
 const withLibraries = (variables: readonly string[], libraries: QemuProgram["libraries"]) => (libraries.size === 0 ? variables : ["LD_LIBRARY_PATH=/given/libraries", ...variables]);
 
-/** What runs the programs: the files of our image with bubblewrap, or a container of that image. */
-type Runner = Unpacked | { container: string; image: string };
+/** What runs the programs: the files of our image with bubblewrap or in a virtual machine of macOS, or a container of that image. */
+type Runner = Unpacked | Machine | { container: string; image: string };
 
 async function findRunner(user: User, capabilities: readonly string[], say: (text: string) => void): Promise<Runner | { problem: string }> {
-  const unpacked = await findBubblewrap(await imageName(), user, capabilities);
-  if ("folder" in unpacked) return unpacked;
+  const own = await findOwn(user, capabilities);
+  if (!("problem" in own)) return own;
   const container = Bun.which("docker") ?? Bun.which("podman");
-  if (container === null) return { problem: `to run a program, gander needs Docker or Podman${process.platform === "linux" ? `, or bubblewrap, but ${unpacked.problem}` : ""}` };
+  if (container === null) return { problem: `to run a program, gander needs Docker or Podman, or ${own.name}, but ${own.problem}` };
   const image = await prepareImage(container, say);
-  if (typeof image === "string") return { container, image };
-  return process.platform === "linux" ? { problem: `${image.problem}. gander can also use bubblewrap, but ${unpacked.problem}` } : image;
+  return typeof image === "string" ? { container, image } : { problem: `${image.problem}. gander can also use ${own.name}, but ${own.problem}` };
+}
+
+/** What this system has to run programs without Docker, or why it does not work. */
+async function findOwn(user: User, capabilities: readonly string[]): Promise<Unpacked | Machine | { name: string; problem: string }> {
+  const image = await imageName();
+  const [name, found] = process.platform === "darwin" ? ["a virtual machine of its own", await findMachine(image)] : ["bubblewrap", await findBubblewrap(image, user, capabilities)];
+  return "problem" in found ? { name, ...found } : found;
 }
 
 function inContainer({ container, image }: { container: string; image: string }, { inside, user, capabilities, variables }: Isolated): string[] {
@@ -218,7 +225,7 @@ export async function findImage(container: string, image: string, seconds = ANSW
 
 /** For the tests that need QEMU. `isRoot`: for a program that runs as root. */
 export async function hasImage(isRoot = false): Promise<boolean> {
-  if ("folder" in await findBubblewrap(await imageName(), await userOf(isRoot, process.execPath), isRoot ? OF_ROOT : [])) return true;
+  if (!("problem" in await findOwn(await userOf(isRoot, process.execPath), isRoot ? OF_ROOT : []))) return true;
   const docker = Bun.which("docker");
   return docker !== null && (await findImage(docker, await imageName())) === "found";
 }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PROGRAM } from "../../debugger/testServer.ts";
 import { openScreen } from "../testScreen.tsx";
 
-/** A folder with a Docker that has no image, cannot download it once a file `go` is there, and cannot build it. gander only looks for programs in the PATH that it started with, so each test starts itself again. */
+/** A folder with a Docker that has no image, cannot download it once a file `go` is there, and cannot build it. gander only looks at the PATH and at GANDER_MACHINE that it started with, so each test starts itself again. */
 const folder = process.env.GANDER_TEST_DOCKER;
 
 const SIZE = { width: 130, height: 48 };
@@ -44,7 +44,7 @@ async function startAgain(name: string): Promise<void> {
     await Bun.write(join(folder, program), `#!/bin/sh\n${script}\n`);
     await chmod(join(folder, program), 0o755);
   }
-  const again = Bun.spawn([process.execPath, "test", "--timeout", "180000", "-t", name, import.meta.path], { env: { ...process.env, GANDER_TEST_DOCKER: folder, PATH: `${folder}:${process.env.PATH}` }, stdout: "ignore", stderr: "pipe" });
+  const again = Bun.spawn([process.execPath, "test", "--timeout", "180000", "-t", name, import.meta.path], { env: { ...process.env, GANDER_TEST_DOCKER: folder, GANDER_MACHINE: join(folder, "none"), PATH: `${folder}:${process.env.PATH}` }, stdout: "ignore", stderr: "pipe" });
   const said = await new Response(again.stderr).text();
   await rm(folder, { recursive: true });
   expect(await again.exited, said).toBe(0);

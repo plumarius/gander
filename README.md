@@ -35,10 +35,17 @@ Some commands need more:
 | For | You need |
 |---|---|
 | `emulate` and `fuzz` | [Rust](https://rustup.rs), and `bun run build` once |
-| `run` and `--debug qemu` | Docker or Podman, and the first run downloads an image of about 9 MB. On Linux, [bubblewrap is enough](#run-without-docker) |
+| `run` and `--debug qemu` | Docker or Podman, and the first run downloads an image of about 9 MB. On Linux, [bubblewrap is enough](#run-without-docker), and a Mac with Apple silicon needs nothing |
 | `declare` and `include`, for types in C | [zig](https://ziglang.org) 0.17 in the `PATH` |
 
 ### Run without Docker
+
+On a Mac with Apple silicon, `gander run` starts a small virtual machine of its own for each program, and the package for macOS has its files. When gander runs from its source, this makes them, and it needs
+the command line tools of Xcode. With `sudo`, gander uses Docker.
+
+```sh
+bun tools/qemu/machine.ts
+```
 
 On Linux, `gander run` can use [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`) in the place of Docker. The program is isolated in
 the same way. It needs the files of the image in `src/debugger/qemu/unpacked`. The package for Linux has them. When gander runs from its source, this makes them on a computer with Docker, for a Linux with the processor `amd64` or `arm64`:

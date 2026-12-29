@@ -1,4 +1,4 @@
-# Makes the package of each system: gander, Bun, the emulator, and for Linux the files of our QEMU. scripts/install.sh downloads them.
+# Makes the package of each system: gander, Bun, the emulator, and the files of our QEMU for `gander run`. scripts/install.sh downloads them.
 # A pull request that changes how they are made tries them, and a release attaches them.
 name: package
 on:
@@ -61,7 +61,13 @@ jobs:
           [ -z "$TAG" ] || docker buildx imagetools inspect "$(bun tools/qemu/imageName.ts)"
           tools/qemu/unpack.sh
           sudo apt-get install -y -qq bubblewrap
-      - run: bun tools/release/pack.ts
+      # Its kernel and its disk come from the workflow qemu-image, and there is no Docker here to build them. A pull request that changes them
+      # has none yet, and tries the package without them. A release needs them.
+      - if: matrix.package == 'darwin-arm64'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: bun tools/qemu/machine.ts || { [ -z "$TAG" ] && echo "WITHOUT_MACHINE=1" >> "$GITHUB_ENV"; }
+      - run: bun tools/release/pack.ts ${WITHOUT_MACHINE:+--without-machine}
       - run: tools/release/try.sh dist/gander-*.tar.gz tests/fixtures/elf/shapes.so tests/fixtures/debugger/isolated
       - run: GANDER_FROM="file://$PWD/dist" sh scripts/install.sh && ~/.local/bin/gander help
       # --clobber: a second try, after an upload that stopped in the middle

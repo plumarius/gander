@@ -8,3 +8,6 @@ target/
 
 # What tools/qemu/unpack.sh makes.
 src/debugger/qemu/unpacked/
+# What tools/qemu/machine.ts makes.
+src/debugger/qemu/machine/built/
+src/debugger/qemu/machine/building-*/
