@@ -208,30 +208,111 @@ std::string readName(string_view name) {
   return found.empty() || found.size() > LONGEST ? "" : found.append(name.substr(end));
 }
 
-/// Whether the caller gives the place for a result: `y`, `n`, or "" when the size of the result decides it.
+bool isStructor(const ms::SymbolNode &symbol) { return symbol.Name->getUnqualifiedIdentifier()->kind() == ms::NodeKind::StructorIdentifier; }
+
+/// The source says `auto`, and the compiler found the type. The name has one of two marks for it, or no result, as the one of a constructor.
+bool hasUnknownResult(const ms::SymbolNode &symbol, const ms::TypeNode *result) {
+  if (!result) return !isStructor(symbol);
+  if (result->kind() == ms::NodeKind::Custom) return true; // `?A?<auto>@@`, which lambdas have
+  if (result->kind() != ms::NodeKind::PrimitiveType) return false;
+  auto kind = static_cast<const ms::PrimitiveTypeNode *>(result)->PrimKind;
+  return kind == ms::PrimitiveKind::Auto || kind == ms::PrimitiveKind::DecltypeAuto;
+}
+
+/// Whether the caller gives the place for a result: `y`, `n`, or "" when the type or the size of the result decides it, and the name does not say it.
 // Vectors such as `__m128` are unions in the name, and their result is in a register.
-const char *resultPlace(const ms::FunctionSignatureNode &function, bool isMethod) {
+const char *resultPlace(const ms::SymbolNode &symbol, const ms::FunctionSignatureNode &function, bool isMethod) {
   auto *result = function.ReturnType;
+  if (hasUnknownResult(symbol, result)) return "";
+  // A pointer to a member has from 4 to 24 bytes, and the bases of its class decide how many.
+  if (result && result->kind() == ms::NodeKind::PointerType && static_cast<const ms::PointerTypeNode *>(result)->ClassParent) return "";
   if (!result || result->kind() != ms::NodeKind::TagType || static_cast<const ms::TagTypeNode *>(result)->Tag == ms::TagKind::Enum) return "n";
   std::string type = result->toString(SHORT);
   if (type.size() > 3 && type.compare(0, 3, "__m") == 0 && isdigit(static_cast<unsigned char>(type[3]))) return "n";
   return isMethod ? "y" : "";
 }
 
-/// As `readPrototype`, for a name of Microsoft, which always says if there is an object.
+/// The class or the namespace of a function.
+std::string scopeOf(const ms::SymbolNode &symbol) {
+  auto *parts = symbol.Name->Components;
+  std::string found;
+  for (size_t at = 0; at + 1 < parts->Count; at++) found += (at ? "::" : "") + parts->Nodes[at]->toString(SHORT);
+  return found;
+}
+
+/// It has an object.
+bool isMethodOf(const ms::FunctionSignatureNode &function) {
+  return (function.FunctionClass & (ms::FC_Public | ms::FC_Protected | ms::FC_Private)) && !(function.FunctionClass & ms::FC_Static);
+}
+
+/// Adds a type and those that it is made of, with a line for each: `pointer *`, `const` and `class Shape` for `Shape const *`.
+void writeType(const ms::Node *node, std::string &out) {
+  if (out.size() > LONGEST) return; // some short names stand for a type of megabytes
+  if (!node) {
+    out += "void\n";
+    return;
+  }
+  auto *type = static_cast<const ms::TypeNode *>(node);
+  const auto *pointer = node->kind() == ms::NodeKind::PointerType ? static_cast<const ms::PointerTypeNode *>(node) : nullptr;
+  bool isKnown = node->kind() == ms::NodeKind::PrimitiveType || node->kind() == ms::NodeKind::TagType || node->kind() == ms::NodeKind::ArrayType || (pointer && !pointer->ClassParent);
+  if (isKnown && (type->Quals & ms::Q_Const)) out += "const\n";
+  if (isKnown && (type->Quals & ms::Q_Volatile)) out += "volatile\n";
+  if (node->kind() == ms::NodeKind::PrimitiveType) {
+    out += ms::PrimitiveTypeNode(static_cast<const ms::PrimitiveTypeNode *>(node)->PrimKind).toString() + "\n";
+  } else if (node->kind() == ms::NodeKind::TagType) {
+    auto *tag = static_cast<const ms::TagTypeNode *>(node);
+    out += (tag->Tag == ms::TagKind::Enum ? "enum " : "class ") + shortenScope(tag->QualifiedName->toString(SHORT)) + "\n";
+  } else if (pointer && isKnown) {
+    out += pointer->Affinity == ms::PointerAffinity::Reference ? "pointer &\n" : pointer->Affinity == ms::PointerAffinity::RValueReference ? "pointer &&\n" : "pointer *\n";
+    writeType(pointer->Pointee, out);
+  } else if (node->kind() == ms::NodeKind::ArrayType) {
+    auto *array = static_cast<const ms::ArrayTypeNode *>(node);
+    out += "array";
+    for (size_t at = 0; array->Dimensions && at < array->Dimensions->Count; at++) out += " " + array->Dimensions->Nodes[at]->toString();
+    out += "\n";
+    writeType(array->ElementType, out);
+  } else if (node->kind() == ms::NodeKind::FunctionSignature) {
+    auto *function = static_cast<const ms::FunctionSignatureNode *>(node);
+    size_t count = function->Params ? function->Params->Count : 0;
+    out += "function " + std::to_string(count) + (function->IsVariadic ? " ...\n" : "\n");
+    writeType(function->ReturnType, out);
+    for (size_t at = 0; at < count; at++) writeType(function->Params->Nodes[at], out);
+  } else out += "other " + node->toString(SHORT) + "\n"; // such as a pointer to a member
+}
+
+/// What a name of Microsoft says of a function, with a line for each: `method` or `static`, whether the caller gives a place for the result as `resultPlace`
+/// says it, and its type as `writeType` does, where the object is the first parameter.
+/// Empty: it is not a function, or the compiler does not call it in the usual way.
+std::string readSignature(const std::string &name) {
+  ms::Demangler demangler;
+  ms::SymbolNode *symbol = name.compare(0, 1, "?") == 0 ? parseMicrosoft(demangler, name) : nullptr;
+  if (!symbol || symbol->kind() != ms::NodeKind::FunctionSymbol) return "";
+  auto *function = static_cast<ms::FunctionSymbolNode *>(symbol)->Signature;
+  if (function->FunctionClass & (MOVES_OBJECT | ms::FC_NoParameterList) || function->CallConvention != ms::CallingConv::Cdecl) return "";
+  bool isMethod = isMethodOf(*function);
+  std::string found = std::string(isMethod ? "method" : "static") + "\n" + resultPlace(*symbol, *function, isMethod) + "\n";
+  size_t count = function->Params ? function->Params->Count : 0;
+  found += "function " + std::to_string(count + isMethod) + (function->IsVariadic ? " ...\n" : "\n");
+  if (hasUnknownResult(*symbol, function->ReturnType)) found += "auto\n";
+  else writeType(function->ReturnType, found);
+  if (isMethod) found += std::string("pointer *\n") + (function->Quals & ms::Q_Const ? "const\n" : "") + "class " + shortenScope(scopeOf(*symbol)) + "\n";
+  for (size_t at = 0; at < count; at++) writeType(function->Params->Nodes[at], found);
+  return found.size() > LONGEST ? "" : found;
+}
+
+/// As `readPrototype`, for a name of Microsoft, which always says if there is an object. `?`: only the place of the object is known.
 std::string readMicrosoftPrototype(string_view name) {
   ms::Demangler demangler;
   ms::SymbolNode *symbol = parseMicrosoft(demangler, name);
   if (!symbol || symbol->kind() != ms::NodeKind::FunctionSymbol) return "";
   auto *function = static_cast<ms::FunctionSymbolNode *>(symbol)->Signature;
   if (function->FunctionClass & (MOVES_OBJECT | ms::FC_NoParameterList)) return "";
-  auto *parts = symbol->Name->Components;
-  std::string found;
-  for (size_t at = 0; at + 1 < parts->Count; at++) found += (at ? "::" : "") + parts->Nodes[at]->toString(SHORT);
-  bool isMethod = (function->FunctionClass & (ms::FC_Public | ms::FC_Protected | ms::FC_Private)) && !(function->FunctionClass & ms::FC_Static);
-  bool isStructor = parts->Nodes[parts->Count - 1]->kind() == ms::NodeKind::StructorIdentifier;
-  found += isStructor ? "\nc" : isMethod ? "\nq" : "\ns";
-  found += std::string("\n") + resultPlace(*function, isMethod) + "\n(";
+  std::string found = scopeOf(*symbol);
+  bool isMethod = isMethodOf(*function);
+  std::string place = resultPlace(*symbol, *function, isMethod);
+  if (isMethod && place.empty()) place = "?";
+  found += isStructor(*symbol) ? "\nc" : isMethod ? "\nq" : "\ns";
+  found += "\n" + place + "\n(";
   if (function->Params) found += function->Params->toString(SHORT);
   if (function->IsVariadic) found += function->Params ? ", ..." : "...";
   return found.size() > LONGEST ? "" : found + ")";
@@ -270,5 +351,7 @@ extern "C" const char *read_names(const char *names, size_t size) {
 }
 
 extern "C" const char *read_prototypes(const char *names, size_t size) { return readAll(names, size, readPrototype); }
+
+extern "C" const char *read_signatures(const char *names, size_t size) { return readAll(names, size, readSignature); }
 
 extern "C" size_t answer_size() { return output.size(); }

@@ -18,16 +18,22 @@ export interface Call { registers: Map<string, Uint8Array>; stack: bigint[]; res
 /** Where the function gets how many bytes a fuzzer gives it: a register, or an entry of the stack. */
 export type SizePlace = { register: string } | { entry: number };
 
+/** What the user gives to a function. When the name says that the caller gives a place for the result, it is one more, because the name does not say how large the result is. */
+export function parametersToGive({ function: { parameters }, resultPlace }: Signature): readonly { name: string | null; type: TypeId | null }[] {
+  return resultPlace === undefined ? parameters : parameters.toSpliced(resultPlace, 0, { name: "the place for the result", type: null, places: [], scope: null });
+}
+
 /** Puts the arguments where the function takes them. `addressOf`: the address that the function gets for an argument that is in memory. */
 export function prepareCall(signature: Signature | null, given: readonly FuzzArgument[], convention: Convention, addressOf: (index: number) => bigint): Call | { problem: string } {
-  const parameters = signature?.function.parameters;
+  const parameters = signature && parametersToGive(signature);
   if (signature && given.length < parameters!.length) {
     return { problem: `it needs ${parameters!.length} arguments: ${parameters!.map(({ name }, i) => name ?? `argument ${i + 1}`).join(", ")}` };
   }
   const shapeOf = (id: TypeId | null | undefined) => (id == null ? null : shapeOfTyped({ types: signature!.types, id }));
-  if (parameters?.some(({ type }) => isRecord(shapeOf(type)))) return { problem: "it takes a struct that is not behind a pointer, and gander cannot give one yet" };
+  const isGivenByAddress = (id: TypeId | null) => id !== null && convention.takesAddress?.({ types: signature!.types, id });
+  if (parameters?.some(({ type }) => isRecord(shapeOf(type)) && !isGivenByAddress(type))) return { problem: "it takes a struct that is not behind a pointer, and gander cannot give one yet" };
   const isWide = (shape: Shape) => shape?.kind === "array" || (shape?.kind === "number" && (shape.format === "other" || (shape.size ?? 0n) > 8n));
-  if (parameters?.some(({ type }) => isWide(shapeOf(type)))) return { problem: "it takes an array, a complex number or a number of more than 8 bytes, and gander cannot give one yet" };
+  if (parameters?.some(({ type }) => isWide(shapeOf(type)) && !isGivenByAddress(type))) return { problem: "it takes an array, a complex number or a number of more than 8 bytes, and gander cannot give one yet" };
   if (signature && convention.language === "Go" && hidesDictionary(signature)) return { problem: "it is generic and takes a dictionary of its types, and gander cannot give one yet" };
   const returns = signature?.function.returns;
   if (returns != null && convention.returnsInMemory?.({ types: signature!.types, id: returns })) return { problem: "it returns a struct that does not fit in registers, and gander cannot take one yet" };

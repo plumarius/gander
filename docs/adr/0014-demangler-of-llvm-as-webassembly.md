@@ -7,6 +7,7 @@ call, and adds what LLVM leaves out: the old names of Rust, and endings such as 
 In 1,567 files, it read 144,441 of 144,880 names in 0.2 s.
 
 A second function of that file splits a name into its class and its parameters, which are a source of types ([ADR 0003](0003-types-from-constraints.md)).
+A third one gives all the types in a name of Microsoft, each one on a line. In 66,427 functions of Windows, they are the ones of `llvm-undname`, which writes nothing for the `auto` of 285 of them.
 
 ## Considered options
 

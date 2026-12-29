@@ -12,5 +12,5 @@ em++ -O3 -std=c++17 -fno-exceptions -fno-rtti -I"$out" -I"$source/include" \
   "$here/demangle.cpp" "$source/lib/Demangle/ItaniumDemangle.cpp" "$source/lib/Demangle/RustDemangle.cpp" \
   "$source/lib/Demangle/MicrosoftDemangle.cpp" "$source/lib/Demangle/MicrosoftDemangleNodes.cpp" \
   -o "$here/demangler.wasm" --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=128MB -sSTACK_SIZE=1MB \
-  -sEXPORTED_FUNCTIONS=_read_names,_read_prototypes,_answer_size,_malloc,_free
+  -sEXPORTED_FUNCTIONS=_read_names,_read_prototypes,_read_signatures,_answer_size,_malloc,_free
 cp "$source/LICENSE.TXT" "$here/LICENSE.TXT"

@@ -32,6 +32,8 @@ export interface Convention extends Omit<CallRegisters, "changedMask"> {
   stackStart?: number;
   /** The caller says where to write a result of this type, in the first argument. */
   returnsInMemory?(type: Typed): boolean;
+  /** The caller gives the address of an argument of this type, and not its value. */
+  takesAddress?(type: Typed): boolean;
   /** What the types of a function say. `argumentsOf` also knows what the debug information says. */
   layout(signature: Signature): Layout;
 }
@@ -44,7 +46,7 @@ export const C: Convention = {
 
 /** What they do on Windows, also with GCC. A record that does not fit in a register is behind a pointer. */
 export const WINDOWS: Convention = {
-  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32, returnsInMemory: isResultBehindPointer,
+  language: "C", ...CALL_REGISTERS.windows, result: 0, floatArguments: 4, byPosition: true, stackStart: 32, returnsInMemory: isResultBehindPointer, takesAddress: isBehindPointer,
   layout: (signature) => ({ arguments: inOrder(signature, WINDOWS, shapeOnWindows), results: resultsOnWindows(signature) }),
 };
 
@@ -91,8 +93,13 @@ const isNotVector = (placed: Placed<AnyPlace>): placed is Placed => !("vector" i
 /** The caller wrote it before the call. */
 const isFromCaller = (place: Place | undefined): place is Place & { kind: "callFrame" } => place?.kind === "callFrame" && place.offset >= 0n;
 
-function inOrder({ function: { parameters, returns }, types }: Signature, convention: Convention, shapeOf: typeof argumentShape): Placed<AnyPlace>[] {
-  const hidden: ArgumentShape[] = returns !== null && convention.returnsInMemory?.({ types, id: returns }) ? [{ kind: "general" }] : [];
+/** Which argument is the place for the result that the caller gives. null: it gives none. */
+export function resultPlaceOf({ function: { returns }, types, resultPlace }: Signature, convention: Convention): number | null {
+  return resultPlace ?? (returns !== null && convention.returnsInMemory?.({ types, id: returns }) ? 0 : null);
+}
+
+function inOrder(signature: Signature, convention: Convention, shapeOf: typeof argumentShape): Placed<AnyPlace>[] {
+  const { function: { parameters }, types } = signature;
   const known: Placed<ArgumentShape>[] = [];
   for (const { name, type: id } of parameters) {
     const type = id === null ? null : { types, id };
@@ -100,7 +107,11 @@ function inOrder({ function: { parameters, returns }, types }: Signature, conven
     if (place === null) break;
     known.push({ place, name, type: place.isPointer ? null : type });
   }
-  const places = assign(convention, [...hidden, ...known.map(({ place }) => place)]).slice(hidden.length);
+  const shapes: ArgumentShape[] = known.map(({ place }) => place);
+  const hidden = resultPlaceOf(signature, convention);
+  if (hidden !== null) shapes.splice(hidden, 0, { kind: "general" });
+  const places = assign(convention, shapes);
+  if (hidden !== null) places.splice(hidden, 1);
   return known.map(({ name, type }, i) => ({ place: places[i]!, name, type }));
 }
 
@@ -115,7 +126,9 @@ function argumentShape(type: Typed | null): ArgumentShape | null {
   return shape.name === "long double" ? { kind: "memory", words, align: size } : { kind: "float" };
 }
 
-const isBehindPointer = (type: Typed) => ![1, 2, 4, WORD].includes(sizeOfTyped(type) ?? WORD);
+function isBehindPointer(type: Typed): boolean {
+  return ![1, 2, 4, WORD].includes(sizeOfTyped(type) ?? WORD);
+}
 
 /** A vector such as `__m128` is an array for the compiler, and nothing else that a function returns is one. */
 const isVector = (type: Typed) => shapeOfTyped(type)?.kind === "array";
@@ -130,10 +143,11 @@ function shapeOnWindows(type: Typed | null): ArgumentShape {
   return { kind: shape?.kind === "number" && shape.format === "float" ? "float" : "general" };
 }
 
-function resultsOnWindows({ function: { returns }, types }: Signature): Placed<AnyPlace>[] {
+function resultsOnWindows(signature: Signature): Placed<AnyPlace>[] {
+  const { function: { returns }, types } = signature;
   if (returns === null) return [];
   const type = { types, id: returns };
-  if (isResultBehindPointer(type)) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
+  if (resultPlaceOf(signature, WINDOWS) !== null) return [{ place: { register: 0 }, name: null, type: null }]; // the pointer that the caller gave
   return [{ place: isVector(type) || shapeOnWindows(type).kind === "float" ? { vector: 0 } : { register: 0 }, name: null, type }];
 }
 

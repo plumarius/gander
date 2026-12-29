@@ -30,6 +30,19 @@ export function solveTypes(open: OpenImage, flow: ValueFlow, variables: LocalVar
   nameValues(open, flow, variables);
   const all = [...nodes, ...stackAddresses.values()];
   for (const node of all) Object.assign(node, startOf(open, node, variables, hints.get(node) ?? []));
+  settle(open, all, claimedPlaces, same);
+  // The name of a function is the last source of ADR 0003: `void *` in a name says less than what another function gives.
+  for (const node of all) {
+    const claim = node.type || node.target ? null : fromName(node.declared) ?? chooseClaim(node.claims.filter(fromName));
+    if (claim) Object.assign(node, { type: claim, target: pointedBy(claim), provenance: { origin: claim.origin, isFromCaller: false } });
+  }
+  settle(open, all, claimedPlaces, same);
+}
+
+const fromName = (claim: Claim | null): Claim | null => (claim?.origin.kind === "name" ? claim : null);
+
+/** Gives types to the values that come from others, until there are no more. */
+function settle(open: OpenImage, all: readonly Node[], claimedPlaces: ReadonlyMap<number, Node>, same: ReadonlyMap<Node, Node>): void {
   for (let round = 0; round < MAX_ROUNDS; round++) {
     // All the new types come from the ones of the round before, so the order of the values does not matter.
     const found = all.flatMap((node) => {
@@ -46,13 +59,13 @@ export function solveTypes(open: OpenImage, flow: ValueFlow, variables: LocalVar
 /** What is known about a value before looking at the others. */
 function startOf(open: OpenImage, node: Node, variables: LocalVariables, hints: readonly Hint[]): Pick<Node, "type" | "target" | "provenance"> {
   const own = targetOf(open, node, variables);
-  if (node.declared) return { type: node.declared, target: own ?? pointedBy(node.declared), provenance: { origin: node.declared.origin, isFromCaller: false } };
+  if (node.declared && !fromName(node.declared)) return { type: node.declared, target: own ?? pointedBy(node.declared), provenance: { origin: node.declared.origin, isFromCaller: false } };
   // A function can take a `Shape` and treat it as a `Circle` in one branch, and that is not true for the others.
   const named = hints.find(({ kind }) => kind === "named");
   if (named) return { type: null, target: named.target, provenance: { origin: named.origin, isFromCaller: false } };
   const needed = decideNeeded(neededBy(node, hints));
   // A pointer to a number is weaker than any record, because code often looks at the first bytes of one.
-  const claim = needed.kind === "unknown" ? chooseClaim(node.claims) : null;
+  const claim = needed.kind === "unknown" ? chooseClaim(node.claims.filter((claim) => !fromName(claim))) : null;
   const others = hints.filter(({ kind }) => kind !== "needed");
   const decision = needed.kind !== "unknown" ? needed : claim && pointedBy(claim) ? null : decideGiven(others);
   const value = decision?.kind === "decided" ? decision.value : null;
@@ -181,7 +194,7 @@ export function stackPart(claimedPlaces: ReadonlyMap<number, Node>, offset: numb
   return found;
 }
 
-const partsFrom = ({ claims }: Node, start: number, offset: number, width: Width): StackPart[] => claims.flatMap((claim) => {
+const partsFrom = ({ claims }: Node, start: number, offset: number, width: Width): StackPart[] => (claims.every(fromName) ? claims : claims.filter((claim) => !fromName(claim))).flatMap((claim) => {
   const of = pointedBy(claim);
   const part = of && partAt(of, offset - start, width);
   return part ? { ...part, of, start, provenance: { origin: claim.origin, isFromCaller: false } } : [];

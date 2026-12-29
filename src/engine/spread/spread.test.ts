@@ -23,8 +23,11 @@ function declare(...names: string[]) {
   return declareBy("user", names);
 }
 
-function declareBy(by: "user" | "agent", names: readonly string[], more: readonly string[] = []) {
-  const open = analyzeImage(decoder, loaded.kind === "loaded" ? loaded.image : null!, { ...debug, functions: [], globals: [] }, bytes, { libc });
+/** `symbols`: names for functions, which have none here. */
+function declareBy(by: "user" | "agent", names: readonly string[], more: readonly string[] = [], symbols: Record<string, string> = {}) {
+  const image = loaded.kind === "loaded" ? loaded.image : null!;
+  const named = Object.entries(symbols).map(([name, symbol]) => ({ ...image.symbols.find(({ kind }) => kind === "function")!, address: startOf(name), name: symbol, sourceName: name }));
+  const open = analyzeImage(decoder, { ...image, symbols: [...image.symbols.filter(({ address }) => !named.some((each) => each.address === address)), ...named] }, { ...debug, functions: [], globals: [] }, bytes, { libc });
   const functions = [...names.map((name) => [name, by] as const), ...more.map((name) => [name, "user"] as const)]
     .map(([name, by]) => [startOf(name), { by, function: debug.functions.find((entry) => entry.name === name)! }] as const);
   open.declarations.replace(names.join(), { functions: new Map(functions), headers: new Map(), types: debug.types, written: new Set() });
@@ -50,6 +53,13 @@ test("one declaration goes to the callers, and from them to the other functions 
   expect(members("run")).toEqual(["conn->owner from parse"]);
   expect(incoming("walk")).toEqual(["rdi: conn *, from parse through run"]);
   expect(members("fill")).toEqual(["conn->fd", "conn->buf", "conn->used", "conn->used", "conn->used"].map((member) => `${member} from parse`));
+});
+
+test("a name of Microsoft with a pointer to anything takes no record away", () => {
+  const { members } = declareBy("user", ["parse"], [], { fill: "?fill@@YAXPEBE@Z", walk: "?walk@@YAXPEAX@Z" });
+  const without = declare("parse");
+  for (const name of ["fill", "run", "walk"]) expect(members(name)).toEqual(without.members(name));
+  expect(members("fill")).toContain("conn->fd from parse");
 });
 
 test("a function that gets different records has none of them, and gives none", () => {

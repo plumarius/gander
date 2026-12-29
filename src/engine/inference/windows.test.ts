@@ -12,6 +12,7 @@ const decoder = await openDecoder();
 const library = await open("library.dll");
 const shapes = await open("shapes.dll");
 const emulate = await open("emulate.dll");
+const exports = await open("exports.dll");
 
 async function open(name: string): Promise<OpenImage> {
   const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe", name)).bytes();
@@ -39,6 +40,16 @@ test("the call that touches the pages of a large frame keeps the arguments, and 
 test("a call gives its arguments by position, and a number with a fraction takes one", () => {
   // copyTo(this, result, to), mix(2.5f, shape, point), hidden(shape) and add(point, *point)
   expect(callsIn(shapes, "useAll")).toEqual(["&var_48, &var_38, arg1", "?, &var_48, arg1", "&var_48", "arg1, arg1"]);
+});
+
+test("a negative number has its sign when the name of the function says it, and an error code does not", () => {
+  expect(callsIn(exports, "all")).toEqual(["arg1", "?, 1", "0x80070057, -5", "-2, 7"]);
+});
+
+test("the place for a large result is an argument of the calls to a function without a name, and not a part of a format", () => {
+  const relay = codeOf(exports, "start").calls.map(({ to }) => (to.kind === "function" ? exports.names.ofFunction(to.address) : ""));
+  expect(callsIn(exports, "start")).toEqual(["arg1, &var_30, 5", "arg1, &var_50, 6"]);
+  expect(relay.map((name) => callsIn(exports, name))).toEqual([["arg1, arg3"], ['u64[arg1], "%d", u32(arg3)']]);
 });
 
 test("the size of a large frame in rax is not an argument, and the arguments are still there after the call that gets it", () => {

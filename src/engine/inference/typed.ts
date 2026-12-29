@@ -18,12 +18,13 @@ export function nameOfType(typed: Typed): string {
   return (shape && "name" in shape ? shape.name : null) ?? textOf(typed);
 }
 
-/** What a pointer points to. null: it is not a pointer, or it does not say to what, as in `void *`. */
+/** What a pointer points to. null: it is not a pointer, or it does not say to what, as in `void *` and `Shape *` in a name, which only has the name of the class. */
 export function pointedBy(pointer: Typed): Typed | null {
   const shape = shapeOfTyped(pointer);
   if (shape?.kind !== "pointer" || shape.of === null) return null;
   const target: Typed = { types: pointer.types, id: shape.of };
-  return shapeOfTyped(target) === null ? null : target;
+  const { kind = "other" } = shapeOfTyped(target) ?? {};
+  return kind === "other" ? null : target;
 }
 
 export const sizeOfTyped = (typed: Typed): number | null => sizeOf(typed.types, shapeOfTyped(typed));

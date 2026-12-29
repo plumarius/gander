@@ -1,4 +1,4 @@
-import type { DebugFunction, TypeId, TypeTable } from "../../loaders/index.ts";
+import type { DebugFunction, DebugType, TypeId, TypeTable } from "../../loaders/index.ts";
 
 /** Real types are made of a few others. A damaged file can have one that is made of itself. */
 const MAX_PARTS = 1000;
@@ -14,7 +14,7 @@ export function typeText(types: TypeTable, id: TypeId | null, inner = "", budget
   const type = types.get(id);
   switch (type.kind) {
     case "pointer": {
-      const target = type.of === null ? null : types.get(type.of).kind;
+      const target = kindInside(types, type.of);
       const text = `${type.syntax}${inner}`;
       return typeText(types, type.of, target === "array" || target === "function" ? `(${text})` : text, budget);
     }
@@ -33,6 +33,16 @@ export function typeText(types: TypeTable, id: TypeId | null, inner = "", budget
     case "number": case "alias": case "other": return named(type.name ?? "(unnamed type)");
     case "struct": case "class": case "union": case "enum": return named(type.name ?? `(unnamed ${type.kind})`);
   }
+}
+
+/** Without `const`: the brackets of `const char (*)[6]` are there because of the array. */
+function kindInside(types: TypeTable, id: TypeId | null): DebugType["kind"] | null {
+  for (let left = MAX_PARTS; id !== null && left > 0; left--) {
+    const type = types.get(id);
+    if (type.kind !== "qualified") return type.kind;
+    id = type.of;
+  }
+  return null;
 }
 
 /** A function as C declares it, such as `int main(int argc, char **argv)`. */

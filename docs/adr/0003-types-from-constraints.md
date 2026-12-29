@@ -52,6 +52,12 @@ void fill(q) { ... }                // q is a conn too, because loop gives one
   clang can give it `shape->width` in the place of `shape` and keep the name. For the parameter, the name goes before what one branch does with it.
   A name that does not prove where the parameters are can still refuse a type: `WeldJoint::WeldJoint(WeldDef const *)` never takes the `WheelDef` of
   a caller. The first part of a class can go there, because it is at the same address.
+- **A name of Microsoft is the signature of its function.** `?copyTo@Shape@@QEAA?AULarge@@PEAUPoint@@@Z` is `Large Shape::copyTo(Shape *this, Point *)`: it also says what the function
+  returns, and if it has an object. Names of GCC and clang on Linux do not say these two, so they are no signature. The name is the last source, after what an agent
+  declared, because the agent could read it too. A class in it is only a name, so `Shape *` says as little as `void *`, and the types that somebody declared still go
+  between these functions. A function that returns a `Point` and has no object gets its place from the caller only when a `Point` is large, and the name does not say that. The same is true when the source says `auto`. The constructor of a class with a virtual base gets one more number.
+  gander shows such a signature and does not use it for the places of the arguments. In five files of Windows, 98.4% of 19,739 functions
+  read no register that their signature does not have. In the others that we looked at, the function gives a register that nobody wrote to another one, which does not use it.
 - **Only one member of a union is there at a time.** When its members have other types at one place, the listing shows a name and the type does not go on.
 - The type of a variable on the stack goes to the functions that get its address only in a program of C. C++ and Rust make objects that live for one
   line, and the compiler puts several at one place, so the type of the first would go to the second. In 115 packages of Debian, the type that another

@@ -68,6 +68,7 @@ test("a name of Microsoft also says if a function has an object, and a place for
   expect(prototype("??0Shape@?A0x12345678@@QEAA@HZZ")).toEqual({ scope: "(anonymous namespace)::Shape", proof: "constructor", hasResultPlace: false, parameters: ["int", "..."] });
   expect(prototype("?mul@Vec@@QEAA?AT__m128@@PEAUShape@@@Z")).toMatchObject({ hasResultPlace: false }); // it is in xmm0
   expect(prototype("?origin@@YA?AUPoint@@XZ")).toEqual({ scope: "", proof: "static", hasResultPlace: null, parameters: [] }); // a small one is in rax
+  expect(prototype("??$as@UBox@@@Shape@@QEBA?A_PXZ")).toMatchObject({ scope: "Shape", proof: "method", hasResultPlace: "afterObject" }); // the source says `auto`
   for (const name of ["?area@Square@@W7EBAHXZ", "?count@@3HA", "??_7Square@@6B@"]) expect(prototype(name)).toBeUndefined();
 });
 

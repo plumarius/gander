@@ -3,7 +3,7 @@ import type { Address } from "../../shared/index.ts";
 import type { CallTarget, CodeFunction } from "../discovery/function.ts";
 import type { OpenImage } from "../openImage.ts";
 import { maskOf } from "../code/callRegisters.ts";
-import { argumentsOf, conventionAt, isStackProbe, STACK_PROBE } from "./convention.ts";
+import { argumentsOf, conventionAt, isStackProbe, resultPlaceOf, STACK_PROBE } from "./convention.ts";
 import { followCalls } from "./followValues.ts";
 import { readGraph } from "./graph.ts";
 import { offsetOf } from "./node.ts";
@@ -105,7 +105,11 @@ export class ParametersReader {
   private neededByCall(to: CallTarget, depth: number): number {
     const signature = to.kind === "function" ? this.open.signatures.at(to.address) : to.kind === "import" ? this.open.signatures.ofImport(to.import) : null;
     const start = to.kind === "function" ? this.open.functions.realStart(to.address) : null;
-    if (signature) return argumentsOf(conventionAt(this.open, start), signature).reduce((all, { place }) => ("register" in place ? all | (1 << place.register) : all), 0);
+    if (signature) {
+      const convention = conventionAt(this.open, start);
+      const hidden = resultPlaceOf(signature, convention);
+      return argumentsOf(convention, signature).reduce((all, { place }) => ("register" in place ? all | (1 << place.register) : all), hidden === null ? 0 : 1 << convention.arguments[hidden]!);
+    }
     const entry = start === null ? undefined : this.open.functions.at(start);
     const needed = entry?.kind === "code" && depth < MAX_DEPTH && !hasTooMuchCode(entry) ? this.neededBy(entry, depth + 1) : 0;
     return needed & RAX ? 0 : needed; // one with `...` keeps all the registers, also those without an argument
