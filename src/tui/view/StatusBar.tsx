@@ -9,7 +9,8 @@ const PROCESS_HINTS = "s step   o over   w out   c continue   t to this row   p 
 
 const RUN_HINTS = { emulator: EMULATOR_HINTS, process: PROCESS_HINTS, core: CORE_HINTS } as const;
 
-export function StatusBar({ workspace: { path, file, editor: { message }, project: { runner, own } } }: { workspace: Workspace }) {
+export function StatusBar({ workspace: { path, file, editor, project: { runner, own } } }: { workspace: Workspace }) {
+  const message = editor.message ?? runner.preparing;
   return (
     <box height={1} flexShrink={0} flexDirection="row" justifyContent="space-between" backgroundColor={theme.bar} paddingX={1} overflow="hidden">
       <box flexDirection="row" flexShrink={0}>

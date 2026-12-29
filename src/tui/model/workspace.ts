@@ -263,9 +263,7 @@ export class Workspace {
 
   private handle(event: EngineEvent): void {
     switch (event.kind) {
-      case "failed":
-        this.file = event;
-        break;
+      case "failed": this.file = event; break;
       case "opened":
         this.file = { ...event, kind: "open", progress: { functions: 0, done: false } };
         if (this.openAt !== null) void this.arrive(this.openAt);
@@ -278,6 +276,7 @@ export class Workspace {
       case "corrected": return void this.editor.showCorrected(event);
       case "declarationsFailed": return this.editor.say(`The declarations do not compile: ${event.problem}`);
       case "asksRun": return void this.project.runner.askFor(this, event.id, event.question);
+      case "preparesRun": this.project.runner.preparing = event.text; break;
       case "progress":
         if (this.file.kind === "open") this.file.progress = event.progress;
         if (this.openAt !== null) void this.arrive(this.openAt);

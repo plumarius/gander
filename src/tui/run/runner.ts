@@ -22,6 +22,8 @@ export class Runner {
   readonly variables: VariablesPane;
   /** The code runs, and `view` is what it was before. */
   isRunning = false;
+  /** What the program waits for before it starts. */
+  preparing: string | null = null;
   /** What the user gave to each function, for the next time. */
   private readonly given = new Map<string, string>();
   private readonly stopping = new Stopping();
@@ -82,13 +84,13 @@ export class Runner {
     this.server = how.trim();
     this.isRunning = true;
     const { project } = this;
-    const { editor } = project.active;
     const file = await this.take(project.openProgram());
-    editor.say("The program starts");
+    this.preparing = "The program starts";
+    project.changed();
     if (file.file.kind !== "open") await file.analyzed; // it was closed to have more memory
     const view = await file.engine.debug(this.server, this.breakpoints.all, project.libraries.places);
     this.isRunning = false;
-    editor.clearMessage();
+    this.preparing = null;
     if ("problem" in view) this.askServerAgain(view.problem);
     else this.show(view);
   }

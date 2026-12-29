@@ -33,7 +33,7 @@ self.onmessage = async ({ data }: MessageEvent<Start>) => {
   let isAnalyzing = true;
   const links = new Links(data.path);
   const session = new Session(opened.image, data.path, links);
-  const running = new Running(opened.image, data.path, links, data.folders.cache, (id, question) => send({ kind: "asksRun", id, question }));
+  const running = new Running(opened.image, data.path, links, data.folders.cache, (id, question) => send({ kind: "asksRun", id, question }), (text) => send({ kind: "preparesRun", text }));
   const answerTo = async ({ data: { id, topic, ask } }: MessageEvent<Question>) => {
     const owner = (topic in running ? running : session) as unknown as Record<Topic, (...ask: unknown[]) => unknown>;
     const answer = await owner[topic](...ask);

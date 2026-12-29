@@ -28,8 +28,8 @@ export class Running {
   private readonly asked = new Map<number, (answer: never) => void>();
   private lastAsked = 0;
 
-  /** `path`: the one of the file. `cache`: the folder for what gander can get again. */
-  constructor(private opened: OpenImage, private readonly path: string, private readonly links: Links, private readonly cache: string, private readonly askRun: (id: number, question: ShareQuestion) => void) {
+  /** `path`: the one of the file. `cache`: the folder for what gander can get again. `say`: gets what takes long before a program starts. */
+  constructor(private opened: OpenImage, private readonly path: string, private readonly links: Links, private readonly cache: string, private readonly askRun: (id: number, question: ShareQuestion) => void, private readonly say: (text: string) => void) {
     this.library = this.openLibrary();
   }
 
@@ -56,7 +56,7 @@ export class Running {
 
   /** Starts the program, or takes control of a process of it. `how`: `qemu` with the arguments of the program, `host:port`, or a command that talks with gdbserver. `places`: where its libraries can be. */
   debug(how: string, breakpoints: readonly Location[], places: readonly string[]): Promise<RunView | { problem: string }> {
-    return this.start(async () => DebugSession.start(this.opened, this.path, await readServer(how, this.opened.image, this.path, places), breakpoints, this.fileFinder(places), new LibraryStore(join(this.cache, "libraries"))));
+    return this.start(async () => DebugSession.start(this.opened, this.path, await readServer(how, this.opened.image, this.path, places), breakpoints, this.fileFinder(places), new LibraryStore(join(this.cache, "libraries")), this.say));
   }
 
   /** Opens a core dump of the program. `places`: where its libraries can be. */

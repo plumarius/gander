@@ -19,7 +19,7 @@ beforeAll(async () => {
 afterAll(() => rm(folder, { recursive: true }));
 
 async function start(core: string, path = join(FIXTURES, core)) {
-  const running = new Running(await openProgram(path), path, new Links(path), folder, () => {});
+  const running = new Running(await openProgram(path), path, new Links(path), folder, () => {}, () => {});
   return { running, view: await running.openCore(join(folder, `${core}.core`), []) };
 }
 

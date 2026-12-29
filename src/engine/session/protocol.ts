@@ -30,6 +30,8 @@ export type EngineEvent =
   | { kind: "progress"; progress: Progress }
   /** It needs something from the engine that has the process. The answer goes to `shared`. */
   | { kind: "asksRun"; id: number; question: ShareQuestion }
+  /** `text`: what takes long before the program can start, such as a download. */
+  | { kind: "preparesRun"; text: string }
   /** Another gander, or a command, wrote something, or the types that somebody declared got to other functions. */
   | { kind: "edited" }
   /** A correction changed, and the answers are of the old analysis until `corrected`. */
