@@ -204,7 +204,10 @@ async function nextStop(open: OpenImage, run: DebugSession, findFile: FindFile, 
   const { kind } = run.reason;
   const { places, systemCalls = [], writes = [], badUses = new Set() } = limits;
   // The registers of a place mean nothing where the time stopped the program.
-  if (kind === "interrupted" && (places.length + systemCalls.length + writes.length > 0 || badUses.size > 0)) stop.memory = stop.memory.filter(({ problem }) => problem === null);
+  if (kind === "interrupted" && (places.length + systemCalls.length + writes.length > 0 || badUses.size > 0)) {
+    stop.stopped += ", and not by --at";
+    stop.memory = stop.memory.filter(({ problem }) => problem === null);
+  }
   const where = kind === "interrupted" ? inSystemText(await run.inSystem(named.calls)) : null;
   if (where !== null) {
     stop.stopped = `it was stopped, and it ${where}`;
