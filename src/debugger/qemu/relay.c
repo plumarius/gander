@@ -37,7 +37,7 @@
 
 enum { MAX_PROCESSES = 4096, MAX_DATA = 65536, LOOK = 100, QUIET_LOOKS = 5 };
 
-struct process { int fd; pid_t pid; };
+struct process { int fd; pid_t pid; int runs; };
 static struct process processes[MAX_PROCESSES];
 static int count;
 
@@ -84,8 +84,35 @@ static void add(int fd, pid_t pid)
         close(fd); /* it goes on without the debugger */
         return;
     }
-    processes[count] = (struct process){ fd, pid };
+    processes[count] = (struct process){ fd, pid, 0 };
     say('o', count++, text, snprintf(text, sizeof(text), "%d", pid));
+}
+
+/* Reads one piece of what the debugger and QEMU say. After one of these packets the program runs, until QEMU says something. */
+static void follow(struct process *process, int is_debugger, const char *data, size_t size)
+{
+    static const char *starts[] = { "$c", "$s", "$vCont;", "$D" };
+    const char *packet = memchr(data, '$', size);
+    if (!packet) return; /* a `+` */
+    if (!is_debugger) process->runs = 0;
+    for (int i = 0; is_debugger && i < 4; i++) {
+        size_t length = strlen(starts[i]);
+        if ((size_t)(data + size - packet) >= length && memcmp(packet, starts[i], length) == 0) process->runs = 1;
+    }
+}
+
+/* Keeps the file `stopped` there while the debugger has a process stopped, for talk.c. */
+static void say_stopped(const char *folder)
+{
+    static int was_stopped;
+    char path[PATH_MAX];
+    int is_stopped = 0;
+    for (int id = 0; id < count; id++) if (processes[id].fd >= 0 && !processes[id].runs) is_stopped = 1;
+    if (is_stopped == was_stopped) return;
+    was_stopped = is_stopped;
+    snprintf(path, sizeof(path), "%s/stopped", folder);
+    if (is_stopped) close(open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0600));
+    else unlink(path);
 }
 
 static struct sockaddr_un address_of(const char *folder, const char *name)
@@ -322,6 +349,7 @@ int main(int argc, char **argv)
         for (int id = 0; id < count; id++) waiting[id + 3] = (struct pollfd){ processes[id].fd, POLLIN, 0 };
         waiting[2] = (struct pollfd){ screen, POLLIN, 0 };
         int watched = count;
+        if (answers) say_stopped(argv[1]);
         int ready = poll(waiting, watched + 3, answers ? LOOK : -1);
         if (ready == 0) look(answers);
         if (ready <= 0) continue;
@@ -342,7 +370,7 @@ int main(int argc, char **argv)
             if (!read_all(0, &head, sizeof(head)) || head.size > MAX_DATA || !read_all(0, data, head.size)) break;
             if (head.id < (uint32_t)count && processes[head.id].fd >= 0) {
                 if (head.kind == 'i') kill(processes[head.id].pid, SIGTRAP);
-                else write_all(processes[head.id].fd, data, head.size);
+                else follow(&processes[head.id], 1, data, head.size), write_all(processes[head.id].fd, data, head.size);
             }
             continue;
         }
@@ -354,6 +382,7 @@ int main(int argc, char **argv)
             if (!waiting[id + 3].revents) continue;
             ssize_t got = read(process->fd, data, sizeof(data));
             if (got > 0) {
+                follow(process, 0, data, got);
                 say('d', id, data, got);
                 continue;
             }

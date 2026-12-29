@@ -44,11 +44,11 @@ while read -r kind how port files; do # only in the container
   met="$met $folder/met$number"
   if [ "$kind" = serve ]; then
     # shellcheck disable=SC2086 # one word for each file, and their names have no spaces
-    gander-talk serve "$how" "$port" "$folder/met$number" - $files </dev/null >/dev/null 3<&- || exit 1
+    gander-talk serve "$how" "$port" "$folder/met$number" - - $files </dev/null >/dev/null 3<&- || exit 1
   else
     answers="$answers $folder/answer$number"
     # shellcheck disable=SC2086
-    gander-talk send "$how" "$port" "$folder/met$number" "$folder/answer$number" $files </dev/null >"$folder/heard$number" 3<&- &
+    gander-talk send "$how" "$port" "$folder/met$number" "$folder/answer$number" "$folder/stopped" $files </dev/null >"$folder/heard$number" 3<&- &
   fi
 done <<END
 $peers

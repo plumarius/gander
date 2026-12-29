@@ -1,9 +1,11 @@
 /*
- * talk <serve|send> <tcp|udp|any> <port> <status> <answer> <file>...: talks with the program through the network of the container.
+ * talk <serve|send> <tcp|udp|any> <port> <status> <answer> <stopped> <file>...: talks with the program through the network of the container.
  *   serve: answers each connection to the port, and each packet, with the file. It returns when it listens, and goes on alone.
  *   send:  waits until the program has the port, sends the files, and writes what comes back to stdout: each piece has before it the
  *          number of the last file that went, from 0, and its size, with 4 bytes each. Each file goes after the answer to
  *          the one before, to the port that answered, or after some time without an answer. What comes after the last one also goes to `answer`.
+ *          That time only counts while the program runs and has read what it got: a debugger can stop it for long, and the computer can be busy.
+ * <stopped>: a file that is there while the debugger has the program stopped. relay.c makes it.
  * <status>: a file that says what happened. Empty: nobody came. `met tcp` or `met udp`: the program got the file. `both udp`: it got it
  * with UDP, and the port also listens with TCP. Anything else says why the file could not go.
  */
@@ -20,14 +22,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { MAX_CLIENTS = 1024, LOOK = 10, LOOKS_FOR_OTHER = 20, WAIT = 1000, QUIET = 50 };
+enum { MAX_CLIENTS = 1024, LOOK = 10, LOOKS_FOR_OTHER = 20, WAIT = 1000, QUIET = 50, UNREAD = 10000 };
 enum { TCP = 1, UDP = 2 };
 
-static const char *status_path;
+static const char *status_path, *stopped_path;
 static char **paths; /* the files after the current one, and a NULL */
 static char *file, buffer[1 << 16];
 static size_t file_size;
 static uint32_t file_number = -1;
+static int waited, unread; /* how long, since the last thing that went or came */
 
 static void say(const char *kind, const char *text)
 {
@@ -45,6 +48,7 @@ static int next_file(void)
     int fd = path ? open(path, O_RDONLY) : -1;
     if (fd < 0 || fstat(fd, &about) < 0) return 0;
     paths++;
+    waited = unread = 0;
     file_number++;
     free(file);
     file = malloc(about.st_size + 1);
@@ -158,6 +162,31 @@ static int find(int kinds, int port, struct sockaddr_storage *to)
     return 0;
 }
 
+/* A socket of the program has something that it did not take yet. Also a connection, when it did not accept it. */
+static int has_unread(int port)
+{
+    static const char *tables[] = { "/proc/net/tcp", "/proc/net/tcp6", "/proc/net/udp", "/proc/net/udp6" };
+    for (int i = 0; i < 4; i++) {
+        char line[512];
+        unsigned own, size;
+        int is_there = 0;
+        FILE *table = fopen(tables[i], "r");
+        if (!table) continue;
+        while (!is_there && fgets(line, sizeof(line), table)) is_there = sscanf(line, " %*d: %*[0-9A-F]:%x %*[0-9A-F]:%*x %*x %*x:%x", &own, &size) == 2 && own == (unsigned)port && size > 0;
+        fclose(table);
+        if (is_there) return 1;
+    }
+    return 0;
+}
+
+/* Counts one more LOOK. 1: the program had `limit` to answer. One that never reads all of it does not wait forever for the next file. */
+static int had_time(int port, int limit)
+{
+    if (access(stopped_path, F_OK) == 0) return 0;
+    if (has_unread(port) && (unread += LOOK) < UNREAD) return 0;
+    return (waited += LOOK) >= limit;
+}
+
 /* The same port in the other family, for a socket of IPv6 that does not take IPv4. */
 static void use_ipv6(int port, struct sockaddr_storage *to)
 {
@@ -189,9 +218,10 @@ static void send_tcp(struct sockaddr_storage *to, int port, int answer)
     say("met", " tcp");
     for (;;) {
         struct pollfd one = { fd, POLLIN | (sent < file_size ? POLLOUT : 0), 0 };
-        int ready = poll(&one, 1, sent < file_size || !*paths ? -1 : has_answer ? QUIET : WAIT);
+        int ready = poll(&one, 1, sent < file_size || !*paths ? -1 : LOOK);
         if (ready < 0) continue;
         if (ready == 0) {
+            if (!had_time(port, has_answer ? QUIET : WAIT)) continue;
             if (!next_file()) break;
             sent = has_answer = 0;
             continue;
@@ -199,11 +229,16 @@ static void send_tcp(struct sockaddr_storage *to, int port, int answer)
         if (one.revents & (POLLIN | POLLHUP | POLLERR)) {
             ssize_t got = recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
             if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) break;
-            if (got > 0) write_answer(buffer, got, answer), has_answer = 1;
+            if (got > 0) write_answer(buffer, got, answer), has_answer = 1, waited = 0;
         }
         if (one.revents & POLLOUT && !send_more(fd, &sent)) break;
     }
     write_all(answer, "\n", 1); /* the end of the connection is an answer too */
+}
+
+static int port_of(const struct sockaddr_storage *to)
+{
+    return ntohs(to->ss_family == AF_INET6 ? ((const struct sockaddr_in6 *)to)->sin6_port : ((const struct sockaddr_in *)to)->sin_port);
 }
 
 static int send_packet(int fd, const struct sockaddr_storage *to)
@@ -227,12 +262,12 @@ static void send_udp(struct sockaddr_storage *to, int kinds, int port, int answe
         setsockopt(fd, is_ipv6 ? IPPROTO_IPV6 : IPPROTO_IP, is_ipv6 ? IPV6_RECVERR : IP_RECVERR, &yes, sizeof(yes));
         if (!send_packet(fd, to)) return say("", strerror(errno));
         say("met", " udp");
-        for (int waited = 0;;) {
+        for (;;) {
             struct sockaddr_storage other;
             struct pollfd one = { fd, POLLIN, 0 };
             int ready = poll(&one, 1, *paths || (looks < LOOKS_FOR_OTHER && kinds & TCP) ? LOOK : -1);
             if (ready == 0) {
-                if (*paths && (waited += LOOK) >= WAIT) waited = 0, send_next(fd, to);
+                if (*paths && had_time(port_of(to), WAIT)) send_next(fd, to);
                 if (looks++ < LOOKS_FOR_OTHER && kinds & TCP && find(TCP, port, &other) == TCP) {
                     say("both", " udp");
                     looks = LOOKS_FOR_OTHER;
@@ -245,7 +280,7 @@ static void send_udp(struct sockaddr_storage *to, int kinds, int port, int answe
                 write_answer(buffer, got, answer);
                 is_there = 1;
                 *to = other; /* a server can go on at another port */
-                if (*paths) waited = 0, send_next(fd, to);
+                if (*paths) send_next(fd, to);
             } else if (is_there) recv(fd, buffer, sizeof(buffer), MSG_ERRQUEUE | MSG_DONTWAIT); /* the server closed the port that answered */
             else if (errno == ECONNREFUSED && !is_ipv6) break;
             else if (errno == ECONNREFUSED) return say("", strerror(errno));
@@ -258,8 +293,9 @@ static void send_udp(struct sockaddr_storage *to, int kinds, int port, int answe
 int main(int argc, char **argv)
 {
     struct sockaddr_storage to;
-    if (argc < 7) return 1;
-    paths = argv + 6;
+    if (argc < 8) return 1;
+    stopped_path = argv[6];
+    paths = argv + 7;
     if (!next_file()) return 1;
     int kinds = strcmp(argv[2], "tcp") == 0 ? TCP : strcmp(argv[2], "udp") == 0 ? UDP : TCP | UDP, port = atoi(argv[3]), found;
     status_path = argv[4];

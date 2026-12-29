@@ -1,10 +1,11 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Peer } from "../../debugger/index.ts";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { NETWORK } from "../../debugger/testServer.ts";
+import { DebugSession } from "./debugSession.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
@@ -47,6 +48,26 @@ test.skipIf(!hasQemu)("several files are one conversation: each one goes after t
   for (const { stopped, notes } of [udp, tcp]) expect({ stopped, notes }).toEqual({ stopped: "it ended with 0", notes: [] });
   expect(udp).toMatchObject({ output: ["then second"], answers: [["first", "next"], ["second", "done"]] });
   expect(tcp).toMatchObject({ output: ["got first", "got second"], answers: [["first", "password?"]] });
+}, 180_000);
+
+test.skipIf(!hasQemu)("the next file waits while the program is stopped before it reads or answers", async () => {
+  const files = ["first", "second"].map((name) => join(folder, `slow-${name}`));
+  await Promise.all(files.map((file, i) => Bun.write(file, ["first", "second"][i]!)));
+  const resume = DebugSession.prototype.resume;
+  // More than the second that talk.c waits for an answer.
+  const slow = spyOn(DebugSession.prototype, "resume").mockImplementation(async function (this: DebugSession, how) {
+    await Bun.sleep(1500);
+    return resume.call(this, how);
+  });
+  try {
+    const tcp = (at: string) => run("login", [{ kind: "send", port: 2121, files }], { at });
+    const all = await Promise.all([tcp("recv"), tcp("send"), run("transfer", [{ kind: "send", port: 6969, files }], { at: "sendto" })]);
+    for (const { stopped } of all) expect(stopped).toBe("it ended with 0");
+    expect(all.map(({ output }) => output)).toEqual([["got first", "got second"], ["got first", "got second"], ["then second"]]);
+    expect(all.map(({ answers }) => answers)).toEqual([[["slow-first", "password?"]], [["slow-first", "password?"]], [["slow-first", "next"], ["slow-second", "done"]]]);
+  } finally {
+    slow.mockRestore();
+  }
 }, 180_000);
 
 test.skipIf(!hasQemu)("a client of UDP gets the file for each packet", async () => {
