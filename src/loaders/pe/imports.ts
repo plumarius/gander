@@ -1,6 +1,7 @@
 import type { EncodedImport } from "../image/import.ts";
 import { BadData } from "../badData.ts";
 import { DirectoryIndex } from "./header.ts";
+import numberedNames from "./numberedNames.json";
 import type { PeFile } from "./peFile.ts";
 
 const BY_NUMBER = 1n << 63n;
@@ -8,6 +9,10 @@ const WORD = 8;
 
 /** What to call something that a library only gives a number. No name has this letter. */
 export const nameOfNumber = (number: number) => `#${number}`;
+
+/** Many programs ask `oleaut32.dll` and the libraries of sockets for a number. These never change, so the name is known: `tools/windows-types/numbers.ts`. */
+const NAMES = new Map<string, Record<string, string>>(Object.entries(numberedNames));
+export const nameInLibrary = (library: string, number: number): string => NAMES.get(library.toLowerCase())?.[number] ?? nameOfNumber(number);
 
 /** `isDelayed`: the program looks for them at the first call, so it can start without them. */
 interface Library { name: string; names: number; slots: number; isDelayed: boolean }
@@ -41,7 +46,7 @@ export function readImports(file: PeFile): { imports: EncodedImport[]; libraries
       if (value === 0n) return file.claim(library.names, (i + 1) * WORD, "names of imports");
       if (imports.length > most) throw new BadData();
       imports.push({
-        name: value & BY_NUMBER ? nameOfNumber(Number(value & 0xffffn)) : file.text(Number(value & 0x7fffffffn) + 2),
+        name: value & BY_NUMBER ? nameInLibrary(library.name, Number(value & 0xffffn)) : file.text(Number(value & 0x7fffffffn) + 2),
         kind: "unknown", optional: library.isDelayed, from: { kind: "library", library: library.name }, slots: [file.addressOf(library.slots + i * WORD)],
       });
     }

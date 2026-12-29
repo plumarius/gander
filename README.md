@@ -189,6 +189,6 @@ it are those of [musl](https://musl.libc.org).
 | [The demangler of LLVM](src/loaders/names/demangler) | [Apache 2.0 with LLVM exceptions](src/loaders/names/demangler/LICENSE.TXT) |
 | [The reader of debug information](src/loaders/debug/reader), which has gimli and ms-pdb | [See its file](src/loaders/debug/reader/LICENSE.TXT) |
 | [The processors of Ghidra](src/emulator/icicle/processors) | [Apache 2.0](src/emulator/icicle/processors/LICENSE) |
-| [The types of Windows](src/engine/signatures/windows-x86_64.elf), from windows-rs, phnt and MinGW-w64 | [MIT and ZPL 2.1](src/engine/signatures/windows-LICENSE.txt) |
+| [The types of Windows](src/engine/signatures/windows-x86_64.elf), from windows-rs, phnt and MinGW-w64, and [names of its functions](src/loaders/pe/numberedNames.json), from pefile | [MIT and ZPL 2.1](src/engine/signatures/windows-LICENSE.txt) |
 | [musl](src/emulator/libc) | [MIT](src/emulator/libc/COPYRIGHT) |
 | [The patches for QEMU](src/debugger/qemu/patches) | GPL 2 or later, the license of QEMU |

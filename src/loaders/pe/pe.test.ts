@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { address } from "../../shared/index.ts";
 import { type Image, peOf } from "../image/image.ts";
 import type { UnwindInfo } from "../image/unwindInfo.ts";
+import { nameInLibrary } from "./imports.ts";
 import { loadPe, readCodeRules } from "./index.ts";
 
 // Built from the source files next to it. The expected values come from llvm-readobj.
@@ -114,4 +115,8 @@ test("damaged files never throw, and coverage always adds up to the file", () =>
     for (const { start } of result.image.codeExtents) rules.frameAt(start);
   }
   expect(read).toBeGreaterThan(2000);
+});
+
+test("a function that a program asks for by its number has its name when the library never changes the numbers", () => {
+  expect([nameInLibrary("OLEAUT32.dll", 6), nameInLibrary("WS2_32.dll", 115), nameInLibrary("oleaut32.dll", 9999), nameInLibrary("user32.dll", 6)]).toEqual(["SysFreeString", "WSAStartup", "#9999", "#6"]);
 });
