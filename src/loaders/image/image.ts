@@ -51,6 +51,8 @@ export interface Image {
   conventions: ReadonlyMap<Address, CallingConvention>;
   /** In the same function as its landing pad. */
   guardedCode: readonly GuardedCode[];
+  /** The variables of the compiler that have the address of a function that handles exceptions, such as `DW.ref.__gxx_personality_v0`. */
+  handlerSlots: readonly Address[];
   pointers: readonly Pointer[];
   choices: readonly Choice[];
   /** What runs before the program, or when the system loads the library, in order. */

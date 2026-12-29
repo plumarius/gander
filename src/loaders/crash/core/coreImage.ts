@@ -37,7 +37,7 @@ export function loadCore(bytes: Uint8Array): LoadResult {
   return { kind: "loaded", bytes, image: {
     platform: LINUX, type: "core", ownName: null, libraries: [], buildId: null, entry: null, mappings, sections,
     fixedAddress: true, // all the pointers have the address of what they point to
-    symbols: [], imports: [], functionHints: [], codeExtents: [], guardedCode: [], conventions: new Map(), pointers: [], choices: [], sealed: [], variableSlots: [], constructors: [], copies: [],
+    symbols: [], imports: [], functionHints: [], codeExtents: [], guardedCode: [], handlerSlots: [], conventions: new Map(), pointers: [], choices: [], sealed: [], variableSlots: [], constructors: [], copies: [],
     threadData: null, threadSlots: [], debugSections: [],
     details: { format: "elf", elf: { interpreter: null, relocations: [], relocationSymbols: [], otherSymbols: [] } },
     coverage: computeCoverage(bytes, file.claims),

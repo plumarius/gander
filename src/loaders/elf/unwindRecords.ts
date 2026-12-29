@@ -12,6 +12,7 @@ export interface UnwindRecords {
   starts: Address[];
   extents: CodeExtent[];
   guardedCode: GuardedCode[];
+  handlerSlots: Address[];
 }
 
 /** Reads the records in .eh_frame that the table points to. */
@@ -37,7 +38,8 @@ export function readUnwindRecords(file: ElfFile, mappings: readonly Mapping[], e
     starts.push(start);
   }
   if (failed > 0) file.report("unwind records", `${failed} of ${entries.length} records cannot be read`);
-  return { starts, extents, guardedCode };
+  const handlerSlots = new Set([...shared.values()].flatMap(({ handlerSlot }) => handlerSlot ?? []));
+  return { starts, extents, guardedCode, handlerSlots: [...handlerSlots] };
 }
 
 /** Reads the calls that can throw, and where each one continues. Most languages use this format. */

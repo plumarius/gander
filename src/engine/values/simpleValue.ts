@@ -57,7 +57,7 @@ export function readSizedText(source: ValueSource, value: Value): ValueText | nu
   return source.readText(start.at, Number(readInteger(length, source.read(length.at, 8))));
 }
 
-const isCharacter = (shape: Shape) => shape?.kind === "number" && shape.format === "character" && shape.size === 1n;
+export const isCharacter = (shape: Shape) => shape?.kind === "number" && shape.format === "character" && shape.size === 1n;
 
 function decodeTexts(bytes: Uint8Array): string | null {
   const text = new TextDecoder().decode(bytes);

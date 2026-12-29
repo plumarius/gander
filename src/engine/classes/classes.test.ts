@@ -50,3 +50,13 @@ test("there are no classes until gander found the functions", async () => {
   for (const _ of open.functions.discover());
   expect(open.classes.all).toHaveLength(5);
 });
+
+test("a table has its class also where another thing ends, and the variables for exceptions are not a table", async () => {
+  const [decoder, image, debug, bytes] = await read("pointer-text");
+  const table = address(0x612130n);
+  const symbol = { name: "__fini_array_end", sourceName: "__fini_array_end", address: table, size: 0n, kind: "unknown", binding: "global", isHidden: false, table: "static", version: null } as const;
+  const open = analyzeImage(decoder, { ...image, symbols: [symbol] }, debug, bytes);
+  expect(open.names.at(table)).toBe("__fini_array_end");
+  expect(referenceText(describeAddress(open, address(table + 16n)))).toBe("vtable for Shape");
+  expect(open.classes.all.map(({ name, table }) => ({ name, table }))).toEqual([{ name: "Shape", table }]);
+});

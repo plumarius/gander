@@ -1,15 +1,17 @@
 import type { Register } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { CallTarget, CodeFunction } from "../discovery/function.ts";
-import { describePointer } from "../listing/reference.ts";
+import { describePointer, readTypedString } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
 import { isLikeCode } from "../values/integerText.ts";
+import { isCharacter } from "../values/simpleValue.ts";
 import type { Signature } from "../signatures/signatures.ts";
 import { conventionAt, resultPlaceOf } from "./convention.ts";
 import { type Expression, expressionText, numberText } from "./expression.ts";
 import type { Expressions } from "./expressions.ts";
 import { ParametersReader } from "./parametersRead.ts";
-import { shapeOfTyped, sizeOfTyped, type Typed } from "./typed.ts";
+import { pointedBy, shapeOfTyped, sizeOfTyped, type Typed } from "./typed.ts";
+import type { Node } from "./node.ts";
 import type { Step, ValueFlow } from "./valueFlow.ts";
 import { nameOfRegister } from "./variables.ts";
 
@@ -17,6 +19,8 @@ const WORD = 8;
 /** gander does not know where the caller puts it: a number with a fraction, or a record in several registers. */
 const NOT_KNOWN = "?";
 const MORE = "...";
+/** An empty buffer is not a text. */
+const MIN_TEXT = 2;
 
 /**
  * What the program gives to each function that it calls, by the address of the call. The calls to a function that nothing says
@@ -29,9 +33,10 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
   /** The arguments that a text such as `"%s: %d"` asks for. */
   const afterFormat = (signature: Signature, known: Step["arguments"], at: Address): string[] => {
     const { name, parameters } = signature.function;
-    const source = known.at(-1)?.value.source;
-    const format = source?.kind === "globalAddress" ? describePointer(open, source.at) : null;
-    const asked = format?.kind === "string" ? (name?.includes("scanf") ? inputsIn(format.text) : formatsIn(format.text)) : [];
+    const last = known.at(-1);
+    const reference = last?.value.source.kind === "globalAddress" ? describePointer(open, last.value.source.at) : null;
+    const format = reference?.kind === "string" ? reference.text : last ? typedText(open, last) : null;
+    const asked = format === null ? [] : name?.includes("scanf") ? inputsIn(format) : formatsIn(format);
     if (asked.length === 0) return [MORE];
     const convention = conventionAt(open, null);
     const { arguments: registers, byPosition } = convention;
@@ -45,7 +50,8 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
     const placed = known.map((argument) => {
       const { place, type, value, width } = argument;
       const isPart = type !== null && (sizeOfTyped(type) ?? 0) > width; // the code wrote the rest with another instruction
-      const text = isPart ? NOT_KNOWN : "register" in place ? inRegister(place.register, at, type) : argumentText(expressions.ofValue(value, at, (type && sizeOfTyped(type)) || WORD), type) ?? NOT_KNOWN;
+      const string = isPart ? null : typedText(open, argument);
+      const text = isPart ? NOT_KNOWN : string !== null ? JSON.stringify(string) : "register" in place ? inRegister(place.register, at, type) : argumentText(expressions.ofValue(value, at, (type && sizeOfTyped(type)) || WORD), type) ?? NOT_KNOWN;
       return { argument, text };
     });
     const inOrder = placed.map(({ text }) => text);
@@ -86,6 +92,13 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
     found.set(at, [...registers.map((register) => (register === null ? NOT_KNOWN : inRegister(register, at, null))), ...(parameters.isVariadic ? [MORE] : [])]);
   }
   return found;
+}
+
+/** The text whose address the program gives, when only the type says that it is one, because its bytes look like a pointer. */
+function typedText(open: OpenImage, { type, value: { source } }: { type: Typed | null; value: Node }): string | null {
+  const target = type && pointedBy(type);
+  if (!target || !isCharacter(shapeOfTyped(target)) || source.kind !== "globalAddress") return null;
+  return describePointer(open, source.at).kind === "address" ? readTypedString(open, source.at, MIN_TEXT) : null;
 }
 
 /** true for each number with a fraction that a format of printf asks for, and false for each other argument. */
