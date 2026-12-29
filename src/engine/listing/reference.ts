@@ -6,6 +6,7 @@ import type { Switch } from "../discovery/function.ts";
 import { numberIn, numberReference } from "../discovery/numberReference.ts";
 import type { OpenImage } from "../openImage.ts";
 import { floatRead } from "./floatRead.ts";
+import { isUnmarkedPointer } from "../uses/unmarkedPointer.ts";
 import { insideVariable } from "../values/insideVariable.ts";
 
 /** What an instruction or a pointer in the data points to. */
@@ -37,11 +38,15 @@ export function describeAddress(open: OpenImage, to: Address): PlaceReference {
   if (imported) return { kind: "import", import: imported };
   if (open.functions.partOf(at) === at) return { kind: "function", address: at, name: open.names.ofFunction(at) };
   // Objects point to the first function of the table of their class.
-  const table = open.names.at(address(at - TABLE_HEADER));
-  const name = open.names.at(at) ?? (table?.startsWith("vtable for ") ? table : null);
+  const name = open.names.at(at) ?? tableName(open, address(at - TABLE_HEADER));
   if (name !== null) return { kind: "symbol", address: at, name };
   const text = open.code.isData(at) ? readString(open, at) : null;
   return text === null ? { kind: "address", address: at } : { kind: "string", address: at, text };
+}
+
+/** Another thing can end where the table starts, and then the address has the name of that one, such as `__fini_array_end`. */
+function tableName({ names, classes }: OpenImage, table: Address): string | null {
+  return [names.at(table), classes.nameAt(table)].find((name) => name?.startsWith("vtable for ")) ?? null;
 }
 
 /** What an instruction reads, writes or takes the address of. */
@@ -84,7 +89,13 @@ const MIN_STRING = 2;
 const MAX_STRING = 4096;
 
 /** Text that a program can read: printable, long enough, and with a zero byte at the end. The bytes of an address are not text. */
-export function readString({ memory }: OpenImage, at: Address, minimum = MIN_STRING): string | null {
+export function readString(open: OpenImage, at: Address, minimum = MIN_STRING): string | null {
+  const text = readTypedString(open, at, minimum);
+  return text === null || isUnmarkedPointer(open, at) ? null : text;
+}
+
+/** Like `readString`, for a place where a type says that there is text. */
+export function readTypedString({ memory }: OpenImage, at: Address, minimum = 0): string | null {
   const data = memory.read(at, MAX_STRING);
   const end = data.indexOf(0);
   if (end < minimum || memory.isWritten(at, end + 1)) return null;

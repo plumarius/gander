@@ -4,6 +4,9 @@ import { openDecoder } from "../../decoder/index.ts";
 import { loadImage, readDebugInfo } from "../../loaders/index.ts";
 import { address, hex } from "../../shared/index.ts";
 import { analyzeImage, type OpenImage } from "../openImage.ts";
+import { sizeOfData } from "../data/dataRows.ts";
+import { describeValues } from "../inference/describeValues.ts";
+import { findStrings } from "../search/strings.ts";
 import { createListing } from "./listing.ts";
 import { readCode } from "./readCode.ts";
 import { describeAddress, placedText, referenceText } from "./reference.ts";
@@ -46,6 +49,29 @@ test("a number that is the address of a string shows it", async () => {
   const opened = (await open(bytes))!;
   const row = createListing(opened, opened.functions.at(address(0x1001690n))!).find((row) => row.address === 0x10016afn);
   expect(row).toMatchObject({ text: { mnemonic: "mov" }, reference: { kind: "string", text: "%d\n" } });
+});
+
+test("a pointer whose bytes are letters is not a text, and short texts that are also addresses are", async () => {
+  const opened = (await open(await fixture("pointer-text")))!;
+  const start = opened.functions.at(address(0x414020n))!;
+  const references = createListing(opened, start).flatMap((row) => (row.kind === "instruction" && row.reference ? [referenceText(row.reference)] : []));
+  expect(references).toEqual([
+    "vtable for Shape", "0x612020", "0x612038", "0x612048", // next to another pointer, with something that is not usual in a text, and to a function
+    '"abc"', '"a text"', '"abb"', '"cab"', '"%bb"', '".ab"', "0x6120b8", "sub_41407e",
+  ]);
+  expect(findStrings(opened, "a").map(({ text }) => text)).toEqual(["a text", "abc", "abb", "cab", ".ab", "5Shape", "N10__cxxabiv117__class_type_infoE"]);
+  expect([0x612020n, 0x612010n].map((at) => sizeOfData(opened, address(at)))).toEqual([8, 4]);
+});
+
+test("a text whose bytes look like a pointer is a text when the type of a parameter says it", async () => {
+  const bytes = await fixture("pointer-text");
+  const loaded = loadImage(bytes);
+  if (loaded.kind !== "loaded") throw new Error(loaded.reason);
+  const show = { name: "?show@@YAHPEBDZZ", sourceName: "show", address: address(0x41407en), size: 6n, kind: "function", binding: "global", isHidden: false, table: "static", version: null } as const;
+  const opened = analyzeImage(decoder, { ...loaded.image, symbols: [show] }, await readDebugInfo(loaded.image, bytes), bytes);
+  const start = opened.functions.at(address(0x414020n))!;
+  if (start.kind !== "code") throw new Error("it has no code");
+  expect([...describeValues(opened, start).arguments.values()]).toEqual([['"%db"', "5"]]);
 });
 
 test("an instruction that stores an address shows the place and the address", async () => {

@@ -58,6 +58,18 @@ bun tools/corpus/main.ts stack-update  # write the numbers of now
 
 Some rules are wrong, and `stack` counts them apart: old versions of gcc, and the compiler of D, leave out a `push` or a `pop`.
 
+In a program that never moves, nothing marks the pointers, and the bytes of 0x406450 are also the text `Pd@`. `texts` counts the pointers that look
+like text, and keeps the texts that are also an address, such as `abc`. It fails when one of those is gone:
+
+```sh
+bun tools/corpus/main.ts texts          # compare with texts.json
+bun tools/corpus/main.ts texts mv_0     # one file, with each text that is also an address
+bun tools/corpus/main.ts texts-update   # write what gander shows now. Look at the diff before you commit it
+```
+
+Not all of them are real texts: gander leaves a doubtful one as text. To know the truth for a program, link it with `-Wl,--emit-relocs`, which
+keeps the place of each pointer, and take those sections away before you measure.
+
 `versions` pairs the functions of two versions of a program, as `gander changes` does, and compares with their names, which gander does not see.
 `versions/pairs.json` has 20 updates of Ubuntu that fix bugs, and 6 libraries from Ubuntu 20.04 and 22.04, which have other compilers and options. It also looks
 at which row of the list has each function that the update fixed. It fails when there are fewer right pairs or more wrong ones, or when a fixed function goes down:

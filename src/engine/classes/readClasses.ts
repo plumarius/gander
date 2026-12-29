@@ -44,6 +44,8 @@ export function readClasses(image: Image, memory: Memory, pointers: PointerIndex
   ]);
   const tables = tablesOf(named, memory, pointers);
   const starts = new Set([...tables.values()].flat());
+  // The compiler writes `DW.ref.typeinfo for Shape` and `DW.ref.__gxx_personality_v0` for exceptions. One after the other, they look like a table.
+  const handlerSlots = new Set(image.handlerSlots);
   const sizes = new Map(image.symbols.flatMap(({ name, address, size }) => (name.startsWith("_ZTV") && size > 0n ? [[address, size]] : [])));
   // The next thing can also be a table of functions. Without a symbol, it starts where something refers to it. Objects only point to the first function.
   const isOther = (table: Address, place: Address) => {
@@ -63,7 +65,7 @@ export function readClasses(image: Image, memory: Memory, pointers: PointerIndex
         const imported = slots.get(at);
         const to = imported ? null : memory.readPointer(at);
         if (imported?.kind === "data" || imported?.name.startsWith("_ZTV")) break; // the next thing is a type
-        if (starts.has(at) || isOther(table, at) || (to !== null && to !== 0n && !functions.has(to))) break;
+        if (starts.has(at) || handlerSlots.has(at) || isOther(table, at) || (to !== null && to !== 0n && !functions.has(to))) break;
         zeros = to === 0n ? zeros + 1 : 0;
         virtual.push(to === 0n ? null : to);
       }

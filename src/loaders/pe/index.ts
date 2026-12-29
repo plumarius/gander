@@ -55,7 +55,7 @@ export function loadPe(bytes: Uint8Array): LoadResult {
     sections: header.sections.map((section) => describeSection(file, section)),
     symbols: withSourceNames(symbols), imports: withSourceNames(imports).map((entry) => ({ ...entry, sourceName: (entry.from.kind === "library" ? nameInLibrary(entry.from.library, entry.name) : undefined) ?? entry.sourceName })), functionHints, codeExtents: pieces.map(({ start, size }) => ({ start, size })),
     pointers, constructors: callbacks,
-    sealed: [], variableSlots: [], conventions: new Map(), guardedCode: [], choices: [], copies: [], threadData: null, threadSlots: [], debugSections: [],
+    sealed: [], variableSlots: [], conventions: new Map(), guardedCode: [], handlerSlots: [], choices: [], copies: [], threadData: null, threadSlots: [], debugSections: [],
     details: { format: "pe", pe: { threadData, forwarders, numbered, debugFile } },
     coverage: computeCoverage(bytes, file.claims),
     diagnostics: file.diagnostics,

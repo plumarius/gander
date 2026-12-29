@@ -6,6 +6,7 @@ import { reportGaps } from "./census/gaps.ts";
 import { reportSwitches } from "./switches/switches.ts";
 import { reportSpread } from "./spread/spread.ts";
 import { reportStack } from "./stack/stack.ts";
+import { reportTexts } from "./texts/texts.ts";
 import { reportTypes } from "./types/types.ts";
 import { reportVersions } from "./versions/versions.ts";
 import { writeConstants } from "./census/readConstants.ts";
@@ -22,6 +23,8 @@ bun tools/corpus/main.ts spread [name]   declare a few functions, count the type
 bun tools/corpus/main.ts spread-update   write those numbers to spread.json
 bun tools/corpus/main.ts stack [name]    compare where the stack is in each instruction with .eh_frame, and with stack.json
 bun tools/corpus/main.ts stack-update    write those numbers to stack.json
+bun tools/corpus/main.ts texts [name]    count the texts that are also addresses in programs that never move, and compare with texts.json
+bun tools/corpus/main.ts texts-update    write them to texts.json
 bun tools/corpus/main.ts versions [name] pair the functions of two versions of a program, and compare with their names and with versions.json
 bun tools/corpus/main.ts versions-update write those numbers to versions.json
 bun tools/corpus/main.ts gaps            the parts of ELF and DWARF that no file of the corpus has
@@ -42,6 +45,8 @@ switch (command) {
   case "spread-update": process.exitCode = await reportSpread(name, true); break;
   case "stack": process.exitCode = await reportStack(name, false); break;
   case "stack-update": process.exitCode = await reportStack(name, true); break;
+  case "texts": process.exitCode = await reportTexts(name, false); break;
+  case "texts-update": process.exitCode = await reportTexts(name, true); break;
   case "versions": process.exitCode = await reportVersions(name, false); break;
   case "versions-update": process.exitCode = await reportVersions(name, true); break;
   case "gaps": process.exitCode = await reportGaps(); break;

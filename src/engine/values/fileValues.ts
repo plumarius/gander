@@ -1,6 +1,6 @@
 import type { TypeTable } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
-import { decodeText, describePointer, readString, referenceText } from "../listing/reference.ts";
+import { decodeText, describePointer, readTypedString, referenceText } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
 import { integerOf } from "../run/integers.ts";
 import { integerText } from "./integerText.ts";
@@ -39,7 +39,7 @@ export class FileValues implements ValueSource {
     if (!open.memory.mappingOf(to) || !this.isPointer(at)) return { kind: "number", text: integerText(to), to: null };
     const reference = describePointer(open, to);
     // The type says that there is text, so one letter is enough.
-    const text = (reference.kind === "address" || reference.kind === "inside") && isText ? readString(open, to, 0) : null;
+    const text = (reference.kind === "address" || reference.kind === "inside") && isText ? readTypedString(open, to) : null;
     if (text !== null) return { kind: "string", text, to };
     return { kind: reference.kind, text: reference.kind === "string" ? reference.text : referenceText(reference), to };
   }

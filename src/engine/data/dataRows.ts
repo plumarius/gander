@@ -2,6 +2,7 @@ import type { Mapping } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import { describeAddress, describePointer, readString, type Reference } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
+import { isUnmarkedPointer } from "../uses/unmarkedPointer.ts";
 import type { Relocation } from "../relocations/relocations.ts";
 
 const POINTER_SIZE = 8;
@@ -77,7 +78,8 @@ export function sizeOfData(open: OpenImage, at: Address): number {
   if (size !== null) return size;
   if (pointerAt(open, at)) return POINTER_SIZE;
   const text = open.code.isData(at) ? readString(open, at) : null;
-  return text === null ? 1 : new TextEncoder().encode(text).length + 1;
+  if (text !== null) return new TextEncoder().encode(text).length + 1;
+  return isUnmarkedPointer(open, at) ? POINTER_SIZE : 1;
 }
 
 /** What the pointer at an address points to. null: there is no pointer. */
