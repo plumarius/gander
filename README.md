@@ -144,6 +144,8 @@ changed  function  0x401166 parse_record  0x401166 parse_record  New check: cmp 
 
 [These examples](docs/examples/README.md) do the same with eleven updates of Windows.
 
+[This page](docs/example/stb-gif.md) finds a real bug, CVE-2023-45661 of stb_image, without the source: from the fuzzer to its cause.
+
 ## What else it does
 
 - **Names without symbols:** `gander learn` learns the functions of a library, and `inside` says which libraries are
