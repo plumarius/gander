@@ -33,7 +33,7 @@ test(ENDS, async () => {
   await screen.until("d again ends it");
   await screen.type("d");
   await Bun.write(join(folder, "go"), "");
-  expect(await screen.until((text) => !text.includes("Downloading"))).not.toContain("Debug with qemu");
+  expect(await screen.until("^O go to")).not.toContain("Debug with qemu");
   await screen.close();
 }, 180_000);
 
