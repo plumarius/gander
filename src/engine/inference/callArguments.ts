@@ -3,6 +3,7 @@ import type { Address } from "../../shared/index.ts";
 import type { CallTarget, CodeFunction } from "../discovery/function.ts";
 import { describePointer } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
+import { enumText } from "../values/enumText.ts";
 import { isLikeCode } from "../values/integerText.ts";
 import type { Signature } from "../signatures/signatures.ts";
 import { conventionAt, resultPlaceOf } from "./convention.ts";
@@ -112,6 +113,7 @@ function argumentText(expression: Expression | null, type: Typed | null): string
   if (expression?.kind !== "number" || !type) return expression && expressionText(expression);
   const shape = shapeOfTyped(type);
   if (shape?.kind === "number" && shape.format === "float") return null; // these are the bits of a number with a fraction
+  if (shape?.kind === "enum") return enumText(shape, expression.value, Number(shape.size ?? WORD) * 8) ?? numberText(expression.value);
   if (shape?.kind !== "number" || shape.format !== "signed") return numberText(expression.value);
   const bits = Number(shape.size ?? WORD) * 8;
   const signed = BigInt.asIntN(bits, expression.value);

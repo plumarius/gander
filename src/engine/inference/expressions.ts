@@ -2,11 +2,11 @@ import type { Register, Side } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { describeAddress, describePointer, type PlaceReference, referenceText } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
-import { addExpressions, computeExpression, type Expression, expressionText, isComputed, multiply, named, takeBits } from "./expression.ts";
+import { addExpressions, computeExpression, type Expression, expressionText, isComputed, multiply, named, type NamedValue, takeBits } from "./expression.ts";
 import { nameOfPlace } from "./frame.ts";
 import { type Node, offsetOf } from "./node.ts";
 import { Numbers } from "./numbers.ts";
-import { sizeOfTyped } from "./typed.ts";
+import { shapeOfTyped, sizeOfTyped } from "./typed.ts";
 import type { History, Registers, ValueFlow } from "./valueFlow.ts";
 import { nameIn } from "./variables.ts";
 
@@ -41,7 +41,7 @@ export class Expressions {
   /** `operands`: what the operand of an instruction means, such as `it->ai_family` or `&hints`. `calls`: the name of what each one calls. `parameters`: the registers of the arguments. */
   constructor(
     private readonly open: OpenImage, private readonly flow: ValueFlow, private readonly history: History,
-    private readonly operands: ReadonlyMap<Address, string>, calls: ReadonlyMap<Address, string>, parameters: readonly Register[],
+    private readonly operands: ReadonlyMap<Address, NamedValue>, calls: ReadonlyMap<Address, string>, parameters: readonly Register[],
   ) {
     this.numbers = new Numbers(open, flow, history);
     parameters.forEach((register, i) => this.names.set(flow.start[register]!, `arg${i + 1}`));
@@ -100,7 +100,7 @@ export class Expressions {
     const node = from.nodes[register]!;
     const writer = from.writtenBy[register];
     const operand = writer && this.flow.steps.get(writer)!.instruction.operation.kind === "address" ? this.operands.get(writer) : undefined;
-    if (operand !== undefined) return named(operand); // the name of the variable is there, and not in the value
+    if (operand !== undefined) return operand; // the name of the variable is there, and not in the value
     const read = node.source.kind === "oneOf" && node.name === null ? this.lastRead(register, from) : null;
     if (read) return read;
     const taken = this.taken(register, from);
@@ -120,10 +120,17 @@ export class Expressions {
     const at = writtenBy[register];
     const operation = at ? this.flow.steps.get(at)!.instruction.operation : null;
     const operand = operation?.kind === "load" ? this.operands.get(at!) : undefined;
-    return operand === undefined ? null : named(operand);
+    return operand ?? null;
   }
 
-  private of(node: Node, { now, width, depth }: Place): Expression | null {
+  private of(node: Node, place: Place): Expression | null {
+    const found = this.withoutType(node, place);
+    const type = node.claims[0] ?? node.declared;
+    const shape = found?.kind === "name" && type ? shapeOfTyped(type) : null;
+    return shape?.kind === "enum" ? { ...found as NamedValue, enum: shape } : found;
+  }
+
+  private withoutType(node: Node, { now, width, depth }: Place): Expression | null {
     const own = this.widthOf(node);
     const made = Math.min(width, Math.max(own, 4));
     const found = this.long(node, { now, width: made, depth });
@@ -192,13 +199,13 @@ export class Expressions {
       }
       case "times": case "address": {
         const operand = made && this.operands.get(made);
-        if (operand !== undefined) return named(operand);
+        if (operand !== undefined) return operand;
         return made ? this.computed(made, place) ?? this.addressOf(made, place) : null;
       }
       case "unknown": {
         const operation = made && this.flow.steps.get(made)!.instruction.operation;
         const operand = operation?.kind === "load" || operation?.kind === "push" ? this.operands.get(made!) : undefined;
-        if (operand !== undefined) return named(operand);
+        if (operand !== undefined) return operand;
         return made ? this.computed(made, place) : null;
       }
       case "oneOf": case "number": return null;
@@ -230,7 +237,7 @@ export class Expressions {
 
   private memory(at: Address, letter: "u" | "i", place: Place): Expression | null {
     const operand = this.operands.get(at);
-    if (operand !== undefined) return named(operand);
+    if (operand !== undefined) return operand;
     const { instruction: { memory, access, operation } } = this.flow.steps.get(at)!;
     const inMemory = (width: number, text: string): Expression => ({ kind: "bits", isSigned: letter === "i", bits: width * 8, inside: `[${text}]` });
     if (memory !== null) {
