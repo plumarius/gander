@@ -6,6 +6,8 @@ import { conditionText } from "../inference/conditions.ts";
 import { describeValues } from "../inference/describeValues.ts";
 import { analyzeImage } from "../openImage.ts";
 import { findTypes } from "../types/findTypes.ts";
+import { enumText } from "../values/enumText.ts";
+import { shapeOf } from "../values/shape.ts";
 import { findLibraryFunctions } from "./libraryFunctions.ts";
 import { readWindows } from "./windows.ts";
 
@@ -36,7 +38,7 @@ test("a condition has the name of the number that a result or a member can be", 
   const entry = open.functions.at(open.names.find("why")[0]!)!;
   if (entry.kind !== "code") throw new Error("why has no code");
   const conditions = [...describeValues(open, entry).conditions].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, condition]) => conditionText(condition));
-  expect(conditions).toEqual(["GetLastError() != ERROR_ACCESS_DENIED", "MEMORY_BASIC_INFORMATION.State != MEM_FREE"]);
+  expect(conditions).toEqual(["GetLastError() != ERROR_ACCESS_DENIED", "MEMORY_BASIC_INFORMATION.State != MEM_FREE", "MEMORY_BASIC_INFORMATION.State != 0"]);
 });
 
 test("a function of a library that is not a part of Windows has no signature, also with a name that Windows has", () => {
@@ -93,4 +95,11 @@ test("the types of Windows have the sizes that its compiler gives them", () => {
 test("an enum has all its values, also the ones that another enum has", () => {
   const [logon] = findTypes(types.types, "SECURITY_LOGON_TYPE").filter((type) => type.kind === "enum");
   expect(logon?.values.slice(0, 3).map(({ name, value }) => [name, Number(value)])).toEqual([["UndefinedLogonType", 0], ["Interactive", 2], ["Network", 3]]);
+});
+
+test("an error has the name that any program can get, and one that depends on the library has none", () => {
+  const result = shapeOf(types.types, types.functions.find(({ name }) => name === "CoCreateInstance")!.returns);
+  if (result?.kind !== "enum") throw new Error("HRESULT has no names");
+  // The third one is DIERR_NOTFOUND for DirectInput, and the last one is many things.
+  expect([0x80040154n, 0x80070005n, 0x80070002n, 0x80040201n].map((code) => enumText(result, code, 32))).toEqual(["REGDB_E_CLASSNOTREG", "E_ACCESSDENIED", null, null]);
 });

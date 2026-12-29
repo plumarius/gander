@@ -93,11 +93,12 @@ __asm__(".globl __chkstk\n__chkstk: pushq %rcx\nmovq %gs:16, %rcx\ncmpq %rcx, %r
 EXPORT int large_frame(int at) { volatile char all[8000]; all[at] = 7; return all[at]; }
 /* Three of the arguments are on the stack. */
 EXPORT void *open_file(const wide *name) { return CreateFileW(name, 0x80000000, 1, 0, 3, 0x80, 0); }
-/* 5 is ERROR_ACCESS_DENIED, and 0x10000 is MEM_FREE. */
+/* 5 is ERROR_ACCESS_DENIED, and 0x10000 is MEM_FREE. The last one only looks at the first byte of `state`, which is 0 for MEM_COMMIT and others. */
 EXPORT int why(const void *at) {
   struct { void *base, *whole; unsigned first; word size; unsigned state, access, kind; } info;
   if (GetLastError() == 5) return OpenThing("denied") + 1;
   VirtualQuery(at, &info, sizeof info);
   if (info.state == 0x10000) return OpenThing("free") + 2;
+  if (*(volatile char *)&info.state == 0) return OpenThing("low") + 3;
   return 0;
 }

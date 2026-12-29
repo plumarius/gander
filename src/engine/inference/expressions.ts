@@ -125,7 +125,7 @@ export class Expressions {
 
   private of(node: Node, place: Place): Expression | null {
     const found = this.withoutType(node, place);
-    const type = node.claims[0] ?? node.declared;
+    const type = node.declared ?? node.claims[0]; // another function can take the value as something else
     const shape = found?.kind === "name" && type ? shapeOfTyped(type) : null;
     return shape?.kind === "enum" ? { ...found as NamedValue, enum: shape } : found;
   }

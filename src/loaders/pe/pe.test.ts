@@ -118,5 +118,6 @@ test("damaged files never throw, and coverage always adds up to the file", () =>
 });
 
 test("a function that a program asks for by its number has its name when the library never changes the numbers", () => {
-  expect([nameInLibrary("OLEAUT32.dll", 6), nameInLibrary("WS2_32.dll", 115), nameInLibrary("oleaut32.dll", 9999), nameInLibrary("user32.dll", 6)]).toEqual(["SysFreeString", "WSAStartup", "#9999", "#6"]);
+  // 30 is another function in another version of Windows.
+  expect([nameInLibrary("OLEAUT32.dll", "#6"), nameInLibrary("WS2_32.dll", "#115"), nameInLibrary("ws2_32.dll", "#30"), nameInLibrary("user32.dll", "#6")]).toEqual(["SysFreeString", "WSAStartup", undefined, undefined]);
 });

@@ -23,9 +23,12 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.9% hav
 - **A number has the name of its constant when the type is an enum.** This is true for any program, also with its own enums. The newest metadata says only `DWORD`, and an older
   one says `PAGE_PROTECTION_FLAGS`, so the enum of the older one goes in the place of a number of the same size. `NTSTATUS`, `HRESULT`, `HKEY` and `POOL_FLAGS` are enums here
   too, and `namedConstants.ts` has the few parameters that no metadata describes.
-- **A number can be several options**, as `MEM_COMMIT | MEM_RESERVE`. Values that share bits are one choice, as in Ghidra, so 6 is not `4 | 2` in a list from 1 to 5. When
-  one part has no name, gander shows the number.
-- **A function that a program imports by its number has its name** for `oleaut32.dll`, `ws2_32.dll` and `wsock32.dll`: `#6` is `SysFreeString`. These numbers never change.
+- **A number can be several options**, as `MEM_COMMIT | MEM_RESERVE`. Values that share bits are one choice, as in Ghidra, so 6 is not `4 | 2` in a list from 1 to 5.
+  Numbers in a row, as 1, 2, 3 and 4, are one choice too, so 5 is not `4 | 1`. When one part has no name, gander shows the number.
+- **No name is better than a wrong one.** Each interface gives its own meaning to an `HRESULT` such as `0x80040201`, so only the codes of COM have a name there. From
+  `0x10000` to `0x100000`, the last options of `CreateFile` have several names for one number, so they have none.
+- **A function that a program imports by its number has its name** for `oleaut32.dll`, `ws2_32.dll` and `wsock32.dll`: `#6` is `SysFreeString`. Only the numbers that two versions of Windows
+  have with the same name count. The library still finds the function by its number.
 - **Only x86-64.** ARM64 needs its own file, because some types have another size there.
 
 ## What we compared

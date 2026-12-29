@@ -59,7 +59,7 @@ function readCondition(condition: Condition, { address: from, instruction }: Pla
   const sideText = (side: Side, sign: JumpCondition["sign"]) => (side.kind === "number" ? comparedNumber(side.value, width, sign) : textOf(valueOf(side, sign)));
   /** `GetLastError() == ERROR_ACCESS_DENIED`: the type of the value has a name for the number. */
   const nameOfNumber = (value: Expression | null, number: bigint, comparison: Comparison | undefined) =>
-    ((comparison === "==" || comparison === "!=") && value?.kind === "name" && value.enum ? enumText(value.enum, number, width * 8) : null);
+    ((comparison === "==" || comparison === "!=") && value?.kind === "name" && value.enum && Number(value.enum.size) === width ? enumText(value.enum, number, width * 8) : null);
   const compared = (): JumpCondition | null => {
     const [comparison, sign] = AFTER_COMPARE[condition] ?? [];
     const a = sideText(left, sign ?? null);

@@ -1,5 +1,5 @@
 import type { CType, Declarations, Definition, Field, Prototype } from "./declarations.ts";
-import { type Constant, constantsOf, correctEnum, enumOfParameter, hasConstants, literal } from "./namedConstants.ts";
+import { type Constant, constantsOf, correctEnum, enumOfParameter, hasConstants, isOtherEnum, literal } from "./namedConstants.ts";
 import { renamed } from "./renamed.ts";
 
 const KEYWORDS = new Set(["auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true", "false", "nullptr", "constexpr", "typeof", "alignas", "alignof", "asm", "thread_local", "static_assert", "wchar_t"]);
@@ -50,16 +50,16 @@ export class CWriter {
   }
 
   /** The first file has the names of C, such as DWORD, and an older one says which constants go there, such as PAGE_PROTECTION_FLAGS. */
-  private withEnums(name: string, prototype: Prototype, source: Declarations): Prototype {
-    const others = this.byName.get(name)!.filter((other) => other.source !== source && other.prototype.parameters.length === prototype.parameters.length);
+  private withEnums(functionName: string, prototype: Prototype, source: Declarations): Prototype {
+    const others = this.byName.get(functionName)!.filter((other) => other.source !== source && other.prototype.parameters.length === prototype.parameters.length);
     const better = (type: CType, of: (other: Prototype) => CType) => others.map((other) => this.enumOf(type, source, of(other.prototype), other.source)).find((found) => found !== null) ?? type;
     const byItsName = (parameter: string, type: CType) => {
-      const found = enumOfParameter(name, parameter);
+      const found = enumOfParameter(functionName, parameter);
       return found && this.numberSize(type, source) === (found === "POOL_FLAGS" ? 8 : 4) ? { kind: "other", name: found } as const : null;
     };
     return {
       ...prototype, returns: better(prototype.returns, ({ returns }) => returns),
-      parameters: prototype.parameters.map(({ name, type }, i) => ({ name, type: byItsName(name, type) ?? better(type, ({ parameters }) => parameters[i]!.type) })),
+      parameters: prototype.parameters.map(({ name, type }, i) => ({ name, type: isOtherEnum(functionName, name) ? type : byItsName(name, type) ?? better(type, ({ parameters }) => parameters[i]!.type) })),
     };
   }
 

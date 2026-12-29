@@ -12,7 +12,7 @@ import { followHistory, followValues } from "./followValues.ts";
 import { describeFrame, type FramePlace, nameOfPlace, operandsOf, type UsedOperand } from "./frame.ts";
 import { readGraph } from "./graph.ts";
 import { type Node, offsetOf } from "./node.ts";
-import { globalPart, nameValues, pointedPart, solveTypes, stackPart } from "./solveTypes.ts";
+import { globalPart, nameValues, pointedPart, solveTypes, stackPart, typeIn } from "./solveTypes.ts";
 import { isRecord, nameOfType, shapeOfTyped, type Field, type Typed, type Width } from "./typed.ts";
 import { hasTooMuchCode } from "./tooMuchCode.ts";
 import type { ValueFlow } from "./valueFlow.ts";
@@ -103,7 +103,7 @@ function namesOfCalls(open: OpenImage, entry: CodeFunction, flow: ValueFlow): Ma
   }));
 }
 
-interface OperandText extends Pick<Node, "provenance"> { text: string; member: MeantMember | null; type?: Typed }
+interface OperandText extends Pick<Node, "provenance"> { text: string; member: MeantMember | null; type?: Typed | null }
 
 function describeOperand(open: OpenImage, place: UsedOperand, at: Address, { claimedPlaces, saved }: ValueFlow, variables: LocalVariables): OperandText | null {
   const { index, scale, width, value: base } = place;
@@ -113,9 +113,9 @@ function describeOperand(open: OpenImage, place: UsedOperand, at: Address, { cla
   if (start !== null) {
     if (index !== null) return null;
     const known = variables.onStack(start + offset, at, width);
-    if (known) return { text: `${mark}${known.variable.name ?? ""}${known.path}`, provenance: null, member: null, type: known.type };
+    if (known) return { text: `${mark}${known.variable.name ?? ""}${known.path}`, provenance: null, member: null, type: typeIn(known) };
     const part = stackPart(claimedPlaces, start + offset, width);
-    if (part && part.path !== "") return { text: `${mark}${nameOfType(part.of)}${part.path}`, provenance: part.provenance, member: memberOf(open, part.field, width), type: part.type };
+    if (part && part.path !== "") return { text: `${mark}${nameOfType(part.of)}${part.path}`, provenance: part.provenance, member: memberOf(open, part.field, width), type: typeIn(part) };
     return { text: `${mark}${nameOfPlace(start + offset, saved)}`, provenance: null, member: null };
   }
   const part = pointedPart(base, offset, index === null ? null : scale, width);
@@ -131,7 +131,7 @@ function describeOperand(open: OpenImage, place: UsedOperand, at: Address, { cla
   if (!pointer) return null;
   const member = index === null ? memberOf(open, part.field, width) : null;
   const text = member && member.name === null && part.path === "" ? `${mark}${pointer.text}+0x${offset.toString(16)}` : textThrough(pointer, part.path, mark, index !== null);
-  return { text, provenance: base.provenance, member, type: part.type };
+  return { text, provenance: base.provenance, member, type: typeIn(part) };
 }
 
 /** null: the record is not from a declaration, so nobody can give it a member. */

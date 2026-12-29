@@ -10,7 +10,7 @@ import { withSourceNames } from "../names/sourceNames.ts";
 import { CodeRules } from "./codeRules.ts";
 import { readExports } from "./exports.ts";
 import { DirectoryIndex, type PeHeader, type PeSection, readHeader, SectionFlag, startOfHeader } from "./header.ts";
-import { readImports } from "./imports.ts";
+import { nameInLibrary, readImports } from "./imports.ts";
 import { PeFile } from "./peFile.ts";
 import { readDebugFile, readLoadConfig, readPointers, readThreads } from "./tables.ts";
 
@@ -53,7 +53,7 @@ export function loadPe(bytes: Uint8Array): LoadResult {
     platform: { processor: "x86-64", system: UEFI.includes(header.subsystem) ? null : "windows", convention: "windows" }, type: header.isLibrary ? "shared" : "executable", ownName, libraries, buildId, entry, mappings,
     fixedAddress: !header.isMovable,
     sections: header.sections.map((section) => describeSection(file, section)),
-    symbols: withSourceNames(symbols), imports: withSourceNames(imports), functionHints, codeExtents: pieces.map(({ start, size }) => ({ start, size })),
+    symbols: withSourceNames(symbols), imports: withSourceNames(imports).map((entry) => ({ ...entry, sourceName: (entry.from.kind === "library" ? nameInLibrary(entry.from.library, entry.name) : undefined) ?? entry.sourceName })), functionHints, codeExtents: pieces.map(({ start, size }) => ({ start, size })),
     pointers, constructors: callbacks,
     sealed: [], variableSlots: [], conventions: new Map(), guardedCode: [], choices: [], copies: [], threadData: null, threadSlots: [], debugSections: [],
     details: { format: "pe", pe: { threadData, forwarders, numbered, debugFile } },
