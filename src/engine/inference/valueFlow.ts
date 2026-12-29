@@ -13,8 +13,8 @@ export interface Step {
   /** What `rsp` and `rbp` have before it. `offsetOf` says how far they are from `rsp` at the start of the function. */
   stack: Node;
   frame: Node;
-  /** For a call: each argument, and the instruction that puts it in its register. */
-  arguments: readonly (Placed & { value: Node; writtenBy: Address | null })[];
+  /** For a call: each argument, the instruction that puts it in its place, and how many bytes the place has of it. */
+  arguments: readonly (Placed & { value: Node; writtenBy: Address | null; width: number })[];
 }
 
 /** `writtenBy`: the last instruction that wrote each one. null: it depends on the path, or none did. */
@@ -24,8 +24,8 @@ export interface Registers { nodes: readonly Node[]; writtenBy: readonly (Addres
 export interface History {
   /** The registers before each instruction. */
   before: Map<Address, Registers>;
-  /** The instruction that computes, loads or gives each value first, and where it puts it. */
-  madeBy: Map<Node, { at: Address; register: Register }>;
+  /** The instruction that computes, loads or gives each value first. */
+  madeBy: Map<Node, Address>;
 }
 
 export interface ValueFlow {

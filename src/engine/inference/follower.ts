@@ -1,19 +1,21 @@
-import type { Instruction, Register } from "../../decoder/index.ts";
+import type { Instruction, Operand, Register } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
 import type { Call, CodeFunction } from "../discovery/function.ts";
 import { indexedReference } from "../discovery/numberReference.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { Signature } from "../signatures/signatures.ts";
-import { argumentsOf, type Convention, conventionAt, isStackProbe, type Placed, STACK_PROBE } from "./convention.ts";
+import { argumentsOf, type Convention, conventionAt, isStackProbe, STACK_PROBE } from "./convention.ts";
 import { type Origin, originOf } from "./evidence.ts";
 import { inOrderOfRun, readGraph } from "./graph.ts";
 import { createNode, type Node, offsetOf, readGlobal, type Source } from "./node.ts";
 import { registersRead } from "../code/registersRead.ts";
 import { RETURN_ADDRESS, stackRuleAt } from "./stackRule.ts";
 import { isShared, type SharedStack } from "./sharedStack.ts";
+import { argumentsAt, forgetWhatCallsWrite, placeWritten, registerWithZero, sourceOfStored, writeOver } from "./stored.ts";
 import { isSameState, mergeStates, RBP, REGISTERS, RSP, slotOf, stackAfter, type State } from "./state.ts";
-import { pointedBy, sizeOfTyped } from "./typed.ts";
 import type { History, Step, ValueFlow } from "./valueFlow.ts";
+
+const WORD = 8;
 
 /** Real functions need 5 or less. */
 const MAX_ROUNDS = 20;
@@ -130,7 +132,7 @@ export class Follower {
     const step: Step = {
       instruction, base: operand && operand.base !== null ? state.registers[operand.base]! : null, index: operand && operand.index !== null ? state.registers[operand.index]! : null,
       stack: state.registers[RSP]!, frame: state.registers[RBP]!,
-      arguments: signature ? this.argumentsAt(state, argumentsOf(convention, signature)) : [],
+      arguments: signature ? argumentsAt(state, instruction, argumentsOf(convention, signature)) : [],
     };
     this.steps.set(address, step);
     this.history?.before.set(address, { nodes: [...state.registers], writtenBy: [...state.writtenBy] });
@@ -142,15 +144,17 @@ export class Follower {
     else if (flow.kind !== "next") this.calls.set(address, { registers: [...state.registers], result: null });
 
     const result = this.resultOf(state, address, step);
+    const written = placeWritten(state, instruction);
+    const isFromMemory = operation.kind === "push" && operation.from === null && operation.number === null;
+    const pushed = isFromMemory ? this.valueIn(state, address, step, access, WORD, `${address} pushed`) : null;
     const movedStack = (writes >> RSP) & 1 ? this.moveStack(state, address, instruction) : null;
     const write = (register: Register, node: Node) => {
       state.registers[register] = node;
       state.writtenBy[register] = address;
-      const isRead = node.source.kind === "unknown" && this.nodes.get(`${address} slot`) === node; // from a place that others can write
-      if (isRead || this.nodes.get(`${address} ${register}`) === node) this.history?.madeBy.set(node, { at: address, register });
+      this.noteMaker(node, address, `${register}`);
     };
     if (flow.kind === "call") {
-      this.forgetWhatCallsWrite(state, step);
+      forgetWhatCallsWrite(state, step);
       for (const register of convention.changedByCalls) {
         const after = this.node(`${address} ${register}`);
         this.beforeCall.set(after, state.registers[register]!);
@@ -167,24 +171,27 @@ export class Follower {
     }
     if (movedStack) state.registers[RSP] = movedStack;
     if (result) write(result.register, result.node);
-    if (operation.kind === "store" || operation.kind === "push") {
-      const slot = operation.kind === "push" ? offsetOf(state.registers[RSP]!) : slotOf(state, operation.at);
-      const value = operation.from === null ? null : state.registers[operation.from]!;
-      if (slot === null) return;
-      state.stack.set(slot, { value: value ?? this.node(`${address} stored`), writtenBy: address });
-      if (value && value === this.start[operation.from!] && offsetOf(value) === null && !this.convention.changedByCalls.includes(operation.from!)) this.saved.set(slot, operation.from!);
-    }
+    if (pushed) this.noteMaker(pushed, address, "pushed");
+    const top = operation.kind === "push" ? offsetOf(state.registers[RSP]!) : null;
+    const place = top === null ? written : { slot: top, width: WORD };
+    if (place) this.writeStack(state, address, instruction, place, pushed);
   }
 
-  /** The ones on the stack start where `rsp` is before the call. What the code did not write there itself is not one. */
-  private argumentsAt({ registers, writtenBy, stack }: State, all: readonly Placed[]): Step["arguments"] {
-    const top = offsetOf(registers[RSP]!);
-    return all.flatMap((argument) => {
-      const { place } = argument;
-      if ("register" in place) return { ...argument, value: registers[place.register]!, writtenBy: writtenBy[place.register]! };
-      const stored = top === null ? undefined : stack.get(top + place.stack);
-      return stored ? { ...argument, ...stored } : [];
-    });
+  private noteMaker(node: Node, address: Address, place: string): void {
+    const isRead = node.source.kind === "unknown" && this.nodes.get(`${address} slot`) === node; // from a place that others can write
+    if (isRead || this.nodes.get(`${address} ${place}`) === node) this.history?.madeBy.set(node, address);
+  }
+
+  /** `pushed`: what a push takes from memory. */
+  private writeStack(state: State, address: Address, instruction: Instruction, { slot, width }: { slot: number; width: number }, pushed: Node | null): void {
+    const { operation } = instruction;
+    const isPush = operation.kind === "push";
+    writeOver(state, slot, width);
+    const from = isPush || operation.kind === "store" ? operation.from : null;
+    const value = from === null ? pushed ?? this.node(`${address} stored`, sourceOfStored(this.open, state, instruction)) : state.registers[from]!;
+    if (value.source.kind === "unknown" && !isPush && operation.kind !== "store") return;
+    state.stack.set(slot, { value, writtenBy: address, width });
+    if (from !== null && value === this.start[from] && offsetOf(value) === null && !this.convention.changedByCalls.includes(from)) this.saved.set(slot, from);
   }
 
   /** The value that an instruction puts in a register, when its operation says which one. */
@@ -199,14 +206,8 @@ export class Follower {
       }
       case "load": {
         const { to, from, width } = operation;
-        if (from.base === null) {
-          if (memory !== null) return made(to, readGlobal(this.open, memory, width));
-          const table = indexedReference(step.instruction, this.open.code, this.open.memory);
-          return table === null ? null : made(to, { kind: "load", base: this.node(`${address} table`, { kind: "globalAddress", at: table }), offset: 0, index: step.index, scaled: from.scale, width });
-        }
-        const slot = slotOf(state, from);
-        if (slot !== null) return { register: to, node: this.readSlot(state, slot, `${address} slot`) };
-        return made(to, { kind: "load", base: state.registers[from.base]!, offset: Number(from.displacement), index: step.index, scaled: from.index === null ? null : from.scale, width });
+        const node = this.valueIn(state, address, step, from, width, `${address} ${to}`);
+        return node && { register: to, node };
       }
       case "address": {
         const { to, of } = operation;
@@ -236,8 +237,23 @@ export class Follower {
         const frame = offsetOf(state.registers[RBP]!);
         return frame === null ? null : { register: RBP, node: this.readSlot(state, frame, `${address} slot`) };
       }
-      default: return null;
+      default: {
+        const zero = registerWithZero(step.instruction);
+        return zero === null ? null : made(zero, { kind: "number", value: 0n });
+      }
     }
+  }
+
+  /** What a place in memory has. null: the code does not say which place it is. */
+  private valueIn(state: State, address: Address, { instruction, index }: Step, from: Operand | null, width: number, key: string): Node | null {
+    if (!from || from.base === null) {
+      if (instruction.memory !== null) return this.node(key, readGlobal(this.open, instruction.memory, width));
+      const table = indexedReference(instruction, this.open.code, this.open.memory);
+      return table === null ? null : this.node(key, { kind: "load", base: this.node(`${address} table`, { kind: "globalAddress", at: table }), offset: 0, index, scaled: from!.scale, width });
+    }
+    const slot = slotOf(state, from);
+    if (slot !== null) return this.readSlot(state, slot, `${address} slot`);
+    return this.node(key, { kind: "load", base: state.registers[from.base]!, offset: Number(from.displacement), index, scaled: from.index === null ? null : from.scale, width });
   }
 
   /** The value of rsp after an instruction that changes it. */
@@ -247,22 +263,11 @@ export class Follower {
     return offset === null ? this.stackInFile(address + BigInt(size)) ?? this.node(`${address} rsp`) : this.stackAddress(offset);
   }
 
-  /** A call can write where one of its arguments points. */
-  private forgetWhatCallsWrite(state: State, { arguments: all }: Step): void {
-    for (const { type, value } of all) {
-      const from = offsetOf(value);
-      if (from === null) continue;
-      const target = type && pointedBy(type);
-      const end = from + ((target && sizeOfTyped(target)) ?? 8);
-      for (const offset of state.stack.keys()) if (offset >= from && offset < end) state.stack.delete(offset);
-    }
-  }
-
   /** `key`: of the node, when the code did not write the place itself. */
   private readSlot(state: State, offset: number, key: string): Node {
     if (this.shared && isShared(this.shared, offset)) return this.node(key);
     let stored = state.stack.get(offset);
-    if (!stored) state.stack.set(offset, stored = { value: this.node(key, { kind: "stackSlot", offset }), writtenBy: null });
+    if (!stored) state.stack.set(offset, stored = { value: this.node(key, { kind: "stackSlot", offset }), writtenBy: null, width: WORD });
     stored.value.slot ??= offset;
     return stored.value;
   }

@@ -11,8 +11,11 @@ export interface State {
   stack: Map<number, Stored>;
 }
 
-/** `writtenBy`: as for the registers. */
-export interface Stored { value: Node; writtenBy: Address | null }
+/**
+ * `writtenBy`: as for the registers. `width`: how many bytes of the value are still there, for the arguments of a call. After
+ * `add qword ptr [rbp - 8], 8` it is 0, but the value stays, because its type is still true. `findSharedStack` is for the other uses.
+ */
+export interface Stored { value: Node; writtenBy: Address | null; width: number }
 
 export const RSP: Register = 4;
 export const RBP: Register = 5;
@@ -20,7 +23,7 @@ export const REGISTERS = 16;
 
 export const copyState = ({ registers, writtenBy, stack }: State): State => ({ registers: [...registers], writtenBy: [...writtenBy], stack: new Map(stack) });
 
-const isSameStored = (a: Stored | undefined, b: Stored) => a?.value === b.value && a.writtenBy === b.writtenBy;
+const isSameStored = (a: Stored | undefined, b: Stored) => a?.value === b.value && a.writtenBy === b.writtenBy && a.width === b.width;
 
 export function isSameState(a: State, b: State): boolean {
   return a.registers.every((node, i) => node === b.registers[i] && a.writtenBy[i] === b.writtenBy[i]) && a.stack.size === b.stack.size && [...a.stack].every(([offset, stored]) => isSameStored(b.stack.get(offset), stored));
@@ -42,7 +45,8 @@ export function mergeStates(states: readonly State[], join: (place: string, valu
     if (all.length < states.length) merged.stack.delete(offset);
     else {
       const value = all.every(({ value }) => value === stored.value) ? stored.value : join(`stack ${offset}`, all.map(({ value }) => value));
-      merged.stack.set(offset, { value, writtenBy: all.every(({ writtenBy }) => writtenBy === stored.writtenBy) ? stored.writtenBy : null });
+      const width = Math.min(...all.map(({ width }) => width));
+      merged.stack.set(offset, { value, writtenBy: all.every(({ writtenBy }) => writtenBy === stored.writtenBy) ? stored.writtenBy : null, width });
     }
   }
   return merged;

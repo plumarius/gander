@@ -132,7 +132,7 @@ gander knows: the name of its variable, how the code made it, or the register th
 - `u8[rbx + 1]` is the byte that the code read there. `i8` is a byte with a sign. The program can have written another one since.
 - The names of the registers say how many bytes a computation has. `eax*32` loses what does not fit in 4 bytes. `u32(...)` is around such a computation inside of one with 8.
 - `signed` and `unsigned` say how the jump compares, when it can change the answer.
-- `?` is an argument that gander does not find, such as a number with a fraction. `...` means that the function can take more.
+- `?` is an argument that gander does not find, such as a number with a fraction, or one that is not the same on all the paths to the call. `...` means that the function can take more.
 
 When nothing says what a function takes, gander looks for the registers that its code reads before it writes them. In three programs of C and C++ with
 debug information, 1,464 of 1,516 functions (96%) have the right number. The others can have fewer: an argument that the function never uses looks as if it was not there.
