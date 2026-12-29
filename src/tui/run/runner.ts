@@ -91,6 +91,7 @@ export class Runner {
     const view = await file.engine.debug(this.server, this.breakpoints.all, project.libraries.places);
     this.isRunning = false;
     this.preparing = null;
+    if (this.file !== file) return project.changed(); // the user ended it before it started
     if ("problem" in view) this.askServerAgain(view.problem);
     else this.show(view);
   }
