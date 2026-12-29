@@ -9,10 +9,10 @@ Find the hole ourselves when the program does not say where.
 
 
 diff --git a/linux-user/mmap.c b/linux-user/mmap.c
-index 230bc2c094b8bb7dd040757eda0a3a593479b6b6..c970ea88a07d3ae3a175f5eb46b20b3bb5b34780 100644
+index abe323180dca2202d2cf0c714b6f140b20be7cba..dd6ba0dbfeb8df14ec2901832c0cb6abc4876d63 100644
 --- a/linux-user/mmap.c
 +++ b/linux-user/mmap.c
-@@ -431,6 +431,17 @@ static abi_ulong mmap_find_vma_reserved(abi_ulong start, abi_ulong size,
+@@ -446,6 +446,17 @@ static abi_ulong mmap_find_vma_reserved(abi_ulong start, abi_ulong size,
      return ret;
  }
  
@@ -30,7 +30,7 @@ index 230bc2c094b8bb7dd040757eda0a3a593479b6b6..c970ea88a07d3ae3a175f5eb46b20b3b
  /*
   * Find and reserve a free memory area of size 'size'. The search
   * starts at 'start'.
-@@ -485,7 +496,8 @@ abi_ulong mmap_find_vma(abi_ulong start, abi_ulong size, abi_ulong align)
+@@ -500,7 +511,8 @@ abi_ulong mmap_find_vma(abi_ulong start, abi_ulong size, abi_ulong align)
           */
          repeat = (ptr == prev ? repeat + 1 : 0);
  
@@ -40,7 +40,7 @@ index 230bc2c094b8bb7dd040757eda0a3a593479b6b6..c970ea88a07d3ae3a175f5eb46b20b3b
              addr = h2g(ptr);
  
              if ((addr & (align - 1)) == 0) {
-@@ -528,6 +540,11 @@ abi_ulong mmap_find_vma(abi_ulong start, abi_ulong size, abi_ulong align)
+@@ -543,6 +555,11 @@ abi_ulong mmap_find_vma(abi_ulong start, abi_ulong size, abi_ulong align)
               * again at low memory.  If any repetition, fail.
               */
              addr = (repeat ? -1 : 0);
@@ -52,7 +52,7 @@ index 230bc2c094b8bb7dd040757eda0a3a593479b6b6..c970ea88a07d3ae3a175f5eb46b20b3b
          }
  
          /* Unmap and try again.  */
-@@ -910,20 +927,24 @@ static abi_long target_mmap__locked(abi_ulong start, abi_ulong len,
+@@ -925,20 +942,24 @@ static abi_long target_mmap__locked(abi_ulong start, abi_ulong len,
  {
      int host_page_size = qemu_real_host_page_size();
      int host_prot;
@@ -80,7 +80,7 @@ index 230bc2c094b8bb7dd040757eda0a3a593479b6b6..c970ea88a07d3ae3a175f5eb46b20b3b
              abi_ulong real_start = start & -host_page_size;
              off_t host_offset = offset & -host_page_size;
              size_t real_len = len + offset - host_offset;
-@@ -934,6 +955,7 @@ static abi_long target_mmap__locked(abi_ulong start, abi_ulong len,
+@@ -949,6 +970,7 @@ static abi_long target_mmap__locked(abi_ulong start, abi_ulong len,
                  errno = ENOMEM;
                  return -1;
              }
@@ -88,7 +88,7 @@ index 230bc2c094b8bb7dd040757eda0a3a593479b6b6..c970ea88a07d3ae3a175f5eb46b20b3b
              start += offset - host_offset;
              flags |= MAP_FIXED;
          }
-@@ -942,15 +964,22 @@ static abi_long target_mmap__locked(abi_ulong start, abi_ulong len,
+@@ -957,15 +979,22 @@ static abi_long target_mmap__locked(abi_ulong start, abi_ulong len,
      host_prot = target_to_host_prot(target_prot);
  
      if (host_page_size == TARGET_PAGE_SIZE) {

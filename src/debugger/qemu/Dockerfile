@@ -1,10 +1,10 @@
 # QEMU for programs of Linux x86-64, with the usual libraries of such a program.
-# It is QEMU 10.0.13 with `patches/`, one for each change, and the first lines of each one say why. They come from a repo of our own:
+# It is QEMU 10.0.17 with `patches/`, one for each change, and the first lines of each one say why. They come from a repo of our own:
 # change that one, and then run tools/qemu/writePatches.sh. The patches have the license of QEMU, GPL 2 or later.
 # relay.c and talk.c are ours. The first one puts the connections of all the processes in one, and the other one talks with the program through the network.
 FROM debian:trixie-slim AS build
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git gcc libc6-dev linux-libc-dev libglib2.0-dev meson ninja-build pkg-config python3-distlib python3-venv >/dev/null
-ARG QEMU=98f88efe8f07067667b8d9b1a5ce9551d34036c1
+ARG QEMU=f6702dfd535b00130015ecef6995c40b71e474ab
 WORKDIR /source/qemu
 RUN git init -q && git fetch -q --depth 1 https://gitlab.com/qemu-project/qemu.git $QEMU && git checkout -q FETCH_HEAD
 COPY patches /source/patches

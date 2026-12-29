@@ -150,10 +150,10 @@ index d96d5553fafc9b251f87bb8a753ab2f5370e7864..5128c821c7613e951b1e82b0aaff39c2
              break;
          default:
 diff --git a/linux-user/syscall.c b/linux-user/syscall.c
-index c0d115f62fd2372dc15dfa315d3cdb9facc5ac53..37c090f7b61cfbfc0ee9a8388d6e318a966e2792 100644
+index 0e0d31f2e903949eacbbc970eef32d6a55a5995d..6480b1fd511a0de2d282c4a4cbf2dd8d0a9da65f 100644
 --- a/linux-user/syscall.c
 +++ b/linux-user/syscall.c
-@@ -14557,6 +14557,7 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14742,6 +14742,7 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
      }
  #endif
  

@@ -719,10 +719,10 @@ index a8ead750749fa6a001214a0ea82ac44f2e0fbced..3bf0afb867707b0e6f7e7a52984d1daf
  #else
  void unlock_user(void *host_ptr, abi_ulong guest_addr, ssize_t len);
 diff --git a/linux-user/syscall.c b/linux-user/syscall.c
-index 37c090f7b61cfbfc0ee9a8388d6e318a966e2792..e523d60d8fd9b8345b6380b496a6a834eb2c1040 100644
+index 6480b1fd511a0de2d282c4a4cbf2dd8d0a9da65f..b61d11624da11b8a5059b78648329ebf02bfda9f 100644
 --- a/linux-user/syscall.c
 +++ b/linux-user/syscall.c
-@@ -14587,6 +14587,10 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14772,6 +14772,10 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
          record_strace(cpu_env, call, num, &ret, args);
      }
      record_syscall_return(cpu, num, ret);
@@ -747,12 +747,12 @@ index 3f67098f11f4328ee2f43a56fc054767aa62ecb1..a7e826727d00c3ab44edd3004bf80026
 +DEF_HELPER_FLAGS_1(heap_leave, TCG_CALL_NO_WG, void, env)
 +#endif
 diff --git a/target/i386/tcg/emit.c.inc b/target/i386/tcg/emit.c.inc
-index af1cea92beb5c0041c7ab262bdd1435335cc9085..6d796c3ea2b069fbe50d4ba7293e4d8e82d1e8a7 100644
+index 4b657500eceacdf3cc173a287256b46ffb7d86aa..4489b748efab9ab0eb5aa4202d701a3e9a7012cb 100644
 --- a/target/i386/tcg/emit.c.inc
 +++ b/target/i386/tcg/emit.c.inc
 @@ -3587,6 +3587,11 @@ static void gen_RET(DisasContext *s, X86DecodedInsn *decode)
  {
-     int16_t adjust = decode->e.op1 == X86_TYPE_I ? decode->immediate : 0;
+     uint16_t adjust = decode->e.op1 == X86_TYPE_I ? decode->immediate : 0;
  
 +#ifdef CONFIG_USER_ONLY
 +    if (watching_heap && CODE64(s)) {
@@ -763,7 +763,7 @@ index af1cea92beb5c0041c7ab262bdd1435335cc9085..6d796c3ea2b069fbe50d4ba7293e4d8e
      gen_stack_update(s, adjust + (1 << ot));
      gen_op_jmp_v(s, s->T0);
 diff --git a/target/i386/tcg/translate.c b/target/i386/tcg/translate.c
-index 7e590ef79c43d6aba86b5c61a1511a86ba65f3b2..73355dca310f7cbd099ef11378dbe90a10978d76 100644
+index 67a972a6a0eaff35783738c31ac75e21d61ff1e1..8ff61fc063ccfaf95ee7f060e1fcfc8bb0233f79 100644
 --- a/target/i386/tcg/translate.c
 +++ b/target/i386/tcg/translate.c
 @@ -33,6 +33,9 @@

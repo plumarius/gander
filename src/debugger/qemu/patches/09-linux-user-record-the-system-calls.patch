@@ -140,10 +140,10 @@ index 9bd7ca19c846511b76a1ef682d3c041a69edbcef..c00a1dcc359029d016b67be10c80139a
                                          abi_long arg1, abi_long arg2,
                                          abi_long arg3, abi_long arg4,
 diff --git a/linux-user/syscall.c b/linux-user/syscall.c
-index a06221c79cd406cc76868415fc7da54c0280254d..047e21c7185014fde2fb83ed511538003b65984a 100644
+index 594b6a064880fdf475143afa7c28d4e297ecbdfc..4d5c0ee260e12e124cdc98b290f5f94558460de8 100644
 --- a/linux-user/syscall.c
 +++ b/linux-user/syscall.c
-@@ -14513,6 +14513,26 @@ static abi_long do_syscall1(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14698,6 +14698,26 @@ static abi_long do_syscall1(CPUArchState *cpu_env, int num, abi_long arg1,
      return ret;
  }
  
@@ -170,7 +170,7 @@ index a06221c79cd406cc76868415fc7da54c0280254d..047e21c7185014fde2fb83ed51153800
  abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
                      abi_long arg2, abi_long arg3, abi_long arg4,
                      abi_long arg5, abi_long arg6, abi_long arg7,
-@@ -14538,6 +14558,13 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14723,6 +14743,13 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
      record_syscall_start(cpu, num, arg1,
                           arg2, arg3, arg4, arg5, arg6, arg7, arg8);
  
@@ -184,7 +184,7 @@ index a06221c79cd406cc76868415fc7da54c0280254d..047e21c7185014fde2fb83ed51153800
      if (unlikely(qemu_loglevel_mask(LOG_STRACE))) {
          print_syscall(cpu_env, num, arg1, arg2, arg3, arg4, arg5, arg6);
      }
-@@ -14550,6 +14577,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14735,6 +14762,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
                            arg3, arg4, arg5, arg6);
      }
  

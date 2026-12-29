@@ -4,10 +4,10 @@ QEMU has no watchpoints in user mode. While the debugger has one, the translated
 
 
 diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
-index fb22048876e3eae308937315a706d58f61dc9c29..b51366bc8aab2ba8854ac657856e0582d4b50018 100644
+index b0d0a07c96141ca6e2f873428ba31a6a448b6059..ef90717dee90fb9f4568415197794e3650af9c20 100644
 --- a/accel/tcg/cputlb.c
 +++ b/accel/tcg/cputlb.c
-@@ -2862,6 +2862,12 @@ static void do_st16_mmu(CPUState *cpu, vaddr addr, Int128 val,
+@@ -2858,6 +2858,12 @@ static void do_st16_mmu(CPUState *cpu, vaddr addr, Int128 val,
      }
  }
  
@@ -395,7 +395,7 @@ index 0000000000000000000000000000000000000000..30b9ef10be9468617026280630c649ed
 +
 +#endif
 diff --git a/linux-user/syscall.c b/linux-user/syscall.c
-index 047e21c7185014fde2fb83ed511538003b65984a..c0d115f62fd2372dc15dfa315d3cdb9facc5ac53 100644
+index 4d5c0ee260e12e124cdc98b290f5f94558460de8..0e0d31f2e903949eacbbc970eef32d6a55a5995d 100644
 --- a/linux-user/syscall.c
 +++ b/linux-user/syscall.c
 @@ -138,6 +138,7 @@
@@ -406,7 +406,7 @@ index 047e21c7185014fde2fb83ed511538003b65984a..c0d115f62fd2372dc15dfa315d3cdb9f
  #include "user/page-protection.h"
  #include "user/safe-syscall.h"
  #include "user/signal.h"
-@@ -6857,6 +6858,7 @@ void clone_fork_end(bool child)
+@@ -6868,6 +6869,7 @@ void clone_fork_end(bool child)
  {
      if (child) {
          pthread_mutex_init(&clone_lock, NULL);
@@ -414,7 +414,7 @@ index 047e21c7185014fde2fb83ed511538003b65984a..c0d115f62fd2372dc15dfa315d3cdb9f
      } else {
          pthread_mutex_unlock(&clone_lock);
      }
-@@ -14569,8 +14571,11 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14754,8 +14756,11 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
          print_syscall(cpu_env, num, arg1, arg2, arg3, arg4, arg5, arg6);
      }
  
@@ -426,7 +426,7 @@ index 047e21c7185014fde2fb83ed511538003b65984a..c0d115f62fd2372dc15dfa315d3cdb9f
  
      if (unlikely(qemu_loglevel_mask(LOG_STRACE))) {
          print_syscall_ret(cpu_env, num, ret, arg1, arg2,
-@@ -14581,5 +14586,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14766,5 +14771,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
          record_strace(cpu_env, call, num, &ret, args);
      }
      record_syscall_return(cpu, num, ret);

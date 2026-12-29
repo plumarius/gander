@@ -4,7 +4,7 @@ When another thread or a signal stopped the block before it started, the debugge
 
 
 diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
-index ef3d967e3af08fa7796136c5adabf689173076b7..c3afb01a8d8da3ab0091cc1d179237594c9dc921 100644
+index 3fb880b43f93fe914dbb04d48df460b9a733436f..4cdcc76ba6d6e38e0e575dd47ba44cccc47c9115 100644
 --- a/accel/tcg/cpu-exec.c
 +++ b/accel/tcg/cpu-exec.c
 @@ -493,9 +493,11 @@ cpu_tb_exec(CPUState *cpu, TranslationBlock *itb, int *tb_exit)

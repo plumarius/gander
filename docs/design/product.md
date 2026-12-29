@@ -383,7 +383,7 @@ made the call, because that is most times one of libc: `--at syscall:` gives all
 `--read` takes the same places as `--at`, and registers: `--read counter`, `--read 0x4040:8` or `--read rsp+0x10:8`. An address of the file is the same place in a program that
 the system moved, and any other number is an address of the process.
 
-The image has QEMU 10.0.13 with sixteen changes, one file each in `src/debugger/qemu/patches` ([ADR 0016](../adr/0016-our-own-qemu.md)). Two threads that stop at the same moment take turns.
+The image has QEMU 10.0.17 with one file for each of our changes in `src/debugger/qemu/patches` ([ADR 0016](../adr/0016-our-own-qemu.md)). Two threads that stop at the same moment take turns.
 Without that they mix their answers, and gander waits for ever. The end of a process also has its turn. When gander steps one thread, only that one runs, as gdbserver does. A link to `/lib/libc.so.6` in the folder of `--libraries` stays in that folder.
 The connection stays when a daemon closes all its descriptors. gander can ask for
 memory that has nothing behind it, such as after the end of a file, which ended QEMU before. The memory of a program is under 47 bits, as on a real x86-64 computer,

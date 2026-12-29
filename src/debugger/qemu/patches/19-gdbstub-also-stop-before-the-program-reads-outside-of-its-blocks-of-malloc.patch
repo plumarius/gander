@@ -9,10 +9,10 @@ one of its bytes is, and a large one also when it is near to another good one.
 
 
 diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
-index b51366bc8aab2ba8854ac657856e0582d4b50018..b719409257ff6f57284f50013a2f3fd2a8662222 100644
+index ef90717dee90fb9f4568415197794e3650af9c20..71af00e42308a511d40db79e1899e1cddde9e61f 100644
 --- a/accel/tcg/cputlb.c
 +++ b/accel/tcg/cputlb.c
-@@ -2868,6 +2868,11 @@ void HELPER(check_write)(CPUArchState *env, uint64_t addr, uint32_t size)
+@@ -2864,6 +2864,11 @@ void HELPER(check_write)(CPUArchState *env, uint64_t addr, uint32_t size)
      g_assert_not_reached();
  }
  
@@ -814,10 +814,10 @@ index 623a9fe933eb1a1a36512c8db5fdf1f885cdfa29..b24b23c67a5587f6b5b3e21aa4c92d5c
  
  /* There is other memory at these addresses, or nothing. */
 diff --git a/linux-user/syscall.c b/linux-user/syscall.c
-index e523d60d8fd9b8345b6380b496a6a834eb2c1040..7670dfe0f00480fb23bdd09a293f2b8cf429dd37 100644
+index b61d11624da11b8a5059b78648329ebf02bfda9f..05e3f89c46a0cc658851684677ecba0461fbb59b 100644
 --- a/linux-user/syscall.c
 +++ b/linux-user/syscall.c
-@@ -6689,10 +6689,16 @@ static abi_long do_prctl(CPUArchState *env, abi_long option, abi_long arg2,
+@@ -6703,10 +6703,16 @@ static abi_long do_prctl(CPUArchState *env, abi_long option, abi_long arg2,
          }
      case PR_SET_NAME:
          {
@@ -834,7 +834,7 @@ index e523d60d8fd9b8345b6380b496a6a834eb2c1040..7670dfe0f00480fb23bdd09a293f2b8c
              ret = get_errno(prctl(PR_SET_NAME, (uintptr_t)name,
                                    arg3, arg4, arg5));
              unlock_user(name, arg2, 0);
-@@ -14565,7 +14571,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14750,7 +14756,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
      const abi_long args[] = { arg1, arg2, arg3, arg4, arg5, arg6 };
      pid_t process = getpid();
      if (call) {
@@ -844,7 +844,7 @@ index e523d60d8fd9b8345b6380b496a6a834eb2c1040..7670dfe0f00480fb23bdd09a293f2b8c
      }
  
      if (unlikely(qemu_loglevel_mask(LOG_STRACE))) {
-@@ -14584,7 +14592,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
+@@ -14769,7 +14777,9 @@ abi_long do_syscall(CPUArchState *cpu_env, int num, abi_long arg1,
      }
  
      if (call && process == getpid()) { /* a child of fork also comes back from the call */
@@ -895,7 +895,7 @@ index 27e841e65109ed74c2e282a9431bc83e81a45514..441a41a1784262216a741cd8b9ccd8c3
              return -TARGET_EFAULT;
          len = qemu_strnlen((const char *)ptr, max_len);
 diff --git a/target/i386/tcg/translate.c b/target/i386/tcg/translate.c
-index 73355dca310f7cbd099ef11378dbe90a10978d76..cf06697cc6fe049d7077b1e3aba055cf8634de65 100644
+index 8ff61fc063ccfaf95ee7f060e1fcfc8bb0233f79..1aac27db0989ff7fbf5913d1f831d6463f7715e8 100644
 --- a/target/i386/tcg/translate.c
 +++ b/target/i386/tcg/translate.c
 @@ -3806,9 +3806,9 @@ static void i386_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
