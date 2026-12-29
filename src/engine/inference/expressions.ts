@@ -1,11 +1,11 @@
 import type { Register, Side } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
-import { numberReference } from "../discovery/numberReference.ts";
 import { describeAddress, describePointer, type PlaceReference, referenceText } from "../listing/reference.ts";
 import type { OpenImage } from "../openImage.ts";
 import { addExpressions, computeExpression, type Expression, expressionText, isComputed, multiply, named, takeBits } from "./expression.ts";
 import { nameOfPlace } from "./frame.ts";
 import { type Node, offsetOf } from "./node.ts";
+import { Numbers } from "./numbers.ts";
 import { sizeOfTyped } from "./typed.ts";
 import type { History, Registers, ValueFlow } from "./valueFlow.ts";
 import { nameIn } from "./variables.ts";
@@ -36,12 +36,14 @@ export class Expressions {
   private readonly names = new Map<Node, string>();
   /** The values that the code keeps on the stack from a register that only has some of their bytes. */
   private readonly cutOnStack = new Set<Node>();
+  private readonly numbers: Numbers;
 
   /** `operands`: what the operand of an instruction means, such as `it->ai_family` or `&hints`. `calls`: the name of what each one calls. `parameters`: the registers of the arguments. */
   constructor(
     private readonly open: OpenImage, private readonly flow: ValueFlow, private readonly history: History,
     private readonly operands: ReadonlyMap<Address, string>, calls: ReadonlyMap<Address, string>, parameters: readonly Register[],
   ) {
+    this.numbers = new Numbers(open, flow, history);
     parameters.forEach((register, i) => this.names.set(flow.start[register]!, `arg${i + 1}`));
     for (const [at, { instruction: { operation } }] of flow.steps) {
       if ((operation.kind !== "store" && operation.kind !== "push") || operation.from === null) continue;
@@ -67,7 +69,8 @@ export class Expressions {
   }
 
   ofValue(node: Node, at: Address, width: number): Expression | null {
-    return this.of(node, { now: this.history.before.get(at)!, width, depth: 0 });
+    const number = this.numbers.onStack(node);
+    return number !== null ? { kind: "number", value: number } : this.of(node, { now: this.history.before.get(at)!, width, depth: 0 });
   }
 
   /** The code put a value in the register after the last call, on all the paths. */
@@ -148,7 +151,7 @@ export class Expressions {
     const node = nodes[register]!;
     const at = writtenBy[register] ?? null;
     if (at === null) return this.flow.start[register] === node || !this.isFromElsewhere(node) ? ALL : NOT_KNOWN;
-    if (this.history.madeBy.get(node)?.at === at) return ALL;
+    if (this.history.madeBy.get(node) === at) return ALL;
     const { operation } = this.flow.steps.get(at)!.instruction;
     if (operation.kind !== "copy") {
       if (this.cutOnStack.has(node)) return NOT_KNOWN;
@@ -169,7 +172,7 @@ export class Expressions {
   private long(node: Node, place: Place): Expression | null {
     if (place.depth > MAX_DEPTH) return null;
     if (node.name) return named(node.name);
-    const number = this.numberOf(node);
+    const number = this.numbers.of(node);
     if (number !== null) return { kind: "number", value: number };
     const name = this.names.get(node);
     if (name) return named(name);
@@ -177,28 +180,28 @@ export class Expressions {
     const made = this.history.madeBy.get(node);
     switch (source.kind) {
       case "globalAddress": {
-        const instruction = made && this.flow.steps.get(made.at)!.instruction;
+        const instruction = made && this.flow.steps.get(made)!.instruction;
         const isNumber = instruction?.operation.kind === "address" && instruction.memory === null;
         return named(this.addressText(isNumber ? describeAddress(this.open, source.at) : describePointer(this.open, source.at)));
       }
       case "stackSlot": return named(nameOfPlace(source.offset, this.flow.saved));
       case "stackAddress": return named(`&${nameOfPlace(source.offset, this.flow.saved)}`);
       case "global": case "load": {
-        const operation = made && this.flow.steps.get(made.at)!.instruction.operation;
-        return operation?.kind === "load" ? this.memory(made!.at, operation.signTo === null ? "u" : "i", place) : null;
+        const operation = made && this.flow.steps.get(made)!.instruction.operation;
+        return made ? this.memory(made, operation?.kind === "load" && operation.signTo !== null ? "i" : "u", place) : null;
       }
       case "times": case "address": {
-        const operand = made && this.operands.get(made.at);
+        const operand = made && this.operands.get(made);
         if (operand !== undefined) return named(operand);
-        return made ? this.computed(made.at, place) ?? this.addressOf(made.at, place) : null;
+        return made ? this.computed(made, place) ?? this.addressOf(made, place) : null;
       }
       case "unknown": {
-        const operation = made && this.flow.steps.get(made.at)!.instruction.operation;
-        const operand = operation?.kind === "load" ? this.operands.get(made!.at) : undefined;
+        const operation = made && this.flow.steps.get(made)!.instruction.operation;
+        const operand = operation?.kind === "load" || operation?.kind === "push" ? this.operands.get(made!) : undefined;
         if (operand !== undefined) return named(operand);
-        return made ? this.computed(made.at, place) : null;
+        return made ? this.computed(made, place) : null;
       }
-      case "oneOf": return null;
+      case "oneOf": case "number": return null;
     }
   }
 
@@ -234,7 +237,7 @@ export class Expressions {
       const reference = describePointer(this.open, memory);
       if (reference.kind === "import") return named(`${reference.import.kind === "function" ? "" : "&"}${reference.import.sourceName}`);
       if (reference.kind === "symbol" || reference.kind === "inside") return named(reference.name);
-      return operation.kind === "load" ? inMemory(operation.width, `0x${memory.toString(16)}`) : null;
+      return operation.kind === "load" || operation.kind === "push" ? inMemory(operation.kind === "load" ? operation.width : WORD, `0x${memory.toString(16)}`) : null;
     }
     const address = access && this.addressOf(at, { ...place, width: WORD });
     if (!address) return null;
@@ -267,24 +270,10 @@ export class Expressions {
     }
   }
 
-  /** The number that an instruction puts in a register, as `mov esi, 1` and `xor eax, eax` do. */
-  private numberOf(node: Node): bigint | null {
-    const made = this.history.madeBy.get(node);
-    const { operation, arithmetic } = (made && this.flow.steps.get(made.at)!.instruction) ?? {};
-    if (operation?.kind === "address" && operation.of.base === null && operation.of.index === null) {
-      if (node.source.kind === "unknown") return operation.of.displacement;
-      // `malloc(0x500000)`: a plain number can be inside of a large variable by chance.
-      const { instruction } = this.flow.steps.get(made!.at)!;
-      return instruction.memory === null && numberReference(instruction, this.open.code, this.open.memory) === null ? operation.of.displacement : null;
-    }
-    const { left, right, operator } = arithmetic ?? {};
-    return (operator === "xor" || operator === "subtract") && arithmetic!.width >= 4 && left!.kind === "register" && right!.kind === "register" && left!.register === right!.register ? 0n : null;
-  }
-
   private widthOf(node: Node): number {
-    if (this.numberOf(node) !== null) return 1;
+    if (this.numbers.of(node) !== null) return 1;
     const made = this.history.madeBy.get(node);
-    const { operation, arithmetic } = (made && !this.names.has(node) && this.flow.steps.get(made.at)!.instruction) || {};
+    const { operation, arithmetic } = (made && !this.names.has(node) && this.flow.steps.get(made)!.instruction) || {};
     if (operation?.kind === "load") return operation.signTo ?? operation.width;
     if (arithmetic) return arithmetic.width < 4 ? WORD : arithmetic.width; // `add al, 1` keeps the other bytes
     const claimed = node.claims[0] ?? node.declared;

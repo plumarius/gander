@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, exports.dll and emulate.dll. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, exports.dll, stack.dll and emulate.dll. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -29,6 +29,11 @@ lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build
 cd "$from"
 clang --target=x86_64-windows-msvc -O2 -c exports.cpp -o "$made/exports.obj"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:exports.dll /implib:"$made/exports.lib" "$made/exports.obj"
+# It never moves, so a number in the code can be an address.
+clang --target=x86_64-windows-msvc -c stack.s -o "$made/stack.obj"
+lld-link /dll /nodefaultlib /noentry /fixed /base:0x10000000 /largeaddressaware /Brepro '/export:?take@@YAXHHHHHPEBD_J@Z' /export:numbers /export:pushed \
+  /export:paths /export:changed /export:cleared /export:halves /export:both /export:jumps /export:near \
+  '/export:?draw@@YAXHHHHM@Z' /export:floats /out:stack.dll /implib:"$made/stack.lib" "$made/stack.obj"
 printf 'LIBRARY ucrtbase.dll\nEXPORTS\n malloc\n free\n strcmp\n wcslen\n qsort\n rand\n printf\n vprintf\n _snprintf\n strcpy_s\n memmove_s\n _errno\n' > "$made/crt.def"
 printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetProcessHeap\n HeapAlloc\n HeapFree\n HeapReAlloc\n VirtualAlloc\n CreateFileW\n' > "$made/system.def"
 printf 'LIBRARY things.dll\nEXPORTS\n OpenThing\n' > "$made/things.def"

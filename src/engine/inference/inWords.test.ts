@@ -21,6 +21,10 @@ async function open(name: string): Promise<OpenImage> {
 const made = await open("conditions.so");
 const network = await open("network.so");
 
+// Both from stack.c.
+const byClang = await open("stack-clang.so");
+const byGcc = await open("stack-gcc.so");
+
 const inOrder = <Value>(found: ReadonlyMap<bigint, Value>) => [...found].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, value]) => value);
 
 function valuesOf(open: OpenImage, name: string) {
@@ -85,4 +89,13 @@ test("a call to a function with a signature uses the names of the variables", ()
     "host, port, &hints, &list", "addrinfo->ai_family, addrinfo->ai_socktype, addrinfo->ai_protocol", "socket(), addrinfo->ai_addr, addrinfo->ai_addrlen", "socket()", "rdi",
   ]);
   expect(conditions).toEqual(["getaddrinfo() != 0", "list != 0", "addrinfo->ai_next == 0", "socket() < 0", "connect() == 0"]);
+});
+
+test("the arguments on the stack are in the usual order when the debug information only says that they are there", () => {
+  // Clang took an argument of the second function away, so nothing says where the ones after it are.
+  expect(valuesOf(byClang, "gives").calls).toEqual(["1, 2, 3, 4, 5, 6, number, pair->second", "number, ?, ?, ?, ?, ?, ?, ?, ?"]);
+});
+
+test("an argument that `pop` takes away does not get the name of a variable that has its place in another path", () => {
+  expect(valuesOf(byGcc, "either").calls).toEqual(["8, 1, 0, pair->second, 5, 5, number, 0x3f", "7, 1, 0, 1, 7, 9, pair->second, 7"]);
 });

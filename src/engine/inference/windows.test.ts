@@ -13,6 +13,7 @@ const library = await open("library.dll");
 const shapes = await open("shapes.dll");
 const emulate = await open("emulate.dll");
 const exports = await open("exports.dll");
+const stack = await open("stack.dll");
 
 async function open(name: string): Promise<OpenImage> {
   const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe", name)).bytes();
@@ -50,6 +51,37 @@ test("the place for a large result is an argument of the calls to a function wit
   const relay = codeOf(exports, "start").calls.map(({ to }) => (to.kind === "function" ? exports.names.ofFunction(to.address) : ""));
   expect(callsIn(exports, "start")).toEqual(["arg1, &var_30, 5", "arg1, &var_50, 6"]);
   expect(relay.map((name) => callsIn(exports, name))).toEqual([["arg1, arg3"], ['u64[arg1], "%d", u32(arg3)']]);
+});
+
+test("an argument on the stack can be a number, also when the code writes it with `and` or `or`", () => {
+  expect(callsIn(stack, "numbers")).toEqual(['arg1, arg2, arg3, arg4, 0x3f, "text", 7', "ecx, edx, r8d, r9d, -1, 0, 0"]);
+});
+
+test("an argument on the stack can come from memory with a push", () => {
+  expect(callsIn(stack, "pushed")).toEqual(["arg1, arg2, arg3, arg4, arg2, u64[arg1 + 8], u64[arg1 + 0x10]"]);
+});
+
+test("a number on the stack is an argument when all the paths write the same one", () => {
+  expect(callsIn(stack, "paths")).toEqual(["arg1, arg2, arg3, arg4, ?, 0, 5"]);
+});
+
+test("a call only gets the bytes of a value on the stack that nothing wrote over", () => {
+  expect(callsIn(stack, "changed")).toEqual(["arg1, arg2, arg3, arg4, ?, ?, ?"]);
+  expect(callsIn(stack, "cleared")).toEqual(["ecx, arg2, arg3, arg4, ?, ?, ?"]);
+  expect(callsIn(stack, "both")).toEqual(["arg1, arg2, arg3, arg4, ?, ?, ?"]);
+  expect(callsIn(stack, "halves")).toEqual(["arg1, arg2, arg3, arg4, var_4, 0, arg2"]);
+});
+
+test("a push of a variable has its name, also when other code can have the address of the one next to it", () => {
+  expect(callsIn(stack, "near")).toEqual(["&var_10, arg2, arg3, arg4, 0, 0, var_8"]);
+});
+
+test("a jump to another function has the return address below the arguments", () => {
+  expect(callsIn(stack, "jumps")).toEqual(["arg1, arg2, arg3, arg4, 1, 0, 2"]);
+});
+
+test("the bits of a number with a fraction are not the number", () => {
+  expect(callsIn(stack, "floats")).toEqual(["arg1, arg2, arg3, arg4, ?"]);
 });
 
 test("the size of a large frame in rax is not an argument, and the arguments are still there after the call that gets it", () => {

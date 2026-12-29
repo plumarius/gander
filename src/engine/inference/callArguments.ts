@@ -43,9 +43,9 @@ export function findArguments(open: OpenImage, entry: CodeFunction, flow: ValueF
   };
   const withSignature = (signature: Signature, { arguments: known }: Step, at: Address): string[] => {
     const placed = known.map((argument) => {
-      const { place, type, value } = argument;
-      const isWide = "register" in place && type !== null && (sizeOfTyped(type) ?? 0) > WORD; // it has the first half
-      const text = isWide ? NOT_KNOWN : "register" in place ? inRegister(place.register, at, type) : argumentText(expressions.ofValue(value, at, (type && sizeOfTyped(type)) || WORD), type) ?? NOT_KNOWN;
+      const { place, type, value, width } = argument;
+      const isPart = type !== null && (sizeOfTyped(type) ?? 0) > width; // the code wrote the rest with another instruction
+      const text = isPart ? NOT_KNOWN : "register" in place ? inRegister(place.register, at, type) : argumentText(expressions.ofValue(value, at, (type && sizeOfTyped(type)) || WORD), type) ?? NOT_KNOWN;
       return { argument, text };
     });
     const inOrder = placed.map(({ text }) => text);
@@ -111,6 +111,7 @@ export function targetsOf({ calls }: CodeFunction, { called }: ValueFlow): Map<A
 function argumentText(expression: Expression | null, type: Typed | null): string | null {
   if (expression?.kind !== "number" || !type) return expression && expressionText(expression);
   const shape = shapeOfTyped(type);
+  if (shape?.kind === "number" && shape.format === "float") return null; // these are the bits of a number with a fraction
   if (shape?.kind !== "number" || shape.format !== "signed") return numberText(expression.value);
   const bits = Number(shape.size ?? WORD) * 8;
   const signed = BigInt.asIntN(bits, expression.value);
