@@ -5,6 +5,7 @@ import type { OpenImage } from "../openImage.ts";
 import { locate } from "../session/place.ts";
 import type { CodeText } from "../texts/findCodeTexts.ts";
 import { findUses, type Use } from "../uses/findUses.ts";
+import { isUnmarkedPointer } from "../uses/unmarkedPointer.ts";
 
 /** `code`: it is in the instructions and not in the data, and the address is the one of the first that has a part of it. */
 export interface FoundString { address: Address; text: string; code: CodeText["how"] | null }
@@ -33,7 +34,7 @@ export function findStrings(open: OpenImage, wanted: string): FoundString[] {
       const at = address(start + BigInt(from));
       if (!code.isData(at) || memory.isFileTable(at) || memory.isWritten(at, to - from)) continue;
       const text = decodeText(bytes.subarray(from, to));
-      if (text === null || !text.toLowerCase().includes(search)) continue;
+      if (text === null || !text.toLowerCase().includes(search) || (bytes[to] === 0 && isUnmarkedPointer(open, at))) continue;
       const used = usedIn(open, at, to - from);
       if (search === "" && text.length < MIN_UNUSED && used.length === 0) continue;
       const isTiny = to - from < MIN_STRING;

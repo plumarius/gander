@@ -66,7 +66,7 @@ export function loadElf(bytes: Uint8Array): LoadResult {
   const known = new Set(written.map(({ address }) => address));
   const go = readGoFunctions(file, elfSections, mappings, relocations);
   const symbols = [...written, ...go.symbols.filter(({ address }) => !known.has(address))];
-  const { starts, extents, guardedCode } = readUnwindRecords(file, mappings, readUnwindTable(file, segments, mappings, elfSections));
+  const { starts, extents, guardedCode, handlerSlots } = readUnwindRecords(file, mappings, readUnwindTable(file, segments, mappings, elfSections));
   const choices = relocations.flatMap(({ address: slot, type, addend }) => (type === CHOSEN ? [{ slot, resolver: address(BigInt.asUintN(64, addend)) }] : []));
   const threadData = readThreadData(segments);
   const pointers = linked?.pointers ?? describePointers(dynamicSymbols, relocations, elfSections);
@@ -90,6 +90,7 @@ export function loadElf(bytes: Uint8Array): LoadResult {
     functionHints: collectHints(entry, dynamic, symbols, type === "object" ? labelsOfCode(symbols, mappings) : [], choices, starts),
     codeExtents: [...extents, ...symbols.filter(({ kind, size }) => kind === "function" && size > 0n).map(({ address: start, size }) => ({ start, size }))],
     guardedCode,
+    handlerSlots,
     conventions: go.conventions,
     pointers,
     choices,

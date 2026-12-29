@@ -4,6 +4,11 @@ import { BadData } from "../badData.ts";
 import { Cursor } from "./cursor.ts";
 import type { ElfFile } from "./elfFile.ts";
 
+/** In the encoding of a pointer: the value is where the pointer is. */
+const INDIRECT = 0x80;
+/** 4 bytes with the distance from themselves, as gcc and clang write it. */
+const INDIRECT_FROM_HERE = 0x9b;
+
 /** The instructions that say where the registers of the caller are, as a part of the file. */
 export interface Instructions { start: number; end: number }
 
@@ -13,6 +18,8 @@ export interface SharedRecord {
   exceptionEncoding: number;
   /** The code where a signal handler returns. */
   isSignalReturn: boolean;
+  /** Where the address of the function that handles exceptions is. null: there is none, or the record has the address itself. */
+  handlerSlot: Address | null;
   codeAlignment: bigint;
   dataAlignment: bigint;
   returnRegister: number;
@@ -57,13 +64,23 @@ export function* walkUnwindRecords(file: ElfFile, mappings: readonly Mapping[], 
   }
 }
 
+function readHandlerSlot(cursor: Cursor): Address | null {
+  const encoding = cursor.u8();
+  if (encoding !== INDIRECT_FROM_HERE) {
+    cursor.value(encoding & 0x0f);
+    return null;
+  }
+  const slot = cursor.pointer(encoding & ~INDIRECT);
+  return slot === null ? null : address(slot);
+}
+
 function readShared(cursor: Cursor): SharedRecord {
   const end = cursor.u32() + cursor.offset;
   cursor.skip(4); // an ID that is 0
   cursor.skip(1); // version
   const features = cursor.text();
   const shared = {
-    codeEncoding: 0, exceptionEncoding: 0xff, isSignalReturn: false,
+    codeEncoding: 0, exceptionEncoding: 0xff, isSignalReturn: false, handlerSlot: null as Address | null,
     codeAlignment: cursor.uleb(), dataAlignment: cursor.sleb(), returnRegister: Number(cursor.uleb()),
     instructions: { start: cursor.offset, end },
   };
@@ -72,7 +89,7 @@ function readShared(cursor: Cursor): SharedRecord {
   for (const feature of features.slice(1)) {
     if (feature === "R") shared.codeEncoding = cursor.u8();
     else if (feature === "L") shared.exceptionEncoding = cursor.u8();
-    else if (feature === "P") cursor.value(cursor.u8() & 0x0f); // the function that handles exceptions
+    else if (feature === "P") shared.handlerSlot = readHandlerSlot(cursor);
     else if (feature === "S") shared.isSignalReturn = true;
     else throw new BadData();
   }
