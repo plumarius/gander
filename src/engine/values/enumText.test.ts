@@ -24,6 +24,15 @@ test("a list of choices can be next to options, and a name for all the options d
   expect(textsOf({ A: 1n, B: 2n, C: 4n, ALL: 0xf07n }, 3n, 0xf07n)).toEqual(["A | B", "ALL"]);
 });
 
+test("a name for several options is used with other options", () => {
+  const rights = { QUERY: 1n, SET: 2n, CREATE: 4n, LIST: 8n, NOTIFY: 0x10n, KEY64: 0x100n, READ: 0x20019n, WRITE: 0x20006n };
+  expect(textsOf(rights, 0x20119n, 0x2001fn, 6n, 0x20001n, 0x19n)).toEqual(["READ | KEY64", "READ | WRITE", "SET | CREATE", null, "QUERY | LIST | NOTIFY"]);
+  const styles = { BORDER: 0x80n, FRAME: 0x40n, CAPTION: 0xc0n, MENU: 8n, SIZE: 4n, GROUP: 2n, TAB: 1n, MIN: 2n, MAX: 1n, WINDOW: 0xcfn, VISIBLE: 0x1000n };
+  expect(textsOf(styles, 0x10cfn, 0x10cbn)).toEqual(["WINDOW | VISIBLE", "TAB | GROUP | MENU | CAPTION | VISIBLE"]);
+  // READ has the choice 1, and here the choice is 3.
+  expect(textsOf({ ONE: 1n, TWO: 2n, THREE: 3n, A: 0x10n, B: 0x20n, READ: 0x31n }, 0x33n)).toEqual(["THREE | A | B"]);
+});
+
 test("the sign of a value does not count", () => {
   expect(textsOf({ DENIED: -5n, FIRST: -0x80000000n, LAST: 1n }, 0xfffffffbn, 0x80000000n)).toEqual(["DENIED", "FIRST"]);
 });

@@ -103,3 +103,18 @@ test("an error has the name that any program can get, and one that depends on th
   // The third one is DIERR_NOTFOUND for DirectInput, and the last one is many things.
   expect([0x80040154n, 0x80070005n, 0x80070002n, 0x80040201n].map((code) => enumText(result, code, 32))).toEqual(["REGDB_E_CLASSNOTREG", "E_ACCESSDENIED", null, null]);
 });
+
+test("each function has only the names that it takes, where Windows gives one number to several", () => {
+  const textFor = (name: string, parameter: number, value: bigint) => {
+    const type = shapeOf(types.types, types.functions.find((each) => each.name === name)!.parameters[parameter]!.type!);
+    if (type?.kind !== "enum") throw new Error(`${name} takes no names`);
+    return enumText(type, value, 32);
+  };
+  expect(["OpenEventW", "OpenSemaphoreW", "OpenWaitableTimerW"].map((name) => textFor(name, 0, 0x1f0003n))).toEqual(["EVENT_ALL_ACCESS", "SEMAPHORE_ALL_ACCESS", "TIMER_ALL_ACCESS"]);
+  expect([textFor("CreateFileMappingW", 2, 0x88000004n), textFor("VirtualAlloc", 3, 0x40000040n)]).toEqual(["PAGE_READWRITE | SEC_COMMIT | SEC_LARGE_PAGES", "PAGE_EXECUTE_READWRITE | PAGE_TARGETS_INVALID"]);
+  expect([textFor("PFXImportCertStore", 2, 0x8001n), textFor("NCryptSignHash", 7, 8n), textFor("AppendMenuW", 1, 0n)]).toEqual(["CRYPT_EXPORTABLE | PKCS12_NO_PERSIST_KEY", "NCRYPT_PAD_PSS_FLAG", "MF_STRING"]);
+  // The keyboard has other names for 1, 2 and 4 than the screen.
+  expect(textFor("SetConsoleMode", 1, 7n)).toBeNull();
+  expect([textFor("OpenProcess", 0, 0x101000n), textFor("RegOpenKeyExW", 3, 0x20119n), textFor("VirtualAlloc", 2, 0x103000n)]).toEqual(["PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE", "KEY_READ | KEY_WOW64_64KEY", "MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN"]);
+  expect([textFor("CreateWindowExW", 3, 0x10cf0000n), textFor("MsgWaitForMultipleObjects", 4, 0x1cffn), textFor("MsgWaitForMultipleObjects", 4, 0x4ffn)]).toEqual(["WS_OVERLAPPEDWINDOW | WS_VISIBLE", "QS_ALLINPUT", "QS_ALLINPUT"]);
+});

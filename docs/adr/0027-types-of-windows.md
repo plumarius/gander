@@ -24,7 +24,10 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.9% hav
   one says `PAGE_PROTECTION_FLAGS`, so the enum of the older one goes in the place of a number of the same size. `NTSTATUS`, `HRESULT`, `HKEY` and `POOL_FLAGS` are enums here
   too, and `namedConstants.ts` has the few parameters that no metadata describes.
 - **A number can be several options**, as `MEM_COMMIT | MEM_RESERVE`. Values that share bits are one choice, as in Ghidra, so 6 is not `4 | 2` in a list from 1 to 5.
-  Numbers in a row, as 1, 2, 3 and 4, are one choice too, so 5 is not `4 | 1`. When one part has no name, gander shows the number.
+  Numbers in a row, as 1, 2, 3 and 4, are one choice too, so 5 is not `4 | 1`. When one part has no name, gander shows the number. A name for more than two options goes first, as in
+  `KEY_READ | KEY_WOW64_64KEY`.
+- **Each function has only the names that it takes.** The metadata puts the options of several functions in one enum, so `0x1f0003` was `EVENT_ALL_ACCESS` for `OpenSemaphoreW` too.
+  `partsOfEnums.ts` divides those enums by function. `SetConsoleMode` gets a keyboard or a screen, and nothing says which one, so 7 stays a number.
 - **No name is better than a wrong one.** Each interface gives its own meaning to an `HRESULT` such as `0x80040201`, so only the codes of COM have a name there. From
   `0x10000` to `0x100000`, the last options of `CreateFile` have several names for one number, so they have none.
 - **A function that a program imports by its number has its name** for `oleaut32.dll`, `ws2_32.dll` and `wsock32.dll`: `#6` is `SysFreeString`. Only the numbers that two versions of Windows
@@ -38,7 +41,11 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.9% hav
 - We looked at 1,602 functions inside 63 real files, at most 500 in each one. Of these, 47 are stubs of system calls, which always copy `rcx`. Of the others, only
   `RtlCaptureContext` reads a register that its signature does not have, because it saves all of them.
 
-- In 63 real files, the calls give 2,428 numbers to parameters with an enum, and 2,230 (92%) have a name. In conditions, 750 numbers have one.
+- Of 24,789 constants that the headers of MinGW-w64 have too, 24,727 have the same value. We looked at the others: they are limits that grow with each version of Windows, or have two
+  values in the headers. Two groups were wrong in the metadata, and `namedConstants.ts` corrects them. The documentation of Microsoft gives the value of 2,666 names, and all are the same.
+- We compiled 26 programs with about 54,000 random calls and conditions, at five levels of optimization. gander gave no name with another value.
+
+- In 63 real files, the calls give 2,428 numbers to parameters with an enum, and 2,238 (92%) have a name. In conditions, 750 numbers have one.
 
 ## Considered options
 

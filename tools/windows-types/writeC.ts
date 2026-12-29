@@ -1,5 +1,6 @@
 import type { CType, Declarations, Definition, Field, Prototype } from "./declarations.ts";
 import { type Constant, constantsOf, correctEnum, enumOfParameter, hasConstants, isOtherEnum, literal } from "./namedConstants.ts";
+import { partFor, partsOf } from "./partsOfEnums.ts";
 import { renamed } from "./renamed.ts";
 
 const KEYWORDS = new Set(["auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true", "false", "nullptr", "constexpr", "typeof", "alignas", "alignof", "asm", "thread_local", "static_assert", "wchar_t"]);
@@ -51,15 +52,21 @@ export class CWriter {
 
   /** The first file has the names of C, such as DWORD, and an older one says which constants go there, such as PAGE_PROTECTION_FLAGS. */
   private withEnums(functionName: string, prototype: Prototype, source: Declarations): Prototype {
-    const others = this.byName.get(functionName)!.filter((other) => other.source !== source && other.prototype.parameters.length === prototype.parameters.length);
+    // kernel32.dll has the functions of psapi.dll again, and nothing says the enums of those.
+    const others = [functionName, functionName.replace(/^K32/, "")].flatMap((name) => this.byName.get(name) ?? []).filter((other) => other.prototype !== prototype && other.prototype.parameters.length === prototype.parameters.length);
     const better = (type: CType, of: (other: Prototype) => CType) => others.map((other) => this.enumOf(type, source, of(other.prototype), other.source)).find((found) => found !== null) ?? type;
     const byItsName = (parameter: string, type: CType) => {
       const found = enumOfParameter(functionName, parameter);
       return found && this.numberSize(type, source) === (found === "POOL_FLAGS" ? 8 : 4) ? { kind: "other", name: found } as const : null;
     };
+    const partOf = (type: CType): CType => {
+      const whole = type.kind === "own" ? source.nameOf(type.row) : type.kind === "other" ? type.name : "";
+      const part = partFor(functionName, whole);
+      return part === whole ? type : { kind: "other", name: part };
+    };
     return {
       ...prototype, returns: better(prototype.returns, ({ returns }) => returns),
-      parameters: prototype.parameters.map(({ name, type }, i) => ({ name, type: isOtherEnum(functionName, name) ? type : byItsName(name, type) ?? better(type, ({ parameters }) => parameters[i]!.type) })),
+      parameters: prototype.parameters.map(({ name, type }, i) => ({ name, type: isOtherEnum(functionName, name) ? type : partOf(byItsName(name, type) ?? better(type, ({ parameters }) => parameters[i]!.type)) })),
     };
   }
 
@@ -138,6 +145,12 @@ export class CWriter {
   }
 
   private enumText(name: string, of: CType, constants: readonly Constant[], source: Declarations): string {
+    const parts = partsOf(name, constants);
+    for (const part of parts) this.state.set(part.name, "written");
+    return [{ name, constants }, ...parts].map((each) => this.oneEnum(each.name, of, each.constants, source)).join("\n");
+  }
+
+  private oneEnum(name: string, of: CType, constants: readonly Constant[], source: Declarations): string {
     this.enums.set(name, constants);
     const values = constants.map((entry) => {
       const isTaken = this.enumerators.has(entry.name) || this.ownerOf(entry.name);

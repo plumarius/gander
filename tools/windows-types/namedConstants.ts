@@ -1,5 +1,6 @@
 /** What the metadata does not say about constants: it has them without a type, or a parameter that takes them is only a number. */
 import type { Declarations } from "./declarations.ts";
+import { partFor, PARTS_OF } from "./partsOfEnums.ts";
 import { renamed } from "./renamed.ts";
 
 export interface Constant { name: string; value: bigint }
@@ -26,7 +27,7 @@ function isGeneral(name: string, value: bigint): boolean {
 }
 
 /** Many constants have the same number, and this is the one that programs use. */
-const FIRST = ["S_OK", "STATUS_SUCCESS", "ERROR_SUCCESS", "REG_OPTION_NON_VOLATILE"];
+const FIRST = ["S_OK", "STATUS_SUCCESS", "ERROR_SUCCESS", "REG_OPTION_NON_VOLATILE", "WS_OVERLAPPEDWINDOW"];
 
 export const hasConstants = (type: string) => Object.hasOwn(TYPES, type);
 
@@ -48,8 +49,27 @@ export function constantsOf(type: string, sources: readonly Declarations[]): Con
 export function correctEnum(name: string, values: readonly Constant[], sources: readonly Declarations[]): Constant[] {
   if (name === "FILE_FLAGS_AND_ATTRIBUTES") return values.filter((entry) => !entry.name.startsWith("PIPE_") && !(entry.value === 0n || (entry.value >= 0x10000n && entry.value <= 0x1f0000n)));
   if (name === "FILE_ACCESS_RIGHTS") return [...values, ...sources.flatMap((source) => source.constantFields()).filter((entry) => /^GENERIC_(?:READ|WRITE|EXECUTE|ALL)$/.test(entry.name)).filter((entry, i, all) => all.findIndex(({ name }) => name === entry.name) === i)];
-  return inOrder(values);
+  const constants = Object.hasOwn(ALSO, name) ? sources.flatMap((source) => source.constantFields()).filter((entry) => ALSO[name]!.test(entry.name)) : [];
+  const all = new Map([...values, ...constants].map((entry): [string, Constant] => [entry.name, { name: realName(entry.name), value: VALUES[entry.name] ?? entry.value }]));
+  return inOrder([...all.values(), ...(Object.hasOwn(NEWER, name) ? NEWER[name]! : [])]);
 }
+
+/** Options that the documentation gives to parameters of these enums, and that the metadata leaves as plain constants. */
+const ALSO: Record<string, RegExp> = {
+  CERT_STRING_TYPE: /^CERT_NAME_STR_\w+_FLAG$/, CRYPT_KEY_PARAM_ID: /^KP_/, CRYPT_STRING: /^CRYPT_STRING_(?:NOCR|NOCRLF|BASE64URI)$/, ENUM_SERVICE_TYPE: /^SERVICE_(?:INTERACTIVE_PROCESS|NO_CHANGE)$/,
+  EVENT_TRACE_CONTROL: /^EVENT_TRACE_CONTROL_INCREMENT_FILE$/, FORMAT_MESSAGE_OPTIONS: /^FORMAT_MESSAGE_MAX_WIDTH_MASK$/, FTP_FLAGS: /^INTERNET_FLAG_(?:HYPERLINK|NEED_FILE|RELOAD|RESYNCHRONIZE)$/,
+  GLOBAL_ALLOC_FLAGS: /^GMEM_(?:DDESHARE|DISCARDABLE|NOCOMPACT|NODISCARD|NOTIFY)$/, LOCAL_ALLOC_FLAGS: /^LMEM_(?:DISCARDABLE|NOCOMPACT|NODISCARD)$/, READ_EVENT_LOG_READ_FLAGS: /^EVENTLOG_(?:FORWARDS|BACKWARDS)_READ$/,
+  SERVICE_ERROR: /^SERVICE_NO_CHANGE$/, SERVICE_START_TYPE: /^SERVICE_NO_CHANGE$/, VIRTUAL_ALLOCATION_TYPE: /^MEM_(?:PHYSICAL|TOP_DOWN|WRITE_WATCH)$/, VIRTUAL_FREE_TYPE: /^MEM_COALESCE_PLACEHOLDERS$/,
+};
+/** Values that are wrong in the metadata, by the headers of the SDK. */
+const VALUES: Record<string, bigint> = { ACCESS_ALL: 0x7fn, MDMSPKR_OFF: 0n, MDMSPKR_DIAL: 1n, MDMSPKR_ON: 2n, MDMSPKR_CALLSETUP: 3n };
+/** The metadata puts the kind of the object before the rights that every object has: `PROCESS_SYNCHRONIZE` is `SYNCHRONIZE` for programs. */
+const realName = (name: string) => name.replace(/^(?:PROCESS|THREAD|TOKEN|SYNCHRONIZATION)_(?=(?:DELETE|READ_CONTROL|WRITE_DAC|WRITE_OWNER|SYNCHRONIZE|STANDARD_RIGHTS_REQUIRED|ACCESS_SYSTEM_SECURITY)$)/, "").replace(/^THREAD_(?=CREATE_SUSPENDED$)/, "");
+/** Since Windows 8, the same name has two more options, so programs have one number or the other. */
+const NEWER: Record<string, readonly Constant[]> = {
+  QUEUE_STATUS_FLAGS: [["QS_TOUCH", 0x800n], ["QS_POINTER", 0x1000n], ["QS_INPUT", 0x1c07n], ["QS_ALLEVENTS", 0x1cbfn], ["QS_ALLINPUT", 0x1cffn]].map(([name, value]) => ({ name: name as string, value: value as bigint })),
+  PEEK_MESSAGE_REMOVE_TYPE: [{ name: "PM_QS_INPUT", value: 0x1c070000n }],
+};
 
 const isGeneralName = ({ name }: Constant) => name.startsWith("STATUS_") || OF_COM.test(name);
 const inOrder = (values: readonly Constant[]) => [...values.filter(({ name }) => FIRST.includes(name)), ...values.filter(({ name }) => !FIRST.includes(name))];
@@ -81,6 +101,6 @@ export function enumsForHeaders(enums: ReadonlyMap<string, readonly Constant[]>)
 /** The body that `readBodies` wrote, with those enums. */
 export const withEnums = (functionName: string, text: string) => text.replace(/__typeof__\(NTSTATUS ?\)/g, "enum NTSTATUS").replace(/__typeof__\((?:ULONG|DWORD|ACCESS_MASK)\) (\w+)/g, (whole, parameter: string) => {
   const found = enumOfParameter(functionName, parameter);
-  return found && HEADER_ENUMS.includes(found) ? `enum ${found} ${parameter}` : whole;
+  return found && HEADER_ENUMS.includes(found) ? `enum ${partFor(functionName, found)} ${parameter}` : whole;
 });
-export const HEADER_ENUMS = ["NTSTATUS", "FILE_ACCESS_RIGHTS", ...new Set(Object.values(OF_PARAMETER))];
+export const HEADER_ENUMS = ["NTSTATUS", "FILE_ACCESS_RIGHTS", ...new Set(Object.values(OF_PARAMETER))].flatMap((name) => [name, ...PARTS_OF(name)]);
