@@ -51,10 +51,14 @@ places
 runs          158887
 ```
 
-The inputs are random, so your numbers are others. We ran it four times, for 10 or 20 seconds, and `sub_10187e0+0x217` was there each time. The answer also says where the input is:
+The inputs are random, so your numbers are others. We ran it four times, for 10 or 20 seconds, and `sub_10187e0+0x217` was there each time. The answer also says where the input is,
+in `fuzz-stbi_load_gif_from_memory/crashes`.
+
+Your input is not the same as ours. To get the same numbers as below, make this one, which is `good.gif` with one other byte. [The cause](#the-cause) says why that byte is enough:
 
 ```sh
-cp fuzz-stbi_load_gif_from_memory/crashes/sub_10187e0+0x217-read.bin bad.gif
+cp good.gif bad.gif
+printf '\015' | dd of=bad.gif bs=1 seek=59 conv=notrunc
 ```
 
 ## 3. Look at the bad read
@@ -143,8 +147,8 @@ two_back = out - 2 * stride;
 
 `out` is the start of all the frames, and not the end of the last one. The right pointer is `out + (layers - 2) * stride`. With two frames, that is `out`.
 
-`cmp -l good.gif bad.gif` shows why the good file has no bad read. Most of the differences are colors. The one that matters is byte 60, which goes from `0x09` to `0x0d`: its bits 2 to 4 say what to do
-after the frame, and they go from 2, "put the background", to 3, "put back what was there before". Only 3 uses the pointer.
+`bad.gif` has `0x0d` in byte 60, and `good.gif` has `0x09`. Bits 2 to 4 of that byte say what to do after the frame, and they go from 2, "put the background", to 3, "put back what was there
+before". Only 3 uses the pointer. The inputs of the fuzzer have other colors and sizes too, but in the one that we looked at, putting back this byte was enough to take the bad read away.
 
 Somebody who chooses the size of the image also chooses how far before the block it reads. The pixels that it copies can end in the image that the program gets, so this can leak memory.
 
