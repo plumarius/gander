@@ -38,13 +38,16 @@ __asm__(".text\n"
   "beside_total: .long 0\n"
   ".text\n");
 
-static void tick(int signal) { ticks++; }
+static struct itimerval next;
+
+/* The time starts again after each signal, so the program also goes on in a slow computer, where the debugger needs longer for one. */
+static void tick(int signal) { ticks++; setitimer(ITIMER_REAL, &next, 0); }
 
 static void repeat(long microseconds) {
   struct sigaction action = { .sa_handler = tick, .sa_flags = SA_RESTART };
-  struct itimerval often = { { 0, microseconds }, { 0, microseconds } };
+  next.it_value.tv_usec = microseconds;
   sigaction(SIGALRM, &action, 0);
-  setitimer(ITIMER_REAL, &often, 0);
+  setitimer(ITIMER_REAL, &next, 0);
 }
 
 static char *line;

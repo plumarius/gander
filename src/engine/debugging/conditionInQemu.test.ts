@@ -44,10 +44,16 @@ async function run(who: "QEMU" | "gander", { words, at = ["hot"], condition: tex
   return { stops: found, notes: found.at(-1)!.notes, checked };
 }
 
+/** The system gives the numbers of the processes, and they are not the same in two runs. */
+function withoutNumbers(stops: ProgramStop[]): ProgramStop[] {
+  const numbers = [...new Set(stops.map(({ process }) => process))];
+  return stops.map((stop) => ({ ...stop, process: stop.process && numbers.indexOf(stop.process) }));
+}
+
 /** Checks that both give the same, and gives what QEMU did. */
 async function runBoth(question: Question): Promise<Answer> {
   const [inQemu, inGander] = await Promise.all([run("QEMU", question), run("gander", question)]);
-  expect([question.condition, inQemu.stops]).toEqual([question.condition, inGander.stops]);
+  expect([question.condition, withoutNumbers(inQemu.stops)]).toEqual([question.condition, withoutNumbers(inGander.stops)]);
   return inQemu;
 }
 
