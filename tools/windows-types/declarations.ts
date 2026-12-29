@@ -87,6 +87,15 @@ export class Declarations {
     };
   }
 
+  private fields: { name: string; type: string | null; value: bigint }[] | null = null;
+  /** The constants outside of an enum. `type`: the name of theirs. */
+  constantFields(): readonly { name: string; type: string | null; value: bigint }[] {
+    return (this.fields ??= [...this.constants].map(([at, value]) => {
+      const { name, type } = this.readField(at);
+      return { name, value, type: type.kind === "own" ? this.nameOf(type.row) : type.kind === "other" ? type.name : null };
+    }));
+  }
+
   private isType(row: number): boolean {
     const [flags, , , base] = this.file.row({ table: TABLE.typeDef, row });
     return (flags! & INTERFACE) !== 0 || (base !== 0 && ["ValueType", "Enum", "MulticastDelegate"].includes(this.referenceName(typeDefOrRef(base!))));

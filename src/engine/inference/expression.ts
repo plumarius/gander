@@ -1,9 +1,12 @@
 import type { Operator } from "../../decoder/index.ts";
+import type { EnumType } from "../../loaders/index.ts";
+
+export interface NamedValue { kind: "name"; text: string; enum?: EnumType }
 
 /** What a value is, in words. The kind says when it needs brackets, and which numbers can be added. */
 export type Expression =
-  /** A name, a call, a register or a place in memory. */
-  | { kind: "name"; text: string }
+  /** A name, a call, a register or a place in memory. `enum`: its type, when that has names for the numbers. */
+  | NamedValue
   | { kind: "number"; value: bigint }
   /** Only some bits of something, or a place in memory with so many, such as `u8(eax)` or `i32[rbx]`. `inside` has the brackets. */
   | { kind: "bits"; isSigned: boolean; bits: number; inside: string }
@@ -15,7 +18,7 @@ export type Expression =
   /** With an operator that C puts after `==`, such as `&`. */
   | { kind: "bitwise"; text: string };
 
-export const named = (text: string): Expression => ({ kind: "name", text });
+export const named = (text: string): NamedValue => ({ kind: "name", text });
 
 /** 0 to 9 as they are, and `0x1f` for 31, as in the instructions. */
 export const numberText = (value: bigint): string => (value < 0n ? `-${numberText(-value)}` : value < 10n ? `${value}` : `0x${value.toString(16)}`);

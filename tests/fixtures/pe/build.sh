@@ -35,7 +35,7 @@ lld-link /dll /nodefaultlib /noentry /fixed /base:0x10000000 /largeaddressaware 
   /export:paths /export:changed /export:cleared /export:halves /export:both /export:jumps /export:near \
   '/export:?draw@@YAXHHHHM@Z' /export:floats /out:stack.dll /implib:"$made/stack.lib" "$made/stack.obj"
 printf 'LIBRARY ucrtbase.dll\nEXPORTS\n malloc\n free\n strcmp\n wcslen\n qsort\n rand\n printf\n vprintf\n _snprintf\n strcpy_s\n memmove_s\n _errno\n' > "$made/crt.def"
-printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetProcessHeap\n HeapAlloc\n HeapFree\n HeapReAlloc\n VirtualAlloc\n CreateFileW\n' > "$made/system.def"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetProcessHeap\n HeapAlloc\n HeapFree\n HeapReAlloc\n VirtualAlloc\n CreateFileW\n GetLastError\n VirtualQuery\n' > "$made/system.def"
 printf 'LIBRARY things.dll\nEXPORTS\n OpenThing\n' > "$made/things.def"
 for each in crt system things; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each.lib"; done
 clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c emulate.c -o "$made/emulate.obj"

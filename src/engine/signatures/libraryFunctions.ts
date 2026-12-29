@@ -31,6 +31,7 @@ export function findLibraryFunctions({ platform, imports, ownName }: Pick<Image,
   const named = (name: string) => get(name) ?? get(otherName(name)) ?? null;
   return {
     named, isProgram: () => ownName !== null && isOfSystem(ownName),
-    ofImport: ({ name, from }) => (from.kind === "library" && isOfSystem(from.library) ? named(name) : null),
+    // One that the program asks for by its number has its real name only there.
+    ofImport: ({ name, sourceName, from }) => (from.kind === "library" && isOfSystem(from.library) ? named(name.startsWith("#") ? sourceName : name) : null),
   };
 }

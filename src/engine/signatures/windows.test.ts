@@ -2,9 +2,12 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDecoder } from "../../decoder/index.ts";
 import { type Import, loadImage, readDebugInfo } from "../../loaders/index.ts";
+import { conditionText } from "../inference/conditions.ts";
 import { describeValues } from "../inference/describeValues.ts";
 import { analyzeImage } from "../openImage.ts";
 import { findTypes } from "../types/findTypes.ts";
+import { enumText } from "../values/enumText.ts";
+import { shapeOf } from "../values/shape.ts";
 import { findLibraryFunctions } from "./libraryFunctions.ts";
 import { readWindows } from "./windows.ts";
 
@@ -26,9 +29,16 @@ function callsIn(name: string) {
 }
 
 test("a call to a function of Windows has all the arguments of its declaration, also the ones on the stack", () => {
-  expect(callsIn("open_file")).toEqual(["arg1, 0x80000000, 1, 0, 3, 0x80, 0"]);
-  expect(callsIn("for_code")).toEqual(["0, 0x1000, 0x3000, 0x40"]);
+  expect(callsIn("open_file")).toEqual(["arg1, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0"]);
+  expect(callsIn("for_code")).toEqual(["0, 0x1000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE"]);
   expect(callsIn("cut")).toEqual(['arg1, 4, "%s", arg2']);
+});
+
+test("a condition has the name of the number that a result or a member can be", () => {
+  const entry = open.functions.at(open.names.find("why")[0]!)!;
+  if (entry.kind !== "code") throw new Error("why has no code");
+  const conditions = [...describeValues(open, entry).conditions].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, condition]) => conditionText(condition));
+  expect(conditions).toEqual(["GetLastError() != ERROR_ACCESS_DENIED", "MEMORY_BASIC_INFORMATION.State != MEM_FREE", "MEMORY_BASIC_INFORMATION.State != 0"]);
 });
 
 test("a function of a library that is not a part of Windows has no signature, also with a name that Windows has", () => {
@@ -85,4 +95,28 @@ test("the types of Windows have the sizes that its compiler gives them", () => {
 test("an enum has all its values, also the ones that another enum has", () => {
   const [logon] = findTypes(types.types, "SECURITY_LOGON_TYPE").filter((type) => type.kind === "enum");
   expect(logon?.values.slice(0, 3).map(({ name, value }) => [name, Number(value)])).toEqual([["UndefinedLogonType", 0], ["Interactive", 2], ["Network", 3]]);
+});
+
+test("an error has the name that any program can get, and one that depends on the library has none", () => {
+  const result = shapeOf(types.types, types.functions.find(({ name }) => name === "CoCreateInstance")!.returns);
+  if (result?.kind !== "enum") throw new Error("HRESULT has no names");
+  // The third one is DIERR_NOTFOUND for DirectInput, and the last one is many things.
+  expect([0x80040154n, 0x80070005n, 0x80070002n, 0x80040201n].map((code) => enumText(result, code, 32))).toEqual(["REGDB_E_CLASSNOTREG", "E_ACCESSDENIED", null, null]);
+});
+
+test("each function has only the names that it takes, where Windows gives one number to several", () => {
+  const textFor = (name: string, parameter: number, value: bigint) => {
+    const type = shapeOf(types.types, types.functions.find((each) => each.name === name)!.parameters[parameter]!.type!);
+    if (type?.kind !== "enum") throw new Error(`${name} takes no names`);
+    return enumText(type, value, 32);
+  };
+  expect(["OpenEventW", "OpenSemaphoreW", "OpenWaitableTimerW"].map((name) => textFor(name, 0, 0x1f0003n))).toEqual(["EVENT_ALL_ACCESS", "SEMAPHORE_ALL_ACCESS", "TIMER_ALL_ACCESS"]);
+  expect([textFor("CreateFileMappingW", 2, 0x88000004n), textFor("VirtualAlloc", 3, 0x40000040n)]).toEqual(["PAGE_READWRITE | SEC_COMMIT | SEC_LARGE_PAGES", "PAGE_EXECUTE_READWRITE | PAGE_TARGETS_INVALID"]);
+  expect([textFor("PFXImportCertStore", 2, 0x8001n), textFor("NCryptSignHash", 7, 8n), textFor("AppendMenuW", 1, 0n)]).toEqual(["CRYPT_EXPORTABLE | PKCS12_NO_PERSIST_KEY", "NCRYPT_PAD_PSS_FLAG", "MF_STRING"]);
+  expect([textFor("NtMapViewOfSection", 8, 0x400000n), textFor("NCryptSetProperty", 4, 8n), textFor("CreateWindowExW", 3, 0x50010001n)]).toEqual([null, null, null]);
+  expect(textFor("OpenProcessToken", 1, 0x28n)).toBe("TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY");
+  // The keyboard has other names for 1, 2 and 4 than the screen.
+  expect(textFor("SetConsoleMode", 1, 7n)).toBeNull();
+  expect([textFor("OpenProcess", 0, 0x101000n), textFor("RegOpenKeyExW", 3, 0x20119n), textFor("VirtualAlloc", 2, 0x103000n)]).toEqual(["PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE", "KEY_READ | KEY_WOW64_64KEY", "MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN"]);
+  expect([textFor("CreateWindowExW", 3, 0x10cf0000n), textFor("MsgWaitForMultipleObjects", 4, 0x1cffn), textFor("MsgWaitForMultipleObjects", 4, 0x4ffn)]).toEqual(["WS_OVERLAPPEDWINDOW | WS_VISIBLE", "QS_ALLINPUT", "QS_ALLINPUT"]);
 });

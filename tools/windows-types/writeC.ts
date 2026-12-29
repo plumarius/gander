@@ -1,10 +1,15 @@
 import type { CType, Declarations, Definition, Field, Prototype } from "./declarations.ts";
+import { type Constant, constantsOf, correctEnum, enumOfParameter, hasConstants, isOtherEnum, literal } from "./namedConstants.ts";
+import { partFor, partsOf } from "./partsOfEnums.ts";
 import { renamed } from "./renamed.ts";
 
 const KEYWORDS = new Set(["auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true", "false", "nullptr", "constexpr", "typeof", "alignas", "alignof", "asm", "thread_local", "static_assert", "wchar_t"]);
 
 /** The types that the metadata uses and does not describe. */
 const OTHERS: Record<string, string> = { Guid: "GUID" };
+
+/** The bytes of the numbers that an enum can have. */
+const SIZES: Record<string, number> = { char: 1, "unsigned char": 1, short: 2, "unsigned short": 2, int: 4, "unsigned int": 4, "long long": 8, "unsigned long long": 8 };
 
 /** Writes the types and functions of several files as one C source. When two files have the same name, the first file counts. */
 export class CWriter {
@@ -14,9 +19,13 @@ export class CWriter {
   private readonly state = new Map<string, "open" | "written">();
   readonly functions = new Set<string>();
   private readonly enumerators = new Set<string>();
+  /** The other descriptions of each function, which can say the enum of a number. */
+  private readonly byName: ReadonlyMap<string, { source: Declarations; library: string; prototype: Prototype }[]>;
+  readonly enums = new Map<string, readonly Constant[]>();
   readonly problems: string[] = [];
 
   constructor(private readonly sources: readonly Declarations[]) {
+    this.byName = Map.groupBy(sources.flatMap((source) => source.functions.map((each) => ({ source, ...each }))), ({ name }) => name);
     for (const source of sources) for (const [name, row] of source.byName) {
       const definition = this.ownerOf(name) === source ? source.define(row) : null;
       if (definition?.kind === "record") this.announced.push(`typedef ${definition.isUnion ? "union" : "struct"} ${name} ${name};`);
@@ -27,19 +36,59 @@ export class CWriter {
 
   write(): string {
     for (const source of this.sources) for (const name of source.byName.keys()) this.needType(name, true);
-    const byName = Map.groupBy(this.sources.flatMap(({ functions }) => functions), ({ name }) => name);
     for (const source of this.sources) for (const { name, library, prototype } of source.functions) {
       if (!/^[A-Za-z_]\w*$/.test(name) || this.functions.has(name)) continue;
       this.functions.add(name);
       // Only the name would decide which one a program imports, as with `GetDeviceID` of tbs.dll and dsound.dll.
-      if (byName.get(name)!.some((other) => other.library.toLowerCase() !== library.toLowerCase() && other.prototype.parameters.length !== prototype.parameters.length)) {
+      if (this.byName.get(name)!.some((other) => other.library.toLowerCase() !== library.toLowerCase() && other.prototype.parameters.length !== prototype.parameters.length)) {
         this.problems.push(`${name} is different in two libraries`);
         continue;
       }
       // The file of a function is its library.
-      this.bodies.push(`#line 1 "${library.toLowerCase()}"\n${this.signature(prototype, this.ownerOf(name) || this.enumerators.has(name) ? renamed(name) : name, source)} { for (;;); }`);
+      this.bodies.push(`#line 1 "${library.toLowerCase()}"\n${this.signature(this.withEnums(name, prototype, source), this.ownerOf(name) || this.enumerators.has(name) ? renamed(name) : name, source)} { for (;;); }`);
     }
     return [`typedef __WCHAR_TYPE__ wchar_t;`, `#line 1 "windows.h"`, ...this.announced, ...this.types, ...this.bodies, ""].join("\n");
+  }
+
+  /** The first file has the names of C, such as DWORD, and an older one says which constants go there, such as PAGE_PROTECTION_FLAGS. */
+  private withEnums(functionName: string, prototype: Prototype, source: Declarations): Prototype {
+    // kernel32.dll has the functions of psapi.dll again, and nothing says the enums of those.
+    const others = [functionName, functionName.replace(/^K32/, "")].flatMap((name) => this.byName.get(name) ?? []).filter((other) => other.prototype !== prototype && other.prototype.parameters.length === prototype.parameters.length);
+    const better = (type: CType, of: (other: Prototype) => CType) => others.map((other) => this.enumOf(type, source, of(other.prototype), other.source)).find((found) => found !== null) ?? type;
+    const byItsName = (parameter: string, type: CType) => {
+      const found = enumOfParameter(functionName, parameter);
+      return found && this.numberSize(type, source) === (found === "POOL_FLAGS" ? 8 : 4) ? { kind: "other", name: found } as const : null;
+    };
+    const partOf = (type: CType): CType => {
+      const whole = type.kind === "own" ? source.nameOf(type.row) : type.kind === "other" ? type.name : "";
+      const part = partFor(functionName, whole);
+      return part === whole ? type : { kind: "other", name: part };
+    };
+    return {
+      ...prototype, returns: better(prototype.returns, ({ returns }) => returns),
+      parameters: prototype.parameters.map(({ name, type }, i) => ({ name, type: isOtherEnum(functionName, name) ? type : partOf(byItsName(name, type) ?? better(type, ({ parameters }) => parameters[i]!.type)) })),
+    };
+  }
+
+  /** The enum that another file has in the place of a number of the same size. */
+  private enumOf(type: CType, source: Declarations, other: CType, otherSource: Declarations): CType | null {
+    if (other.kind !== "own") return null;
+    const name = otherSource.nameOf(other.row);
+    const owner = this.ownerOf(name);
+    const found = owner?.define(owner.byName.get(name)!);
+    if (found?.kind !== "enum") return null;
+    const size = this.numberSize(type, source);
+    return size !== null && size === this.numberSize(found.base, owner!) ? { kind: "other", name } : null;
+  }
+
+  private numberSize(type: CType, source: Declarations): number | null {
+    if (type.kind === "base") return SIZES[type.name] ?? null;
+    if (type.kind !== "own" && type.kind !== "other") return null;
+    const name = type.kind === "own" ? source.nameOf(type.row) : type.name;
+    // A handle can be a number too, and BOOL is no enum.
+    const owner = this.ownerOf(name);
+    const definition = owner?.define(owner.byName.get(name)!);
+    return definition?.kind === "alias" ? this.numberSize(definition.of, owner!) : null;
   }
 
   private ownerOf(name: string): Declarations | undefined {
@@ -77,18 +126,10 @@ export class CWriter {
 
   private define(name: string, definition: Definition, source: Declarations): string {
     switch (definition.kind) {
-      case "alias": return `typedef ${this.declare(definition.of, name, source, false)};`;
+      case "alias": return hasConstants(name) ? this.enumText(name, definition.of, constantsOf(name, this.sources), source) : `typedef ${this.declare(definition.of, name, source, false)};`;
       case "callback": return `typedef ${this.signature(definition.prototype, `(*${name})`, source)};`;
-      case "enum": {
-        const values = definition.values.map((entry) => {
-          const isTaken = this.enumerators.has(entry.name) || this.ownerOf(entry.name);
-          this.enumerators.add(entry.name);
-          return `${isTaken ? renamed(entry.name) : entry.name} = ${literal(entry.value)}`;
-        });
-        const base = this.declare(definition.base, "", source, true);
-        return values.length === 0 ? `typedef ${base} ${name};` : `typedef enum ${name} : ${base} { ${values.join(", ")} } ${name};`;
-      }
-      case "record": return packed(definition.pack, `${this.record(definition, name, source)};`);
+      case "enum": return this.enumText(name, definition.base, correctEnum(name, definition.values, this.sources), source);
+      case "record": return packed(definition.pack, `${this.record(this.withEnumFields(name, definition, source), name, source)};`);
       case "interface": {
         const table = `${name}Vtbl`;
         const taken = new Map<string, number>();
@@ -101,6 +142,24 @@ export class CWriter {
         return `struct ${table} { ${methods.join(" ")} };\nstruct ${name} { const struct ${table} *lpVtbl; };`;
       }
     }
+  }
+
+  private enumText(name: string, of: CType, constants: readonly Constant[], source: Declarations): string {
+    const parts = partsOf(name, constants);
+    for (const part of parts) this.state.set(part.name, "written");
+    return [{ name, constants }, ...parts].map((each) => this.oneEnum(each.name, of, each.constants, source)).join("\n");
+  }
+
+  private oneEnum(name: string, of: CType, constants: readonly Constant[], source: Declarations): string {
+    this.enums.set(name, constants);
+    const values = constants.map((entry) => {
+      const isTaken = this.enumerators.has(entry.name) || this.ownerOf(entry.name);
+      this.enumerators.add(entry.name);
+      return `${isTaken ? renamed(entry.name) : entry.name} = ${literal(entry.value)}`;
+    });
+    // HKEY is a pointer in C, and an enum cannot be one.
+    const base = of.kind === "pointer" ? "long long" : this.declare(of, "", source, true);
+    return values.length === 0 ? `typedef ${base} ${name};` : `typedef enum ${name} : ${base} { ${values.join(", ")} } ${name};`;
   }
 
   /** With the ones of the interface that it extends, which come first in the table. */
@@ -121,6 +180,16 @@ export class CWriter {
   private record({ isUnion, align, fields }: Extract<Definition, { kind: "record" }>, name: string, source: Declarations): string {
     const members = fields.map((field) => this.member(field, source)).join(" ");
     return `${isUnion ? "union" : "struct"} ${align ? `__attribute__((aligned(${align}))) ` : ""}${name} { ${members} }`;
+  }
+
+  /** The same for the members of a struct. */
+  private withEnumFields(name: string, definition: Extract<Definition, { kind: "record" }>, source: Declarations): Extract<Definition, { kind: "record" }> {
+    const others = this.sources.filter((other) => other !== source && other.byName.has(name)).flatMap((other) => {
+      const found = other.define(other.byName.get(name)!);
+      return found.kind === "record" ? [{ source: other, fields: new Map(found.fields.map((field) => [field.name, field.type])) }] : [];
+    });
+    const better = (field: Field) => others.map((other) => (other.fields.has(field.name) ? this.enumOf(field.type, source, other.fields.get(field.name)!, other.source) : null)).find((found) => found !== null) ?? field.type;
+    return { ...definition, fields: definition.fields.map((field) => (field.bits.length > 0 ? field : { ...field, type: better(field) })) };
   }
 
   private member(field: Field, source: Declarations): string {
@@ -189,6 +258,3 @@ export class CWriter {
 const packed = (pack: number, text: string) => (pack === 0 ? text : `#pragma pack(push, ${pack})\n${text}\n#pragma pack(pop)`);
 
 const safe = (name: string) => (KEYWORDS.has(name) ? `${name}_` : name.replace(/\W/g, "_"));
-
-/** C reads the smallest number as minus a number that does not fit. */
-const literal = (value: bigint) => (value === -(2n ** 63n) ? "(-0x7fffffffffffffffLL - 1)" : value < 0n ? `${value}LL` : `${value}ULL`);

@@ -6,9 +6,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readBodies, run } from "../libc-types/bodies.ts";
+import { type Body, readBodies, run } from "../libc-types/bodies.ts";
 import { Declarations } from "./declarations.ts";
 import { Metadata } from "./metadata.ts";
+import { enumsForHeaders, HEADER_ENUMS, withEnums } from "./namedConstants.ts";
 import { renamed } from "./renamed.ts";
 import { toElf } from "./toElf.ts";
 import { CWriter } from "./writeC.ts";
@@ -63,12 +64,15 @@ try {
     // No library exports the parts of COM with `_Proxy`. Outside of the ones of C, a name with `_` is one instruction, such as `_mm_add_ps`.
     const fresh = functions.filter((each) => !known.has(each.name) && !/_(?:Proxy|Stub)$/.test(each.name) && (name === "crt" || (inlined.has(each.name) ? /^[A-Z]/ : /^[A-Za-z]/).test(each.name)));
     for (const each of fresh) known.add(each.name);
+    // With its own name, clang gives it the result that the header declares, and not the enum.
+    const keepsName = (each: Body) => name === "crt" && (each.symbol === each.name || inlined.has(each.name));
     // A function with a body in the headers has another name there.
     const hidden = fresh.filter((each) => inlined.has(each.name)).map((each) => each.name);
     await Bun.write(join(folder, `${name}.c`), [
       ...hidden.map((each) => `#define ${each} hidden_${each}`), `#include "${header}"`, ...hidden.map((each) => `#undef ${each}`),
+      name === "crt" ? "" : enumsForHeaders(new Map(HEADER_ENUMS.map((each) => [each, writer.enums.get(each)!]))),
       // What clang calls it in the functions that it knows, such as strlen.
-      "typedef size_t __size_t;", "#pragma clang diagnostic ignored \"-Weverything\"", ...fresh.map((each) => each.write(each.symbol === each.name || inlined.has(each.name) ? each.name : renamed(each.name)).replace("\n", `\n#line 1 "${library}"\n`)), "",
+      "typedef size_t __size_t;", "#pragma clang diagnostic ignored \"-Weverything\"", ...fresh.map((each) => withEnums(each.name, each.write(keepsName(each) ? each.name : renamed(each.name))).replace("\n", `\n#line 1 "${library}"\n`)), "",
     ].join("\n"));
     jobs.push(compile(name, ...flags));
     console.log(`${name}: ${fresh.length} functions`);

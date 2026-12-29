@@ -15,6 +15,7 @@ A value has the shortest text that gander knows: the name of its variable, how t
 - `u8[rbx + 1]` is the byte that the code read there, and `i8` one with a sign. The program can have written another one since.
 - `eax*32` is a computation of 4 bytes, because `eax` has 4. `u32(...)` is around such a value inside of one with 8, and `u8(eax)` is only its lowest byte.
 - `signed` and `unsigned` say how the jump compares, when that can change the answer.
+- `MEM_COMMIT | MEM_RESERVE` is a number whose type, an enum, has names for it. A number stays when the enum has no name for a part of it.
 - `?` is an argument that gander does not find, such as a number with a fraction. `...` means that the function can take more.
 
 `table-0x8[...]` counts from 8 bytes before `table`. A plain number such as `mov eax, 0x4000000` never gets the name of a variable around it: it
