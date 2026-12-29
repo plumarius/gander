@@ -1,4 +1,4 @@
-import type { Image } from "../../loaders/index.ts";
+import { findDataParts, type Image } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { Memory } from "../memory.ts";
 import type { PointerIndex } from "../uses/pointerIndex.ts";
@@ -52,10 +52,10 @@ function readTypeInfo(at: Address, kind: Kind, memory: Memory): TypeInfo {
 }
 
 /** The tables of the class that has a name: a type points to the name, and a table to the type. */
-function tablesNamed(name: string, { mappings }: Image, memory: Memory, pointers: PointerIndex): Address[] {
+function tablesNamed(name: string, image: Image, memory: Memory, pointers: PointerIndex): Address[] {
   const text = Buffer.from(`${name}\0`);
-  return mappings.filter(({ permissions, source }) => source && !permissions.execute).flatMap(({ address: start, source }) => {
-    const at = Buffer.from(memory.read(start, Number(source!.size)) as Uint8Array<ArrayBuffer>).indexOf(text);
+  return findDataParts(image).flatMap(({ address: start, source }) => {
+    const at = Buffer.from(memory.read(start, Number(source.size)) as Uint8Array<ArrayBuffer>).indexOf(text);
     return at < 0 ? [] : pointersTo(address(start + BigInt(at)), memory, pointers);
   }).flatMap((place) => pointersTo(address(place - 8n), memory, pointers)).filter((place) => memory.isZero(address(place - 8n), 8)).map((place) => address(place - 8n));
 }

@@ -76,10 +76,15 @@ export class StubFinder {
     const found: number[] = [];
     for (let at = start; at < end; at++) {
       if (!this.code.isAligned(at) || !JUMP.test(this.code.bytes(at, 9).toHex())) continue;
-      const stub = this.stubAt(at);
-      if (stub && (this.code.bytes(at, 4).toHex() === ENDBR64 || this.isLazyPart(at + stub.size))) found.push(at);
+      if (this.isInTable(at)) found.push(at);
     }
     return found;
+  }
+
+  /** The unwind information has one record for a whole table of stubs, so these are functions although they seem to be inside another one. */
+  isInTable(position: number): boolean {
+    const stub = this.stubAt(position);
+    return stub !== null && (this.code.bytes(position, 4).toHex() === ENDBR64 || this.isLazyPart(position + stub.size));
   }
 
   /** The stubs of imports found so far. Two libraries can have something with the same name, so a name does not say which import it is. */

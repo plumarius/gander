@@ -18,7 +18,7 @@ export { readLoadedFile } from "./elf/loadedFile.ts";
 export { CHOSEN, type ElfDetails, type ElfRelocation, type OtherElfSymbol, RELATIVE, WRITES_ADDRESS } from "./elf/details.ts";
 export { type NamedRelocation, nameRelocation } from "./elf/relocationNames.ts";
 export { type LinkTarget, type ObjectLink, type ObjectName, type ObjectPart, readObjectParts } from "./elf/object/objectParts.ts";
-export { type CodeRange, findCodeRanges } from "./image/codeRanges.ts";
+export { type CodeRange, type DataPart, findCodeRanges, findDataParts } from "./image/codeRanges.ts";
 export type { CallingConvention } from "./image/callingConvention.ts";
 export type { Choice } from "./image/choice.ts";
 export type { CodeExtent, GuardedCode } from "./image/codeExtent.ts";

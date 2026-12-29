@@ -1,9 +1,9 @@
-import type { CoverageRange, Image, Mapping, Pointer } from "../../loaders/index.ts";
+import { type CoverageRange, type DataPart, findDataParts, type Image, type Mapping, type Pointer } from "../../loaders/index.ts";
+import { isEndOfText } from "../discovery/endOfText.ts";
 import { type References, referencesBetween, sortReferences } from "../discovery/references.ts";
 import type { Memory } from "../memory.ts";
 
 const POINTER_SIZE = 8;
-const MIN_TEXT = 4;
 const HIGH_WORD = 2n ** 32n;
 
 /** Finds the pointers in the data by what they point to. */
@@ -42,13 +42,13 @@ export class PointerIndex {
     const parts = Map.groupBy(mappings.flatMap((mapping) => splitByHighWord(mapping, this.memory.offsetOf(mapping.address))).sort((a, b) => a.low - b.low), ({ high }) => high);
     const tables = coverage.filter(({ kind }) => kind === "decoded");
     const found: number[] = [];
-    for (const mapping of mappings) if (!mapping.permissions.execute) this.findIn(mapping, parts, tables, found);
+    for (const part of findDataParts(this.image)) this.findIn(part, parts, tables, found);
     return Uint32Array.from(found);
   }
 
-  private findIn({ address: start, source }: Mapping, parts: ReadonlyMap<number, readonly Part[]>, tables: readonly CoverageRange[], found: number[]): void {
+  private findIn({ address: start, source }: DataPart, parts: ReadonlyMap<number, readonly Part[]>, tables: readonly CoverageRange[], found: number[]): void {
     const first = this.memory.offsetOf(start);
-    if (!source || first === null) return;
+    if (first === null) return;
     const bytes = this.memory.read(start, Number(source.size));
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const inFile = Number(source.offset);
@@ -68,18 +68,6 @@ export class PointerIndex {
       if (table === ends.length || i < starts[table]!) found.push(first + i, part.first + low - part.low);
     }
   }
-}
-
-const isLetter = (byte: number | undefined) => byte !== undefined && byte >= 0x20 && byte < 0x7f;
-
-/** The last letters of a text and the zeros after them, as `EAD` in `NOT_DEAD`, are a small address. The 4 bytes before a real pointer are almost never letters. */
-function isEndOfText(bytes: Uint8Array, at: number): boolean {
-  let end = at;
-  while (isLetter(bytes[end])) end++;
-  if (end === at || end >= at + POINTER_SIZE) return false;
-  for (let i = end; i < at + POINTER_SIZE; i++) if (bytes[i] !== 0) return false;
-  for (let i = 1; i <= MIN_TEXT; i++) if (!isLetter(bytes[at - i])) return false;
-  return true;
 }
 
 /** The addresses of a mapping that have the same upper 32 bits, and the offset of the first one. */

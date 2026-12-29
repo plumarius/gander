@@ -268,7 +268,7 @@ export class Walker {
   /** Adds the places that are new, and gives the functions to walk because of them. A call always reaches a function, or what the user says that is inside one. A pointer can reach the middle of one, or data. */
   private add(places: readonly number[], from: "call" | "pointer"): number[] {
     const canRun = (position: number) => this.told.starts.get(position) !== false && (this.extents.canPointTo(position) || goesToFunction(this.walk(position, SortedPositions.from([])), this.code, this.known));
-    return this.addNew(from === "call" ? places : places.filter(canRun), (position) => from === "call" || !this.extents.hasInside(position));
+    return this.addNew(from === "call" ? places : places.filter(canRun), (position) => from === "call" || !this.extents.hasInside(position) || this.stubs.isInTable(position));
   }
 
   private addNew(places: readonly number[], isFunction: (position: number) => boolean): number[] {

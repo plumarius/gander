@@ -60,3 +60,16 @@ test("a table has its class also where another thing ends, and the variables for
   expect(referenceText(describeAddress(open, address(table + 16n)))).toBe("vtable for Shape");
   expect(open.classes.all.map(({ name, table }) => ({ name, table }))).toEqual([{ name: "Shape", table }]);
 });
+
+test("the tables can be in the same segment as the code, as old linkers put them", async () => {
+  const open = analyzeImage(...await read("old-layout"));
+  const { classes, names, functions, pointers, memory } = open;
+  expect(classes.all.map(({ name, bases, virtual }) => ({ name, bases, virtual: virtual.map((at) => at && names.ofFunction(at)) }))).toEqual([
+    { name: "Shape", bases: [], virtual: ["Shape::virtual_0", "Shape::virtual_1"] },
+    { name: "Square", bases: ["Shape"], virtual: ["Square::virtual_0", "Shape::virtual_1"] },
+  ]);
+  // Only a table has the address of the stub, and the unwind information describes all the stubs as one function.
+  const stub = [...functions].find(({ kind, address }) => kind === "stub" && names.ofFunction(address) === "abs")!;
+  const offset = memory.offsetOf(stub.address)!;
+  expect(Array.from(pointers.to(offset, offset + 1), ({ at }) => at)).toEqual([address(0x4008a8n)]);
+});
