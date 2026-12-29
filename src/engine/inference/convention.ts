@@ -80,11 +80,28 @@ export function argumentsOf(convention: Convention, signature: Signature): Place
   const places = parameters.map(({ places }) => places.find(({ range }) => !range || range.start === code!.start)?.place);
   // Code that is not optimized starts by copying the registers to its own part of the stack, so their places do not say where they were.
   if (places.every((place) => place?.kind === "memory" || place?.kind === "callFrame") && !places.every(isFromCaller)) return inOrder();
+  const usual = usualStackPlaces(places, convention.layout(signature).arguments);
   return parameters.flatMap(({ name, type: id }, i) => {
     const place = places[i];
     const register = place?.kind === "register" ? registerOf(place.register) : null;
-    const found: ArgumentPlace | null = register !== null ? { register } : isFromCaller(place) ? { stack: Number(place.offset) } : null;
+    const found: ArgumentPlace | null = register !== null ? { register } : isFromCaller(place) ? { stack: Number(place.offset) } : usual[i] ?? null;
     return found ? [{ place: found, name, type: id === null ? null : { types, id } }] : [];
+  });
+}
+
+/**
+ * Clang counts the places of the arguments on the stack from `rsp` after the function moved it, so they only say that they are there. They are
+ * in the usual order, unless the compiler took an argument away: then one of the next ones is in a register, or has no place.
+ */
+function usualStackPlaces(places: readonly (Place | undefined)[], usual: readonly Placed<AnyPlace>[]): readonly (ArgumentPlace | null)[] {
+  const isUsual = usual.every(({ place }, i) => {
+    const found = places[i];
+    if ("stack" in place) return found?.kind === "memory" || found?.kind === "callFrame";
+    return !("register" in place) || found?.kind !== "register" || registerOf(found.register) === place.register;
+  });
+  return places.map((found, i) => {
+    const place = usual[i]?.place;
+    return isUsual && found?.kind === "memory" && place && "stack" in place ? place : null;
   });
 }
 

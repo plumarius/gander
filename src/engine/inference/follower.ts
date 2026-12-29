@@ -231,7 +231,10 @@ export class Follower {
       case "multiply": return made(operation.to, { kind: "times", of: state.registers[operation.from]!, by: operation.by });
       case "pop": {
         const slot = offsetOf(state.registers[RSP]!);
-        return slot === null || operation.register === RSP ? null : { register: operation.register, node: this.readSlot(state, slot, `${address} slot`) };
+        if (slot === null || operation.register === RSP) return null;
+        // `pop rcx` after a call only takes an argument away, and a variable can have the same place in other parts of the code.
+        const isCleared = state.stack.get(slot)?.writtenBy != null;
+        return { register: operation.register, node: this.readSlot(state, slot, `${address} slot`, !isCleared) };
       }
       case "leave": {
         const frame = offsetOf(state.registers[RBP]!);
@@ -264,11 +267,11 @@ export class Follower {
   }
 
   /** `key`: of the node, when the code did not write the place itself. */
-  private readSlot(state: State, offset: number, key: string): Node {
+  private readSlot(state: State, offset: number, key: string, isVariable = true): Node {
     if (this.shared && isShared(this.shared, offset)) return this.node(key);
     let stored = state.stack.get(offset);
     if (!stored) state.stack.set(offset, stored = { value: this.node(key, { kind: "stackSlot", offset }), writtenBy: null, width: WORD });
-    stored.value.slot ??= offset;
+    if (isVariable) stored.value.slot ??= offset;
     return stored.value;
   }
 

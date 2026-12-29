@@ -51,7 +51,7 @@ test("the arguments are in the registers that the debug information says", () =>
     argumentsOf(C, { ...withDebug.signatures.at(withDebug.names.find(name)[0]!)!, origin }).map(({ name, place }) => `${name} ${"register" in place ? place.register : `stack+${place.stack}`}`);
   // The first register is for the result, and the large struct is on the stack.
   expect(registersOf("in_order", "user")).toEqual(["a 6", "skipped stack+0", "pair 2", "last 8"]);
-  expect(registersOf("in_order", "debugInfo")).toEqual(["a 6", "last 8"]); // it does not describe a pair of registers
+  expect(registersOf("in_order", "debugInfo")).toEqual(["a 6", "skipped stack+0", "last 8"]); // it does not describe a pair of registers
   // A struct with a float uses registers of both kinds, so what comes after it needs the debug information.
   expect(registersOf("not_known", "user")).toEqual(["a 7"]);
   expect(registersOf("not_known", "debugInfo")).toEqual(["a 7", "b 2"]);
