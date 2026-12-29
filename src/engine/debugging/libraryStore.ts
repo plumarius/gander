@@ -22,7 +22,7 @@ export class LibraryStore {
     const folder = join(this.folder, buildId ?? (await hashOf(bytes)));
     const file = join(folder, basename(path));
     await mkdir(folder, { recursive: true });
-    const part = `${file}.${process.pid}`; // another gander must not see half of it
+    const part = `${file}.${crypto.randomUUID()}`; // another run must not see half of it, and it can write the same one now
     await Bun.write(part, bytes);
     await rename(part, file);
     this.kept.set(path, file);

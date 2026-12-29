@@ -35,7 +35,10 @@ export async function findLibraryFunction(name: string, library: string | null, 
 /** Keeps a library that the process has, as `readFile` gives it, and gives its path. null: the server does not give it, or it is another file now. */
 export async function keepLibrary(module: CoreModule, files: ModuleFiles, store: LibraryStore, readFile: (path: string) => Promise<Uint8Array<ArrayBuffer> | null>): Promise<string | null> {
   const known = store.find(module);
-  if (known !== null) return known;
+  if (known !== null) {
+    if (!files.of(module)) await files.loadAgain(module); // another run kept it after this one looked
+    return known;
+  }
   const bytes = await readFile(module.path).catch(() => null);
   // The file on the disk can be newer than the one that the process has.
   if (!bytes || readLoadedFile(bytes)?.buildId !== module.buildId) return null;
