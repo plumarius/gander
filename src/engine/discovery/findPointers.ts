@@ -18,8 +18,8 @@ export interface Pointers {
 /** An image that the system never moves has no list of its pointers to code, so this looks for them. In the others there is nothing to find. */
 export function findPointers(code: Code, memory: Memory, stubs: StubFinder, image: Image): Pointers {
   if (!image.fixedAddress) return { likely: [], others: [] };
-  // Before the system writes the address of an import, its slot can lead back to the import stub.
-  const slots = new Set(image.imports.flatMap((entry) => entry.slots));
+  // Before the system writes the address of a function in a slot, the slot can lead back to the middle of its stub.
+  const slots = new Set([...image.imports.flatMap((entry) => entry.slots), ...image.choices.map(({ slot }) => slot)]);
   const likely = new Set<number>();
   const others = new Set<number>();
   for (const { address: start, source } of findDataParts(image)) {

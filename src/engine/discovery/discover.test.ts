@@ -279,6 +279,14 @@ test("a stub that only a pointer uses is a function, also without padding before
   expect(found.map(({ address, kind }) => [address, kind])).toEqual([[at(0), "code"], [at(16), "stub"], [at(22), "code"]]);
 });
 
+test("the slot of a function that another one chooses is not a pointer before the system writes it", () => {
+  // 0: ret; 16: ret, which chooses; 32: jmp [0x2008], and a nop that the slot goes to first
+  const choices: Image["choices"] = [{ slot: address(0x2008n), resolver: at(16) }];
+  const functionHints: Image["functionHints"] = [{ address: at(0), origin: "entry" }, { address: at(16), origin: "resolver" }];
+  const found = discover(`c3 ${"cc".repeat(15)} c3 ${"cc".repeat(15)} ff25e20f0000 6690 ff25da0f0000 6690`, { fixedAddress: true, choices, functionHints }, BigUint64Array.of(at(32), at(38)));
+  expect(found.map(({ address, kind }) => [address, kind])).toEqual([[at(0), "code"], [at(16), "code"], [at(32), "stub"]]);
+});
+
 test("a file that lists what pointers can reach has data at the other places where they go, except code that goes to a function", () => {
   // 0: lea rax, [32]; 7: ret; 81: jmp 48. Nothing goes to 80. The slot of the import first goes to 16, which loads the library.
   const hex = `488d0519000000 c3 ${"cc".repeat(8)} ${`c3 ${"cc".repeat(15)}`.repeat(4)} c3 ebdd`;
