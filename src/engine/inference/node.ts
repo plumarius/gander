@@ -17,6 +17,8 @@ export type Source =
   | { kind: "address"; base: Node; offset: number; index: Node | null; scaled: number | null }
   /** `of` times a fixed number, as in an index into a table. */
   | { kind: "times"; of: Node; by: bigint }
+  /** `xor eax, eax`, or what the code puts on the stack without a register. */
+  | { kind: "number"; value: bigint }
   /** One of several values, that come from different paths. */
   | { kind: "oneOf"; values: Set<Node> };
 
@@ -56,4 +58,17 @@ export const offsetOf = ({ source }: Node) => (source.kind === "stackAddress" ? 
 export function readGlobal({ memory, variables }: OpenImage, at: Address, width: number): Source {
   // The linker makes places with the address of a variable, so that the code of a library does not have it.
   return memory.hasPointer(at) && !memory.canChange(at) && variables.at(at) === null ? { kind: "globalAddress", at: memory.readPointer(at)! } : { kind: "global", at, width };
+}
+
+/** How many values to look at for one call. With many `if` before it there can be a lot of paths. */
+export const MAX_VALUES = 500;
+
+/** The values that come together in one, on all the paths. null: there are too many. */
+export function plainValues(node: Node): Node[] | null {
+  const seen = new Set([node]);
+  for (const { source } of seen) {
+    if (seen.size > MAX_VALUES) return null;
+    if (source.kind === "oneOf") for (const value of source.values) seen.add(value);
+  }
+  return [...seen].filter(({ source }) => source.kind !== "oneOf");
 }

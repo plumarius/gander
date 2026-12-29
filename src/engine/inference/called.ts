@@ -3,7 +3,7 @@ import { type Address, address, hex } from "../../shared/index.ts";
 import type { CodeFunction, SlotTarget } from "../discovery/function.ts";
 import type { OpenImage } from "../openImage.ts";
 import { canBeOfNext } from "../values/canBeOfNext.ts";
-import type { Node } from "./node.ts";
+import { MAX_VALUES, type Node, plainValues } from "./node.ts";
 import type { Step, ValueFlow } from "./valueFlow.ts";
 
 /** What a call can reach when its address comes from a register or from memory. */
@@ -20,8 +20,6 @@ export interface Called {
 
 /** A table of a real program has fewer entries. */
 const MAX_ENTRIES = 4096;
-/** How many values to look at for one call. With many `if` before it there can be a lot of paths. */
-const MAX_VALUES = 500;
 /** An index needs one or two multiplications. */
 const MAX_FACTORS = 8;
 const POINTER = 8n;
@@ -59,16 +57,6 @@ function together(found: readonly (Called | null)[]): Called | null {
   if (found.length === 0 || found.includes(null)) return null;
   const all = found as Called[];
   return { targets: withoutCopies(all.flatMap(({ targets }) => targets)), table: all.find(({ table }) => table !== null)?.table ?? null, canChange: all.some(({ canChange }) => canChange), canHaveMore: all.some(({ canHaveMore }) => canHaveMore) };
-}
-
-/** The values that come together in one, on all the paths. null: there are too many. */
-function plainValues(node: Node): Node[] | null {
-  const seen = new Set([node]);
-  for (const { source } of seen) {
-    if (seen.size > MAX_VALUES) return null;
-    if (source.kind === "oneOf") for (const value of source.values) seen.add(value);
-  }
-  return [...seen].filter(({ source }) => source.kind !== "oneOf");
 }
 
 /** Places in memory: one of `starts`, and from there also each `step` bytes. `origin`: the address that the code has as a number, which can be after the start. */

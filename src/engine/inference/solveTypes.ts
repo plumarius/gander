@@ -118,7 +118,7 @@ function targetOf(open: OpenImage, { source }: Node, variables: LocalVariables):
 
 function typeOf(open: OpenImage, { source }: Node, claimedPlaces: ReadonlyMap<number, Node>): Typed | null {
   switch (source.kind) {
-    case "unknown": case "stackAddress": case "globalAddress": case "times": return null;
+    case "unknown": case "number": case "stackAddress": case "globalAddress": case "times": return null;
     case "global": return typeIn(globalPart(open, source.at, source.width));
     case "stackSlot": return typeIn(stackPart(claimedPlaces, source.offset, POINTER_SIZE));
     case "load": return typeIn(pointedPart(source.base, source.offset, source.scaled, source.width));
@@ -134,7 +134,7 @@ function typeOf(open: OpenImage, { source }: Node, claimedPlaces: ReadonlyMap<nu
 /** Where the type of a value comes from, through the values that it was made of. */
 function provenanceOf({ source }: Node, claimedPlaces: ReadonlyMap<number, Node>): Provenance | null {
   switch (source.kind) {
-    case "unknown": case "stackAddress": case "globalAddress": case "global": case "times": return null;
+    case "unknown": case "number": case "stackAddress": case "globalAddress": case "global": case "times": return null;
     case "load": case "address": return source.base.provenance;
     case "stackSlot": return stackPart(claimedPlaces, source.offset, POINTER_SIZE)?.provenance ?? null;
     case "oneOf": return [...source.values].find(({ provenance }) => provenance !== null)?.provenance ?? null;
