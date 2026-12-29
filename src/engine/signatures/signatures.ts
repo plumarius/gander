@@ -85,7 +85,7 @@ export class Signatures {
   private describedImport(imported: Import): Signature | null {
     const { name } = imported;
     const found = this.libraries?.ofImport(imported);
-    if (found) return this.asSignature(found, name);
+    if (found) return this.asSignature(found, name.startsWith("#") ? imported.sourceName : name);
     const { headers, types } = this.declarations.described;
     const known = headers.get(name);
     return known ? { origin: "header", function: { ...known, name }, types: types! } : null;

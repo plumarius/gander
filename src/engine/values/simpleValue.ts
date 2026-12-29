@@ -1,5 +1,6 @@
 import type { DebugType } from "../../loaders/index.ts";
 import { decodeText } from "../listing/reference.ts";
+import { enumText } from "./enumText.ts";
 import { integerText } from "./integerText.ts";
 import { partsOf, type Shape, shapeOf, type Value } from "./shape.ts";
 import type { ValueSource, ValueText } from "./valueSource.ts";
@@ -21,7 +22,7 @@ export function describeSimple(source: ValueSource, value: Value): ValueText {
     case "enum": {
       const bits = value.bits?.count ?? size * 8;
       const found = readInteger(value, bytes);
-      const name = shape.values.find((entry) => BigInt.asUintN(bits, entry.value) === found)?.name;
+      const name = enumText(shape, found, bits);
       return name ? { kind: "symbol", text: name, to: null } : number(integerText(found));
     }
     case "number": return number(numberText(shape, value, bytes));

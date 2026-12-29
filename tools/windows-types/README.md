@@ -4,7 +4,7 @@
 same code as any program with DWARF, and uses it for the imports of a program for Windows:
 
 ```
-call     CreateFileW      ->      (arg1, 0x80000000, 1, 0, 3, 0x80, 0)
+call     CreateFileW      ->      (arg1, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0)
 ```
 
 To make it again, with zig 0.17 and git:
@@ -27,8 +27,13 @@ information in an ELF file. When two sources have the same name, the first one o
 
 - `metadata.ts` reads the tables of a `.winmd` (ECMA-335), and `declarations.ts` takes the functions and types for x64 from them.
 - `writeC.ts` writes them in C. The file of a function is its library, such as `kernel32.dll`, because C has no other place for it.
+- `namedConstants.ts` has the constants that the metadata gives no type, such as the ones of `NTSTATUS`, and which parameters of `ntdll.dll` take some.
+- `partsOfEnums.ts` divides an enum that has the options of several functions, so that each function has only its own.
 - `renamed.ts` gives another name to one that C does not take twice, such as a value of two enums, and puts the real one back in the result.
 - `toElf.ts` moves the debug information of the DLL into an ELF file.
 - `headers/` says which headers to read, and has what MinGW-w64 lacks for phnt.
+
+`numbers.ts` is another tool. It makes `src/loaders/pe/numberedNames.json`, with the names of the functions that programs import by their number, from
+[pefile](https://github.com/erocarrera/pefile) (MIT).
 
 The lines `nothing describes ...` are types of WinRT, which the metadata of Win32 only names.

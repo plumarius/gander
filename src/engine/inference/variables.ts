@@ -40,7 +40,7 @@ export class LocalVariables {
    * Without `at`, anywhere in the function. null: also when several have it, because variables of different
    * blocks can use the same place.
    */
-  onStack(offset: number, at: Address | null = null, width: Width = "address"): { variable: DebugVariable; start: number; path: string; type: Typed } | null {
+  onStack(offset: number, at: Address | null = null, width: Width = "address"): { variable: DebugVariable; start: number; path: string; type: Typed; isOneOfSeveral?: true } | null {
     const all = this.all.flatMap((variable) => variable.places.flatMap(({ range, place }) => {
       const start = this.offsetOf(place, range);
       if (start === null || variable.type === null || (at !== null && range && (at < range.start || at >= range.end))) return [];

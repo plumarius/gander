@@ -1,5 +1,6 @@
 import type { Condition, Instruction, Side } from "../../decoder/index.ts";
 import type { Address } from "../../shared/index.ts";
+import { enumText } from "../values/enumText.ts";
 import { type Expression, expressionText, named, numberText, takeBits } from "./expression.ts";
 import type { Expressions } from "./expressions.ts";
 import type { GraphBlock } from "./graph.ts";
@@ -54,10 +55,15 @@ function readCondition(condition: Condition, { address: from, instruction }: Pla
   /** `<` and the others look at the sign. */
   const signOf0 = OF_BITS[condition] && condition !== "equal" && condition !== "notEqual" ? "signed" : null;
   const against0 = (value: string | null, comparison: Comparison | undefined): JumpCondition | null => (value === null || !comparison ? null : { left: value, comparison, right: "0", sign: null });
-  const sideText = (side: Side, sign: JumpCondition["sign"]) => (side.kind === "number" ? comparedNumber(side.value, width, sign) : textOf(sideOf(side, from, at, width, sign, expressions)));
+  const valueOf = (side: Side, sign: JumpCondition["sign"]) => (side.kind === "number" ? null : sideOf(side, from, at, width, sign, expressions));
+  const sideText = (side: Side, sign: JumpCondition["sign"]) => (side.kind === "number" ? comparedNumber(side.value, width, sign) : textOf(valueOf(side, sign)));
+  /** `GetLastError() == ERROR_ACCESS_DENIED`: the type of the value has a name for the number. */
+  const nameOfNumber = (value: Expression | null, number: bigint, comparison: Comparison | undefined) =>
+    ((comparison === "==" || comparison === "!=") && value?.kind === "name" && value.enum && Number(value.enum.size) === width ? enumText(value.enum, number, width * 8) : null);
   const compared = (): JumpCondition | null => {
     const [comparison, sign] = AFTER_COMPARE[condition] ?? [];
-    const [a, b] = [sideText(left, sign ?? null), sideText(right, sign ?? null)];
+    const a = sideText(left, sign ?? null);
+    const b = (right.kind === "number" ? nameOfNumber(valueOf(left, null), right.value, comparison) : null) ?? sideText(right, sign ?? null);
     if (!comparison || a === null || b === null) return null;
     // The code read one place twice, and `u8[rbx] != u8[rbx]` would say that nothing can change it.
     if (a === b && !isConstant(a)) {
@@ -74,7 +80,9 @@ function readCondition(condition: Condition, { address: from, instruction }: Pla
     case "test": {
       const isAlone = left.kind === "register" && right.kind === "register" && left.register === right.register;
       const a = sideText(left, isAlone ? signOf0 : null);
-      if (isAlone) return against0(a, OF_BITS[condition]);
+      const comparison = OF_BITS[condition];
+      const name = isAlone ? nameOfNumber(valueOf(left, null), 0n, comparison) : null;
+      if (isAlone) return name && a !== null ? { left: a, comparison: comparison!, right: name, sign: null } : against0(a, comparison);
       if (signOf0) return null;
       const b = sideText(right, null);
       return against0(a === null || b === null ? null : `(${a} & ${b})`, OF_BITS[condition]);

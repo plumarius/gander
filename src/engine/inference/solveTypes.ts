@@ -148,7 +148,7 @@ function derivedTarget({ source }: Node): Typed | null {
 /** What an address inside of a record points to. null: the record does not say what it has there. */
 const targetIn = (part: Part | null) => (part && part.field?.record !== part.type ? typeIn(part) : null);
 
-const typeIn = (part: Part | null) => (part && !part.isOneOfSeveral ? part.type : null);
+export const typeIn = (part: Pick<Part, "type" | "isOneOfSeveral"> | null) => (part && !part.isOneOfSeveral ? part.type : null);
 
 /** The part of a record that an operand means, from the value of its base register. */
 export function pointedPart({ target }: Node, offset: number, scaled: number | null, width: Width): Part | null {
