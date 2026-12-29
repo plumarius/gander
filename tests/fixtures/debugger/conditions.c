@@ -142,7 +142,7 @@ int main(int count, char **words) {
       return 7;
     case 'k': // it ends in a bad way
       for (long i = 1; i <= 10; i++) hot(i, "end", i);
-      if (times == 0) abort();
+      if (times == 0) __builtin_trap(); // and not abort(), which leaves the number of the process in the registers
       raise(times);
       return 0;
     case 'l': // places in libc

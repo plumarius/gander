@@ -156,8 +156,8 @@ test.skipIf(!hasQemu)("a process that fork made counts from the start, and a pro
 }, 180_000);
 
 test.skipIf(!hasQemu)("the last stop has the counts, however the program ends", async () => {
-  const aborted = await runBoth({ words: "k 0", condition: "rdi==99" });
-  expect([aborted.stops.map(({ stopped }) => stopped), leftOut(aborted)]).toEqual([["SIGABRT", "SIGABRT ended it"], 10]);
+  const crashed = await runBoth({ words: "k 0", condition: "rdi==99" });
+  expect([crashed.stops.map(({ stopped }) => stopped), leftOut(crashed)]).toEqual([["SIGILL", "SIGILL ended it"], 10]);
   const library = await runBoth({ words: "l", at: ["libc:strtol"], condition: `text[rdi]=="12"` });
   expect([library.stops.filter(isAtPlace).length, leftOut(library)]).toEqual([3, 9]);
   const late = await run("QEMU", { words: "w", condition: "rdi==2", seconds: 2 });
