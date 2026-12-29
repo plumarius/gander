@@ -3,7 +3,7 @@ import type { Address } from "../../shared/index.ts";
 import type { Functions } from "../discovery/functions.ts";
 import type { KnownParts } from "../known/knownParts.ts";
 import type { Names } from "../names.ts";
-import { signatureText } from "../types/typeText.ts";
+import { signatureText, typeText } from "../types/typeText.ts";
 import type { DeclaredFunction, Declarations } from "../declarations/declarations.ts";
 import { findLibraryFunctions, type LibraryFunctions } from "./libraryFunctions.ts";
 import { type NameSignature, NameSignatures } from "./nameSignatures.ts";
@@ -105,11 +105,10 @@ export class Signatures {
 
   /** The one of a function of Windows, in the library that has it. */
   private ofOwn(start: Address): Signature | null {
-    for (const name of this.named.symbolsAt(start)) {
-      const found = this.libraries!.named(name);
-      if (found) return this.asSignature(found, this.names.ofFunction(start));
-    }
-    return null;
+    const [first, ...others] = this.named.symbolsAt(start).flatMap((name) => this.libraries!.named(name) ?? []);
+    // The linker can put functions with equal code at one address. The names of their parameters can be different.
+    const typesOf = ({ returns, parameters, variadic }: DebugFunction) => [returns, ...parameters.map(({ type }) => type)].map((type) => typeText(this.libraryTypes!.types, type)).concat(String(variadic)).join();
+    return first && others.every((other) => typesOf(other) === typesOf(first)) ? this.asSignature(first, this.names.ofFunction(start)) : null;
   }
 
   private asSignature(found: DebugFunction, shown: string): Signature {

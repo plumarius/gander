@@ -78,7 +78,7 @@ function restoreSaved(image: OpenImage, shelves: readonly Shelf[], cache: string
   };
 }
 
-const readLibraryTypes = ({ platform }: Image, folders: Folders) => (platform.system === "windows" ? readWindows(debugFile(folders.cache, "windows")) : readLibc());
+const readLibraryTypes = ({ platform }: Image, folders: Folders) => (platform.system === "windows" ? readWindows(async (bytes) => debugFile(folders.cache, await hashOf(bytes))) : readLibc());
 
 /** The libraries that come with gander, and the ones that the user taught it. */
 const openShelves = (folders: Folders) => [BASE, learnedFolder(folders)].flatMap((folder) => Shelf.open(folder) ?? []);

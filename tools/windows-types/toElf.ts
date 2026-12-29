@@ -3,6 +3,7 @@
  * so the compiler has to work for Windows, and it only writes PE files for it.
  */
 import { zstdCompressSync } from "node:zlib";
+import { restoreNames } from "./renamed.ts";
 
 const PROGBITS = 1, STRTAB = 3, NOBITS = 8, COMPRESSED = 0x800;
 
@@ -43,7 +44,7 @@ export function toElf(dll: Buffer): Buffer {
     header.writeUInt32LE(2, 0);
     header.writeBigUInt64LE(BigInt(bytes.length), 8);
     header.writeBigUInt64LE(1n, 16);
-    add(name, PROGBITS, COMPRESSED, 0n, Buffer.concat([header, zstdCompressSync(bytes, { params: { 100: 19 } })]));
+    add(name, PROGBITS, COMPRESSED, 0n, Buffer.concat([header, zstdCompressSync(name === ".debug_str" ? restoreNames(bytes) : bytes, { params: { 100: 19 } })]));
   }
   add(".shstrtab", STRTAB, 0, 0n, nameBytes);
 

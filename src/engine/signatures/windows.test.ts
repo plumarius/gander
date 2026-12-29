@@ -4,6 +4,7 @@ import { openDecoder } from "../../decoder/index.ts";
 import { type Import, loadImage, readDebugInfo } from "../../loaders/index.ts";
 import { describeValues } from "../inference/describeValues.ts";
 import { analyzeImage } from "../openImage.ts";
+import { findTypes } from "../types/findTypes.ts";
 import { findLibraryFunctions } from "./libraryFunctions.ts";
 import { readWindows } from "./windows.ts";
 
@@ -12,7 +13,9 @@ const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe/e
 const loaded = loadImage(bytes);
 if (loaded.kind !== "loaded") throw new Error(loaded.reason);
 const { image } = loaded;
-const open = analyzeImage(await openDecoder(), image, await readDebugInfo(image, bytes), bytes, { libraryTypes: types });
+const decoder = await openDecoder();
+const debug = await readDebugInfo(image, bytes);
+const open = analyzeImage(decoder, image, debug, bytes, { libraryTypes: types });
 
 const imported = (name: string, library: string): Import => ({ name, sourceName: name, kind: "function", optional: false, slots: [], from: { kind: "library", library } });
 
@@ -35,6 +38,9 @@ test("a function of a library that is not a part of Windows has no signature, al
   // An API set, a library with the functions of another one, the C library of a compiler, and other letters.
   for (const library of ["api-ms-win-core-file-l1-1-0.dll", "kernelbase.dll", "KERNEL32.dll"]) expect(ofImport(imported("CreateFileW", library))?.parameters).toHaveLength(7);
   expect(ofImport(imported("strlen", "msvcr120.dll"))?.name).toBe("strlen");
+  expect(ofImport(imported("connect", "WSOCK32.dll"))?.parameters).toHaveLength(3);
+  // tbs.dll and dsound.dll have different functions with this name.
+  expect(ofImport(imported("GetDeviceID", "tbs.dll"))).toBeNull();
 });
 
 test("a second name of a function has the signature of the first one", () => {
@@ -42,6 +48,23 @@ test("a second name of a function has the signature of the first one", () => {
   expect([named("_o_rand")?.name, named("_o_missing")]).toEqual(["rand", null]);
   // The headers of the kernel have only one of the two.
   for (const name of ["NtClose", "ZwClose"]) expect(named(name)?.parameters).toHaveLength(1);
+});
+
+test("the functions of C are the ones that the libraries export, and not the ones that the headers make of them", () => {
+  const { named } = findLibraryFunctions(image, types);
+  const namesOf = (name: string) => named(name)?.parameters.map(({ name }) => name);
+  expect(["swprintf", "time", "_time64"].map(namesOf)).toEqual([["Dest", "Format"], ["Time"], ["Time"]]);
+});
+
+test("a function with the names of two others has a signature only when both have the same", () => {
+  const symbol = image.symbols.find(({ name }) => name === "for_code")!;
+  const signatureWith = (...names: string[]) => {
+    const symbols = names.map((name) => ({ ...symbol, name }));
+    return analyzeImage(decoder, { ...image, ownName: "kernel32.dll", symbols }, debug, bytes, { libraryTypes: types }).signatures.textAt(symbol.address);
+  };
+  expect(signatureWith("CloseHandle")).toStartWith("BOOL ");
+  expect(signatureWith("CloseHandle", "FindClose")).toStartWith("BOOL ");
+  expect(signatureWith("CloseHandle", "CreateFileW")).toBeNull();
 });
 
 test("the functions of a library of Windows have their signatures inside of it, and the ones of another program do not", () => {
@@ -57,4 +80,9 @@ test("the types of Windows have the sizes that its compiler gives them", () => {
   }
   // IMAGE_FILE_HEADER needs 2-byte rules, and the fields of BITMAPFILEHEADER are not aligned.
   expect(["IMAGE_FILE_HEADER", "BITMAPFILEHEADER", "OVERLAPPED", "CONTEXT", "PROCESS_INFORMATION"].map((name) => sizes.get(name) ?? sizes.get(`_${name}`))).toEqual([20, 14, 32, 1232, 24]);
+});
+
+test("an enum has all its values, also the ones that another enum has", () => {
+  const [logon] = findTypes(types.types, "SECURITY_LOGON_TYPE").filter((type) => type.kind === "enum");
+  expect(logon?.values.slice(0, 3).map(({ name, value }) => [name, Number(value)])).toEqual([["UndefinedLogonType", 0], ["Interactive", 2], ["Network", 3]]);
 });

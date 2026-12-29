@@ -14,9 +14,10 @@ const output = process.argv[2]!;
 const headers = join(import.meta.dir, "headers.h");
 const folder = await mkdtemp(join(tmpdir(), "libc-types-"));
 try {
-  const { functions } = await readBodies(headers, FLAGS);
+  // The first name of each symbol counts: sched_yield, and not pthread_yield.
+  const functions = [...new Map((await readBodies(headers, FLAGS)).functions.toReversed().map((each) => [each.symbol, each])).values()];
   const source = join(folder, "libc.c");
-  await Bun.write(source, `#include "${headers}"\n#pragma clang diagnostic ignored "-Weverything"\n${functions.map(({ text }) => text).join("\n")}\n`);
+  await Bun.write(source, `#include "${headers}"\n#pragma clang diagnostic ignored "-Weverything"\n${functions.map((each) => each.write()).join("\n")}\n`);
   const object = join(folder, "libc.o");
   await run("zig", "cc", ...FLAGS, "-O0", "-g", "-fno-builtin", "-fno-sanitize=all", "-fno-asynchronous-unwind-tables", "-fvisibility=hidden", `-ffile-prefix-map=${folder}=/libc`, "-c", source, "-o", object);
   // Without the libraries that zig cc adds. What is left out is only the names of the bodies.

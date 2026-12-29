@@ -6,7 +6,7 @@ An import of a program for Windows has the signature that its library declares, 
 call     CreateFileW      (arg1, 0x80000000, 1, 0, 3, 0x80, 0)
 ```
 
-In 63 real files, 1% of the calls to imports had arguments before, and 88.7% have them now.
+In 63 real files, 1% of the calls to imports had arguments before, and 88.9% have them now.
 
 ## Rules
 
@@ -16,7 +16,7 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.7% hav
   MinGW-w64 has the C library. [How it is made](../../tools/windows-types/README.md).
 - **The name decides, when the library is a part of Windows.** Windows moves functions between its libraries: `CreateFileW` of `kernel32.dll` is
   in `kernelbase.dll`, and a program can import it from `api-ms-win-core-file-l1-1-0.dll`. So gander does not ask for the same library.
-  `CreateFileW` of `things.dll` gets nothing.
+  `CreateFileW` of `things.dll` gets nothing, and neither does `GetDeviceID`, which is another function in `tbs.dll` than in `dsound.dll`.
 - **A function has the types of its other name**: `_o_rand` is `rand`, and `ZwClose` is `NtClose`.
 - **Inside a library of Windows, its own functions have these signatures too**, by the names of its exports and of its PDB, which has no types for them.
 - **Only x86-64.** ARM64 needs its own file, because some types have another size there.
@@ -25,8 +25,8 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.7% hav
 
 - 5,149 of 5,204 structs have the size and the offsets of the headers of MinGW-w64. The others that we looked at are newer in the metadata, end in a field of any length, or are wrong in MinGW-w64.
 - 7,436 of 7,442 functions have the same parameters, and none has another number of them.
-- We looked at 1,665 functions inside 63 real files, at most 500 in each one. Of these, 47 are stubs of system calls, which always copy `rcx`. Of the others, only
-  `RtlCaptureContext2` reads a register that its signature does not have, because it saves all of them.
+- We looked at 1,602 functions inside 63 real files, at most 500 in each one. Of these, 47 are stubs of system calls, which always copy `rcx`. Of the others, only
+  `RtlCaptureContext` reads a register that its signature does not have, because it saves all of them.
 
 ## Considered options
 

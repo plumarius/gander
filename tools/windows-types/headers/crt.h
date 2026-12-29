@@ -35,6 +35,10 @@
 #include <wchar.h>
 #include <wctype.h>
 
+/* The headers give them the size of the text, and the functions that the libraries export have none. The real name comes back later: see renamed.ts. */
+int gander_renamed_0_swprintf(wchar_t *Dest, const wchar_t *Format, ...);
+int gander_renamed_0_vswprintf(wchar_t *Dest, const wchar_t *Format, va_list Args);
+
 /* What the compiler of Microsoft calls, and that no header announces. */
 struct _EXCEPTION_RECORD; struct _EXCEPTION_POINTERS; struct _CONTEXT; struct _DISPATCHER_CONTEXT;
 int __C_specific_handler(struct _EXCEPTION_RECORD *ExceptionRecord, void *EstablisherFrame, struct _CONTEXT *ContextRecord, struct _DISPATCHER_CONTEXT *DispatcherContext);

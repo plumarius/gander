@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { readBodies, run } from "../libc-types/bodies.ts";
 import { Declarations } from "./declarations.ts";
 import { Metadata } from "./metadata.ts";
+import { renamed } from "./renamed.ts";
 import { toElf } from "./toElf.ts";
 import { CWriter } from "./writeC.ts";
 
@@ -26,9 +27,10 @@ const FLAGS = [...TARGET, "-O0", "-g", "-gdwarf-4", "-fno-builtin", "-fno-saniti
 
 /**
  * `_freea` has a body also with another name, clang and the header do not agree about `_getdllprocaddr`, `c_assert` is a check of the headers,
- * the code of the function with a long name reads three arguments and phnt gives it one, and Windows does not have the others.
+ * the code of the function with a long name reads three arguments and phnt gives it one, `wcstok` has two parameters in msvcrt.dll and three in
+ * ucrtbase.dll, crt.h has the other two of `wchar_t`, and Windows does not have the others.
  */
-const LEFT_OUT = new Set(["_freea", "NtUserSetAdditionalForegroundBoostProcesses", "_getdllprocaddr", "c_assert", "tdelete", "tfind", "tsearch", "twalk"]);
+const LEFT_OUT = new Set(["_freea", "NtUserSetAdditionalForegroundBoostProcesses", "_getdllprocaddr", "c_assert", "swprintf", "tdelete", "tfind", "tsearch", "twalk", "vswprintf", "wcstok"]);
 
 const output = process.argv[2]!;
 const headers = join(import.meta.dir, "headers");
@@ -66,7 +68,7 @@ try {
     await Bun.write(join(folder, `${name}.c`), [
       ...hidden.map((each) => `#define ${each} hidden_${each}`), `#include "${header}"`, ...hidden.map((each) => `#undef ${each}`),
       // What clang calls it in the functions that it knows, such as strlen.
-      "typedef size_t __size_t;", "#pragma clang diagnostic ignored \"-Weverything\"", ...fresh.map(({ text }) => text.replace("\n", `\n#line 1 "${library}"\n`)), "",
+      "typedef size_t __size_t;", "#pragma clang diagnostic ignored \"-Weverything\"", ...fresh.map((each) => each.write(each.symbol === each.name || inlined.has(each.name) ? each.name : renamed(each.name)).replace("\n", `\n#line 1 "${library}"\n`)), "",
     ].join("\n"));
     jobs.push(compile(name, ...flags));
     console.log(`${name}: ${fresh.length} functions`);

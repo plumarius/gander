@@ -1,4 +1,5 @@
 import type { CType, Declarations, Definition, Field, Prototype } from "./declarations.ts";
+import { renamed } from "./renamed.ts";
 
 const KEYWORDS = new Set(["auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "bool", "true", "false", "nullptr", "constexpr", "typeof", "alignas", "alignof", "asm", "thread_local", "static_assert", "wchar_t"]);
 
@@ -26,15 +27,17 @@ export class CWriter {
 
   write(): string {
     for (const source of this.sources) for (const name of source.byName.keys()) this.needType(name, true);
+    const byName = Map.groupBy(this.sources.flatMap(({ functions }) => functions), ({ name }) => name);
     for (const source of this.sources) for (const { name, library, prototype } of source.functions) {
       if (!/^[A-Za-z_]\w*$/.test(name) || this.functions.has(name)) continue;
-      if (this.ownerOf(name) || this.enumerators.has(name)) {
-        this.problems.push(`${name} is a type and a function`);
+      this.functions.add(name);
+      // Only the name would decide which one a program imports, as with `GetDeviceID` of tbs.dll and dsound.dll.
+      if (byName.get(name)!.some((other) => other.library.toLowerCase() !== library.toLowerCase() && other.prototype.parameters.length !== prototype.parameters.length)) {
+        this.problems.push(`${name} is different in two libraries`);
         continue;
       }
-      this.functions.add(name);
       // The file of a function is its library.
-      this.bodies.push(`#line 1 "${library.toLowerCase()}"\n${this.signature(prototype, name, source)} { for (;;); }`);
+      this.bodies.push(`#line 1 "${library.toLowerCase()}"\n${this.signature(prototype, this.ownerOf(name) || this.enumerators.has(name) ? renamed(name) : name, source)} { for (;;); }`);
     }
     return [`typedef __WCHAR_TYPE__ wchar_t;`, `#line 1 "windows.h"`, ...this.announced, ...this.types, ...this.bodies, ""].join("\n");
   }
@@ -77,11 +80,13 @@ export class CWriter {
       case "alias": return `typedef ${this.declare(definition.of, name, source, false)};`;
       case "callback": return `typedef ${this.signature(definition.prototype, `(*${name})`, source)};`;
       case "enum": {
-        // C has one place for the names of all enums.
-        const values = definition.values.filter((entry) => !this.enumerators.has(entry.name) && !this.ownerOf(entry.name));
-        for (const entry of values) this.enumerators.add(entry.name);
+        const values = definition.values.map((entry) => {
+          const isTaken = this.enumerators.has(entry.name) || this.ownerOf(entry.name);
+          this.enumerators.add(entry.name);
+          return `${isTaken ? renamed(entry.name) : entry.name} = ${literal(entry.value)}`;
+        });
         const base = this.declare(definition.base, "", source, true);
-        return values.length === 0 ? `typedef ${base} ${name};` : `typedef enum ${name} : ${base} { ${values.map((entry) => `${entry.name} = ${literal(entry.value)}`).join(", ")} } ${name};`;
+        return values.length === 0 ? `typedef ${base} ${name};` : `typedef enum ${name} : ${base} { ${values.join(", ")} } ${name};`;
       }
       case "record": return packed(definition.pack, `${this.record(definition, name, source)};`);
       case "interface": {
