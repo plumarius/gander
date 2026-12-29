@@ -25,9 +25,13 @@ export class NameSignatures {
     this.symbols = new Map([...Map.groupBy(functions, ({ address }) => address)].map(([address, same]) => [address, same.map(({ name }) => name)]));
   }
 
+  symbolsAt(start: Address): readonly string[] {
+    return this.symbols.get(start) ?? [];
+  }
+
   /** null: no name says it, or they do not all say the same. The linker can put functions with equal code at one address. */
   at(start: Address): NameSignature | null {
-    const [first, ...others] = this.symbols.get(start) ?? [];
+    const [first, ...others] = this.symbolsAt(start);
     const found = first === undefined ? null : this.of(first);
     return found && others.every((other) => isSame(this.of(other), found)) ? found : null;
   }

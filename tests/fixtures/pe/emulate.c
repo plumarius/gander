@@ -23,6 +23,7 @@ IMPORT int _snprintf(char *to, word room, const char *format, ...);
 IMPORT int strcpy_s(char *to, word room, const char *from);
 IMPORT int memmove_s(void *to, word room, const void *from, word size);
 IMPORT int *_errno(void);
+IMPORT void *CreateFileW(const wide *name, unsigned access, unsigned share, void *security, unsigned how, unsigned flags, void *like);
 
 int _fltused, seen;
 unsigned _tls_index;
@@ -88,3 +89,5 @@ EXPORT int error_after_printf(void) { return *_errno() = 0, printf("%d\n", 5), *
 void __chkstk(void);
 __asm__(".globl __chkstk\n__chkstk: pushq %rcx\nmovq %gs:16, %rcx\ncmpq %rcx, %rsp\nja 1f\nint3\n1: popq %rcx\nret");
 EXPORT int large_frame(int at) { volatile char all[8000]; all[at] = 7; return all[at]; }
+/* Three of the arguments are on the stack. */
+EXPORT void *open_file(const wide *name) { return CreateFileW(name, 0x80000000, 1, 0, 3, 0x80, 0); }

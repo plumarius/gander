@@ -14,7 +14,7 @@ async function open(name: string): Promise<OpenImage> {
   const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf", name)).bytes();
   const loaded = loadImage(bytes);
   if (loaded.kind !== "loaded") throw new Error(loaded.reason);
-  return analyzeImage(decoder, loaded.image, await readDebugInfo(loaded.image, bytes), bytes, { libc });
+  return analyzeImage(decoder, loaded.image, await readDebugInfo(loaded.image, bytes), bytes, { libraryTypes: libc });
 }
 
 // Built from conditions.s and network.c.

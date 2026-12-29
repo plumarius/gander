@@ -14,9 +14,9 @@ if (loaded.kind !== "loaded") throw new Error(loaded.reason);
 const debug = await readDebugInfo(loaded.image, bytes);
 const decoder = await openDecoder();
 const libc = await readLibc();
-const withDebug = analyzeImage(decoder, loaded.image, debug, bytes, { libc });
+const withDebug = analyzeImage(decoder, loaded.image, debug, bytes, { libraryTypes: libc });
 /** The same program without debug information, so gander only knows what libc says. */
-const stripped = analyzeImage(decoder, loaded.image, { ...debug, functions: [], globals: [] }, bytes, { libc });
+const stripped = analyzeImage(decoder, loaded.image, { ...debug, functions: [], globals: [] }, bytes, { libraryTypes: libc });
 
 /** What the instructions of a function mean, in the order of the code: `parameter = operand`. */
 function meaningsOf(open: OpenImage, name: string): string[] {

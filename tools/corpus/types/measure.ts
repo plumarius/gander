@@ -43,9 +43,9 @@ export async function measureTypes(path: string): Promise<Measure | null> {
   if (debug.functions.length === 0) return null;
   const decoder = await openDecoder();
   const libc = await readLibc();
-  const all = analyzeImage(decoder, image, debug, loaded.bytes, { libc });
+  const all = analyzeImage(decoder, image, debug, loaded.bytes, { libraryTypes: libc });
   const plain = { ...image, debugSections: [] };
-  const withoutDebug = analyzeImage(decoder, plain, await readDebugInfo(plain, loaded.bytes), loaded.bytes, { libc });
+  const withoutDebug = analyzeImage(decoder, plain, await readDebugInfo(plain, loaded.bytes), loaded.bytes, { libraryTypes: libc });
 
   const result: Measure = { pointers: 0, withoutLocals: { typed: 0, firstPart: 0, wrong: 0 }, withoutDebug: { typed: 0, firstPart: 0, wrong: 0 }, problems: [] };
   for (const entry of all.functions) {

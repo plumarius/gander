@@ -286,3 +286,10 @@ test("a text chooses symbols and imports", async () => {
   expect(new Set((await rowsOf("symbols", methods, "gfx::shape::TITLE")).map(({ name }) => name))).toEqual(new Set(["_ZN3gfx5Shape5titleERKS0_", "_ZNK3gfx5Shape5titleEv"])); // in two tables
   expect((await rowsOf("imports", join(FIXTURES, "debugger/heap"), "strcasecmp")).map(({ name }) => name)).toEqual(["strcasecmp"]);
 });
+
+test("a struct has its members with their places, and an alias with the same name is left out", async () => {
+  const { out } = await gander("type", join(import.meta.dir, "../../tests/fixtures/pe/emulate.dll"), "PROCESS_INFORMATION", "--json");
+  expect(JSON.parse(out).answer.map(({ definition, offset, name }: Record<string, string>) => [definition, offset, name])).toEqual([
+    [undefined, "0x0", "hProcess"], [undefined, "0x8", "hThread"], [undefined, "0x10", "dwProcessId"], [undefined, "0x14", "dwThreadId"],
+  ]);
+});
