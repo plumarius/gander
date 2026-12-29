@@ -54,9 +54,10 @@ function skipPadding(code: Code, from: number, end: number): number {
   let at = from;
   while (at < end) {
     const bytes = code.bytes(at, MAX_INSTRUCTION);
-    if (PADDING.has(bytes[0]!)) at++;
-    else if (LONG_NOP.test(bytes.toHex())) at += code.block(at)[0]!.size;
-    else break;
+    // Bytes that only start like a nop, such as the last ones of a file that was cut, are not an instruction and have no size.
+    const size = PADDING.has(bytes[0]!) ? 1 : LONG_NOP.test(bytes.toHex()) ? code.block(at)[0]!.size : 0;
+    if (size === 0) break;
+    at += size;
   }
   return at;
 }

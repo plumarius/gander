@@ -20,6 +20,10 @@ test("a function that nothing calls is found after the padding", () => {
   expect(startsOf(["c3 662e0f1f840000000000 0f1f440000", "c3"])).toEqual([0, 16]);
 });
 
+test("a nop that the end of the code cuts does not stop the analysis", () => {
+  expect(discover("c3 0f1f").map(({ address }) => address)).toEqual([at(0)]);
+});
+
 test("what a function that nothing calls leads to is found too", () => {
   // The function at 36 is not aligned. 16: call 36, or lea rax, [36]
   expect(startsOf(["c3", "e80f000000 c3", "cccccccc c3"])).toEqual([0, 16, 36]);
