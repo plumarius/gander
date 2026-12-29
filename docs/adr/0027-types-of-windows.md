@@ -28,6 +28,7 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.9% hav
   `KEY_READ | KEY_WOW64_64KEY`.
 - **Each function has only the names that it takes.** The metadata puts the options of several functions in one enum, so `0x1f0003` was `EVENT_ALL_ACCESS` for `OpenSemaphoreW` too.
   `partsOfEnums.ts` divides those enums by function. `SetConsoleMode` gets a keyboard or a screen, and nothing says which one, so 7 stays a number.
+  One case is left: `0x20000` is `WS_GROUP` for a button and `WS_MINIMIZEBOX` for a window, and gander says `WS_GROUP` when the style is not all of `WS_OVERLAPPEDWINDOW`.
 - **No name is better than a wrong one.** Each interface gives its own meaning to an `HRESULT` such as `0x80040201`, so only the codes of COM have a name there. From
   `0x10000` to `0x100000`, the last options of `CreateFile` have several names for one number, so they have none.
 - **A function that a program imports by its number has its name** for `oleaut32.dll`, `ws2_32.dll` and `wsock32.dll`: `#6` is `SysFreeString`. Only the numbers that two versions of Windows
@@ -41,9 +42,9 @@ In 63 real files, 1% of the calls to imports had arguments before, and 88.9% hav
 - We looked at 1,602 functions inside 63 real files, at most 500 in each one. Of these, 47 are stubs of system calls, which always copy `rcx`. Of the others, only
   `RtlCaptureContext` reads a register that its signature does not have, because it saves all of them.
 
-- Of 24,789 constants that the headers of MinGW-w64 have too, 24,727 have the same value. We looked at the others: they are limits that grow with each version of Windows, or have two
+- Of 24,790 constants that the headers of MinGW-w64 have too, 24,728 have the same value. We looked at the others: they are limits that grow with each version of Windows, or have two
   values in the headers. Two groups were wrong in the metadata, and `namedConstants.ts` corrects them. The documentation of Microsoft gives the value of 2,666 names, and all are the same.
-- We compiled 26 programs with about 54,000 random calls and conditions, at five levels of optimization. gander gave no name with another value.
+- We compiled 32 programs with about 67,000 random calls and conditions, at five levels of optimization. gander gave no name with another value.
 
 - In 63 real files, the calls give 2,428 numbers to parameters with an enum, and 2,238 (92%) have a name. In conditions, 750 numbers have one.
 

@@ -15,6 +15,7 @@ test("a number that is not in a list of choices is not two of them", () => {
   expect(textsOf({ A: 0n, B: 1n, C: 2n }, 3n)).toEqual([null]);
   expect(textsOf({ A: 0n, B: 1n, C: 2n, D: 3n, E: 4n }, 5n)).toEqual([null]);
   expect(textsOf({ A: 1n, B: 2n, C: 3n, D: 4n, E: 5n, F: 6n, G: 7n, H: 8n }, 9n)).toEqual([null]);
+  expect(textsOf({ IDLE: 1n, RUN: 8n, DONE: 13n }, 9n)).toEqual([null]);
   expect(textsOf({ STOP: 0x10n, ASK: 0x20n, WARN: 0x30n, TELL: 0x40n, TOP: 0x1000n }, 0x50n, 0x1040n)).toEqual([null, "TELL | TOP"]);
 });
 

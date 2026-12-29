@@ -12,9 +12,7 @@ export function enumText({ values }: EnumType, value: bigint, bits: number): str
   // As in KEY_READ | KEY_WOW64_64KEY. It has to agree with every choice that it has.
   const fitting = summaries.filter((value) => (value & ~wanted) === 0n && groups.every((group) => (value & group) === 0n || (value & group) === (wanted & group)));
   for (let best = widest(fitting, left); countBits(best & left) > 1; best = widest(fitting, left)) {
-    const name = all.find((entry) => entry.value === best)?.name;
-    if (!name) return null;
-    names.push(name);
+    names.push(all.find((entry) => entry.value === best)!.name!);
     left &= ~best;
   }
   for (const group of groups) {
@@ -59,10 +57,10 @@ function readOptions(values: readonly bigint[]): { groups: bigint[]; summaries: 
   return { groups: groups.sort((a, b) => (a < b ? -1 : 1)), summaries };
 }
 
-/** One such as FILE_ALL_ACCESS only joins options that have their own names. The bits of a choice are next to each other, so two options and a bit far from them are a summary too. */
+/** One such as FILE_ALL_ACCESS only joins options that have their own names. A choice is a small number, so two options and a bit far from them, as in KEY_WRITE, are a summary too. */
 function isSummary(value: bigint, singles: readonly bigint[]): boolean {
   const inside = singles.filter((single) => (single & value) !== 0n).length;
-  const hasGap = ((value + (value & -value)) & value) !== 0n;
+  const hasGap = /10{8,}1/.test(value.toString(2));
   return countBits(value) > 2 && (inside > 2 || (inside === 2 && hasGap));
 }
 

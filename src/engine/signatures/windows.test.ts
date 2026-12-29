@@ -113,6 +113,8 @@ test("each function has only the names that it takes, where Windows gives one nu
   expect(["OpenEventW", "OpenSemaphoreW", "OpenWaitableTimerW"].map((name) => textFor(name, 0, 0x1f0003n))).toEqual(["EVENT_ALL_ACCESS", "SEMAPHORE_ALL_ACCESS", "TIMER_ALL_ACCESS"]);
   expect([textFor("CreateFileMappingW", 2, 0x88000004n), textFor("VirtualAlloc", 3, 0x40000040n)]).toEqual(["PAGE_READWRITE | SEC_COMMIT | SEC_LARGE_PAGES", "PAGE_EXECUTE_READWRITE | PAGE_TARGETS_INVALID"]);
   expect([textFor("PFXImportCertStore", 2, 0x8001n), textFor("NCryptSignHash", 7, 8n), textFor("AppendMenuW", 1, 0n)]).toEqual(["CRYPT_EXPORTABLE | PKCS12_NO_PERSIST_KEY", "NCRYPT_PAD_PSS_FLAG", "MF_STRING"]);
+  expect([textFor("NtMapViewOfSection", 8, 0x400000n), textFor("NCryptSetProperty", 4, 8n), textFor("CreateWindowExW", 3, 0x50010001n)]).toEqual([null, null, null]);
+  expect(textFor("OpenProcessToken", 1, 0x28n)).toBe("TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY");
   // The keyboard has other names for 1, 2 and 4 than the screen.
   expect(textFor("SetConsoleMode", 1, 7n)).toBeNull();
   expect([textFor("OpenProcess", 0, 0x101000n), textFor("RegOpenKeyExW", 3, 0x20119n), textFor("VirtualAlloc", 2, 0x103000n)]).toEqual(["PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE", "KEY_READ | KEY_WOW64_64KEY", "MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN"]);

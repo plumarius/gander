@@ -50,17 +50,19 @@ export function correctEnum(name: string, values: readonly Constant[], sources: 
   if (name === "FILE_FLAGS_AND_ATTRIBUTES") return values.filter((entry) => !entry.name.startsWith("PIPE_") && !(entry.value === 0n || (entry.value >= 0x10000n && entry.value <= 0x1f0000n)));
   if (name === "FILE_ACCESS_RIGHTS") return [...values, ...sources.flatMap((source) => source.constantFields()).filter((entry) => /^GENERIC_(?:READ|WRITE|EXECUTE|ALL)$/.test(entry.name)).filter((entry, i, all) => all.findIndex(({ name }) => name === entry.name) === i)];
   const constants = Object.hasOwn(ALSO, name) ? sources.flatMap((source) => source.constantFields()).filter((entry) => ALSO[name]!.test(entry.name)) : [];
-  const all = new Map([...values, ...constants].map((entry): [string, Constant] => [entry.name, { name: realName(entry.name), value: VALUES[entry.name] ?? entry.value }]));
+  const all = new Map([...values, ...constants].filter((entry) => !NO_OPTIONS.has(entry.name)).map((entry): [string, Constant] => [entry.name, { name: realName(entry.name), value: VALUES[entry.name] ?? entry.value }]));
   return inOrder([...all.values(), ...(Object.hasOwn(NEWER, name) ? NEWER[name]! : [])]);
 }
 
 /** Options that the documentation gives to parameters of these enums, and that the metadata leaves as plain constants. */
 const ALSO: Record<string, RegExp> = {
-  CERT_STRING_TYPE: /^CERT_NAME_STR_\w+_FLAG$/, CRYPT_KEY_PARAM_ID: /^KP_/, CRYPT_STRING: /^CRYPT_STRING_(?:NOCR|NOCRLF|BASE64URI)$/, ENUM_SERVICE_TYPE: /^SERVICE_(?:INTERACTIVE_PROCESS|NO_CHANGE)$/,
-  EVENT_TRACE_CONTROL: /^EVENT_TRACE_CONTROL_INCREMENT_FILE$/, FORMAT_MESSAGE_OPTIONS: /^FORMAT_MESSAGE_MAX_WIDTH_MASK$/, FTP_FLAGS: /^INTERNET_FLAG_(?:HYPERLINK|NEED_FILE|RELOAD|RESYNCHRONIZE)$/,
+  CERT_STRING_TYPE: /^CERT_NAME_STR_\w+_FLAG$/, CRYPT_KEY_FLAGS: /^PKCS12_(?:ONLY_CERTIFICATES|VIRTUAL_ISOLATION_KEY)$/, CRYPT_KEY_PARAM_ID: /^KP_/, CRYPT_STRING: /^CRYPT_STRING_(?:NOCR|NOCRLF|BASE64URI)$/, ENUM_SERVICE_TYPE: /^SERVICE_(?:INTERACTIVE_PROCESS|NO_CHANGE)$/,
+  EVENT_TRACE_CONTROL: /^EVENT_TRACE_CONTROL_INCREMENT_FILE$/, FORMAT_MESSAGE_OPTIONS: /^FORMAT_MESSAGE_MAX_WIDTH_MASK$/, NCRYPT_FLAGS: /^NCRYPT_(?:DO_NOT_FINALIZE|EXPORT_LEGACY)_FLAG$/, FTP_FLAGS: /^INTERNET_FLAG_(?:HYPERLINK|NEED_FILE|RELOAD|RESYNCHRONIZE)$/,
   GLOBAL_ALLOC_FLAGS: /^GMEM_(?:DDESHARE|DISCARDABLE|NOCOMPACT|NODISCARD|NOTIFY)$/, LOCAL_ALLOC_FLAGS: /^LMEM_(?:DISCARDABLE|NOCOMPACT|NODISCARD)$/, READ_EVENT_LOG_READ_FLAGS: /^EVENTLOG_(?:FORWARDS|BACKWARDS)_READ$/,
   SERVICE_ERROR: /^SERVICE_NO_CHANGE$/, SERVICE_START_TYPE: /^SERVICE_NO_CHANGE$/, VIRTUAL_ALLOCATION_TYPE: /^MEM_(?:PHYSICAL|TOP_DOWN|WRITE_WATCH)$/, VIRTUAL_FREE_TYPE: /^MEM_COALESCE_PLACEHOLDERS$/,
 };
+/** The handles of a token are no rights and make its rights look like a list, and only WINDOWINFO has WS_ACTIVECAPTION. */
+const NO_OPTIONS = new Set(["TOKEN_ACCESS_PSEUDO_HANDLE", "TOKEN_ACCESS_PSEUDO_HANDLE_WIN8", "WS_ACTIVECAPTION"]);
 /** Values that are wrong in the metadata, by the headers of the SDK. */
 const VALUES: Record<string, bigint> = { ACCESS_ALL: 0x7fn, MDMSPKR_OFF: 0n, MDMSPKR_DIAL: 1n, MDMSPKR_ON: 2n, MDMSPKR_CALLSETUP: 3n };
 /** The metadata puts the kind of the object before the rights that every object has: `PROCESS_SYNCHRONIZE` is `SYNCHRONIZE` for programs. */
