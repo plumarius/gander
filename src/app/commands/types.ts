@@ -14,11 +14,11 @@ export const typeCommands: Record<string, CodeCommand> = {
   },
   type: {
     needs: "code",
-    summary: "What a declared type, or one of the program or of libc, has inside, and where",
+    summary: "What a declared type, or one of the program, of libc or of Windows, has inside, and where",
     args: "<name>",
-    run: ({ debug, libc, declarations }, [name]) => {
+    run: ({ debug, libraryTypes, declarations }, [name]) => {
       // What the user says first, and then the program, because it can be for another version of libc.
-      const types = [...(declarations.types ? [declarations.types] : []), debug.types, ...(libc ? [libc.types] : [])].find((types) => findTypes(types, name!).length > 0);
+      const types = [...(declarations.types ? [declarations.types] : []), debug.types, ...(libraryTypes ? [libraryTypes.types] : [])].find((types) => findTypes(types, name!).length > 0);
       if (!types) return { problem: `there is no type ${name}` };
       const found = findTypes(types, name!);
       // `findTypes` gives one of these only when the image has nothing better.

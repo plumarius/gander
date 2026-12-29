@@ -27,7 +27,7 @@ function declare(...names: string[]) {
 function declareBy(by: "user" | "agent", names: readonly string[], more: readonly string[] = [], symbols: Record<string, string> = {}) {
   const image = loaded.kind === "loaded" ? loaded.image : null!;
   const named = Object.entries(symbols).map(([name, symbol]) => ({ ...image.symbols.find(({ kind }) => kind === "function")!, address: startOf(name), name: symbol, sourceName: name }));
-  const open = analyzeImage(decoder, { ...image, symbols: [...image.symbols.filter(({ address }) => !named.some((each) => each.address === address)), ...named] }, { ...debug, functions: [], globals: [] }, bytes, { libc });
+  const open = analyzeImage(decoder, { ...image, symbols: [...image.symbols.filter(({ address }) => !named.some((each) => each.address === address)), ...named] }, { ...debug, functions: [], globals: [] }, bytes, { libraryTypes: libc });
   const functions = [...names.map((name) => [name, by] as const), ...more.map((name) => [name, "user"] as const)]
     .map(([name, by]) => [startOf(name), { by, function: debug.functions.find((entry) => entry.name === name)! }] as const);
   open.declarations.replace(names.join(), { functions: new Map(functions), headers: new Map(), types: debug.types, written: new Set() });

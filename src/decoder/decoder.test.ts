@@ -118,6 +118,14 @@ test("the instructions that move the stack and use memory say how", () => {
   ]);
 });
 
+test("an instruction that always gives the same number stores it", () => {
+  // and dword [rsp+0x20], 0; or qword [rsp+0x28], -1; and dword [rsp+0x20], 1; or dword [rsp+0x20], 0
+  const at = (displacement: bigint) => ({ base: 4, index: null, scale: 1, displacement });
+  expect(load("8364242000 48834c2428ff 8364242001 834c242000").block(0).map(({ operation }) => operation)).toEqual([
+    { kind: "store", at: at(0x20n), from: null, number: 0n, width: 4 }, { kind: "store", at: at(0x28n), from: null, number: -1n, width: 8 }, { kind: "other" }, { kind: "other" },
+  ]);
+});
+
 test("a push says which number it has", () => {
   // push 0x402010; push -1; push qword [rax]; push qword fs:[0x28]
   expect(load("6810204000 6aff ff30 64ff342528000000").block(0).map(({ operation }) => operation)).toEqual([0x402010n, -1n, null, null].map((number) => ({ kind: "push", from: null, number })));

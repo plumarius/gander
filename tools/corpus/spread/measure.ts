@@ -45,9 +45,9 @@ export async function measureSpread(path: string): Promise<SpreadMeasure | null>
   if (debug.functions.length === 0) return null;
   const decoder = await openDecoder();
   const libc = await readLibc();
-  const all = analyzeImage(decoder, image, debug, loaded.bytes, { libc });
+  const all = analyzeImage(decoder, image, debug, loaded.bytes, { libraryTypes: libc });
   const plain = { ...image, debugSections: [] };
-  const open = analyzeImage(decoder, plain, await readDebugInfo(plain, loaded.bytes), loaded.bytes, { libc });
+  const open = analyzeImage(decoder, plain, await readDebugInfo(plain, loaded.bytes), loaded.bytes, { libraryTypes: libc });
 
   const real = findPointers();
   const uses = new Map<string, number>();

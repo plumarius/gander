@@ -1,4 +1,5 @@
 import { openDecoder } from "../../decoder/index.ts";
+import type { Image } from "../../loaders/index.ts";
 import type { Diagnostic } from "../../shared/index.ts";
 import { analysisOf, type OpenImage, openImage, restoreAnalysis } from "../openImage.ts";
 import { readAnalysis, writeAnalysis } from "./analysisFile.ts";
@@ -9,6 +10,7 @@ import { Edits } from "../edits/edits.ts";
 import { editsOf, type Project, whyOutside } from "../project/project.ts";
 import { learnedFolder, BASE, Shelf } from "../known/shelf.ts";
 import { readLibc } from "../signatures/libc.ts";
+import { readWindows } from "../signatures/windows.ts";
 import { editsOutside, type Folders } from "./folders.ts";
 import { hashOf } from "./hash.ts";
 import { cacheKey, loadFile } from "./loadFile.ts";
@@ -47,7 +49,7 @@ export async function openFile(path: string, folders: Folders, project: Project 
   const saved = loaded.bytes === bytes ? { alone: debugFile(folders.cache, hash), whole: debugFile(folders.cache, `${hash}.split`) } : null;
   const debug = await readAllDebugInfo(path, loaded.image, loaded.bytes, saved);
   const decoder = await openDecoder();
-  const outside = { edits: openEdits(path, hash, folders, project), libc: await readLibc(), shelves: openShelves(folders) };
+  const outside = { edits: openEdits(path, hash, folders, project), libraryTypes: await readLibraryTypes(loaded.image, folders), shelves: openShelves(folders) };
   const key = await cacheKey(hash, loaded.pdb);
   const open = () => restoreSaved(openImage(decoder, loaded.image, debug, loaded.bytes, outside), outside.shelves, folders.cache, key);
   return { hash, diagnostics: [...loaded.image.diagnostics, ...debug.diagnostics], ...open(), openAgain: open };
@@ -75,6 +77,8 @@ function restoreSaved(image: OpenImage, shelves: readonly Shelf[], cache: string
     }),
   };
 }
+
+const readLibraryTypes = ({ platform }: Image, folders: Folders) => (platform.system === "windows" ? readWindows(debugFile(folders.cache, "windows")) : readLibc());
 
 /** The libraries that come with gander, and the ones that the user taught it. */
 const openShelves = (folders: Folders) => [BASE, learnedFolder(folders)].flatMap((folder) => Shelf.open(folder) ?? []);

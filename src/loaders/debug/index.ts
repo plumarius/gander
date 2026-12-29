@@ -16,8 +16,8 @@ const NO_TYPES: TypeTable = { ids: [], get: () => { throw new Error("there are n
 /** More than this does not fit in the memory of the reader. */
 const MAX_SIZE = 3n * 2n ** 30n;
 
-/** The reader takes less than half a second for less than this. */
-const MIN_SAVED = 2n ** 25n;
+/** The reader takes less than a third of a second for less than this. */
+const MIN_SAVED = 2n ** 23n;
 
 /** Where the tables of the reader stay for the next time that somebody opens the same program. */
 export interface SavedTables {
@@ -34,8 +34,9 @@ export async function readDebugInfo(image: Image, bytes: Uint8Array, splitFiles:
   const diagnostics: Diagnostic[] = [];
   const nothing = () => ({ functions: [], lines: LineTable.empty, calls: CallSites.empty, types: NO_TYPES, globals: [], missingFiles: [], diagnostics });
   const describe = (tables: TableBytes): DebugInfo => {
-    const info = describeTables(tables);
-    return { ...info, globals: info.globals.filter((variable) => !isRemoved(image, variable)), diagnostics: [...diagnostics, ...info.diagnostics] };
+    const info = describeTables(tables, (variable) => !isRemoved(image, variable));
+    // Not a copy, which would read all the parts.
+    return Object.defineProperty(info, "diagnostics", { value: [...diagnostics, ...info.diagnostics], enumerable: true });
   };
   let total = 0n;
   const files: DebugFile[] = [];

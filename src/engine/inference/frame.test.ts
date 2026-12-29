@@ -13,8 +13,8 @@ if (loaded.kind !== "loaded") throw new Error(loaded.reason);
 const debug = await readDebugInfo(loaded.image, bytes);
 const decoder = await openDecoder();
 const libc = await readLibc();
-const withDebug = analyzeImage(decoder, loaded.image, debug, bytes, { libc });
-const stripped = analyzeImage(decoder, loaded.image, { ...debug, functions: [], globals: [] }, bytes, { libc });
+const withDebug = analyzeImage(decoder, loaded.image, debug, bytes, { libraryTypes: libc });
+const stripped = analyzeImage(decoder, loaded.image, { ...debug, functions: [], globals: [] }, bytes, { libraryTypes: libc });
 
 function valuesOf(open: OpenImage, name: string) {
   const entry = open.functions.at(withDebug.names.find(name)[0]!)!;
