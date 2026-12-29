@@ -37,7 +37,7 @@ int main(int count, char **words) {
   }
   if (words[1][0] == 'V') { // it started again from `v`
     const char *value = getenv("VALUE");
-    int is_same = value && !strcmp(value, "a 'b' \"c\"") && !getenv("OTHER") && !strcmp(getenv("LD_LIBRARY_PATH"), "/none");
+    int is_same = value && !strcmp(value, "a 'b',\"c\"") && !getenv("OTHER") && !strcmp(getenv("LD_LIBRARY_PATH"), "/none");
     int has_files = fcntl(20, F_GETFD) >= 0 && fcntl(21, F_GETFD) < 0;
     work(is_same && has_files && signal(SIGINT, SIG_DFL) == SIG_IGN && !strcmp(words[0], "other name") && !strcmp(words[2], "") ? 100 : 0);
     return 7;
@@ -63,7 +63,7 @@ int main(int count, char **words) {
       signal(SIGINT, SIG_IGN);
       dup2(0, 20);
       dup3(0, 21, O_CLOEXEC);
-      execve(own, (char *[]){ "other name", "V", "", NULL }, (char *[]){ "VALUE=a 'b' \"c\"", "LD_LIBRARY_PATH=/none", NULL });
+      execve(own, (char *[]){ "other name", "V", "", NULL }, (char *[]){ "VALUE=a 'b',\"c\"", "LD_LIBRARY_PATH=/none", NULL });
     case 'f':
       make("/tmp/closed", 0644, "#!/bin/sh\n");
       make("/tmp/text", 0755, "hello\n");

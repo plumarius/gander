@@ -1,0 +1,36 @@
+linux-user: keep the commas of a variable
+
+-E made several variables of a value with commas, and QEMU ended with its help when a piece had no "=". The variables of a program that starts another one go through -E too.
+
+
+diff --git a/linux-user/main.c b/linux-user/main.c
+index 13fcf79996ae0c8027e7260e130cf5a822ec4c10..844ad9c49c624fba49dc110f908f9be3c3709f31 100644
+--- a/linux-user/main.c
++++ b/linux-user/main.c
+@@ -295,14 +295,10 @@ static void handle_arg_log_filename(const char *arg)
+ 
+ static void handle_arg_set_env(const char *arg)
+ {
+-    char *r, *p, *token;
+-    r = p = strdup(arg);
+-    while ((token = strsep(&p, ",")) != NULL) {
+-        if (envlist_setenv(envlist, token) != 0) {
+-            usage(EXIT_FAILURE);
+-        }
++    /* One variable, because its value can have commas. */
++    if (envlist_setenv(envlist, arg) != 0) {
++        usage(EXIT_FAILURE);
+     }
+-    free(r);
+ }
+ 
+ static void handle_arg_unset_env(const char *arg)
+@@ -616,7 +612,7 @@ static void usage(int exitcode)
+            "provide the -E and -U options multiple times.\n"
+            "The following lines are equivalent:\n"
+            "    -E var1=val2 -E var2=val2 -U LD_PRELOAD -U LD_DEBUG\n"
+-           "    -E var1=val2,var2=val2 -U LD_PRELOAD,LD_DEBUG\n"
++           "    -E var1=val2 -E var2=val2 -U LD_PRELOAD,LD_DEBUG\n"
+            "    QEMU_SET_ENV=var1=val2,var2=val2 QEMU_UNSET_ENV=LD_PRELOAD,LD_DEBUG\n"
+            "Note that if you provide several changes to a single variable\n"
+            "the last change will stay in effect.\n"
