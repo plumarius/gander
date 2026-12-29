@@ -41,6 +41,10 @@ M1 Max, macOS 27.2.1, OrbStack already running, load of about 7 from other work.
 - When the Mac ends one direction of a vsock connection, what still comes in the other one is lost. So stdin has its own connection.
   With one for both, the recordings of `--record` came back empty, because gander closes stdin first.
 - The size of the memory is fixed at the start, so a program that needs more than that fails. Docker gave 15.7 GB here.
-- Not tried: other versions of macOS, Macs with Intel (they need another kernel and disk, and gander has a package for them), a package that came through a browser (quarantine and
-  notarization), folders that macOS protects such as Documents, and runners of CI, which are virtual machines too.
+- With `curl` and `tar`, as `scripts/install.sh` does, it starts. A package from a browser has the mark `com.apple.quarantine`, `tar` gives it to each
+  file, and macOS then stops the program, because its signature is only ad hoc. The emulator of gander has the same problem today, and Bun does not.
+  `xattr -dr com.apple.quarantine <folder>` fixes it, but only before the first start: a file that macOS stopped once has to be copied again.
+  The real fix is a signature with a Developer ID and the notarization of Apple. The mark was put by hand here, not by a real browser.
+- Macs with Intel are out: they keep Docker.
+- Not tried: other versions of macOS, folders that macOS protects such as Documents, and runners of CI, which are virtual machines too.
 - The kernel is GPL 2, so whoever publishes it publishes its source and `guest/config` too, as for QEMU now. Its security updates would be our work.
