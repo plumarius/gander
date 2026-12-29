@@ -28,7 +28,7 @@ while [ $left -gt 0 ]; do
   shift
   left=$((left - 1))
 done
-answers='' met='' number=0
+answers='' met='' talks='' number=0
 while read -r kind how port files; do
   [ -n "$kind" ] || continue
   number=$((number + 1))
@@ -40,6 +40,7 @@ while read -r kind how port files; do
     answers="$answers $folder/answer$number"
     # shellcheck disable=SC2086
     gander-talk send "$how" "$port" "$folder/met$number" "$folder/answer$number" "$folder/stopped" $files </dev/null >"$folder/heard$number" &
+    talks="$talks $!"
   fi
 done <<END
 $peers
@@ -48,4 +49,5 @@ END
 set -- -L "$libraries" -seed 1 -0 "$name" -g "$folder/gdb" "$@"
 [ -z "$answers" ] || export GANDER_ANSWERS="$answers"
 [ -z "$met" ] || export GANDER_MET="$met"
+[ -z "$talks" ] || export GANDER_TALKS="$talks"
 exec gander-relay "$folder" env --default-signal qemu-x86_64 -U GANDER_PROCESSES -U GANDER_RECORD "$@" 5<"$input"

@@ -5,10 +5,12 @@
  *          number of the last file that went, from 0, and its size, with 4 bytes each. Each file goes after the answer to
  *          the one before, to the port that answered, or after some time without an answer. What comes after the last one also goes to `answer`.
  *          That time only counts while the program runs and has read what it got: a debugger can stop it for long, and the computer can be busy.
+ *          SIGTERM says that the program ended: it still takes what came, and ends.
  * <stopped>: a file that is there while the debugger has the program stopped. relay.c makes it.
  * <status>: a file that says what happened. Empty: nobody came. `met tcp` or `met udp`: the program got the file. `both udp`: it got it
  * with UDP, and the port also listens with TCP. Anything else says why the file could not go.
  */
+#define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -30,6 +32,7 @@ static char **paths; /* the files after the current one, and a NULL */
 static char *file, buffer[1 << 16];
 static size_t file_size;
 static uint32_t file_number = -1;
+static volatile sig_atomic_t has_ended;
 static int waited, unread; /* how long, since the last thing that went or came */
 
 static void say(const char *kind, const char *text)
@@ -38,6 +41,21 @@ static void say(const char *kind, const char *text)
     if (!out) return;
     fprintf(out, "%s%s", kind, text);
     fclose(out);
+}
+
+static void end(int signal)
+{
+    (void)signal;
+    has_ended = 1;
+}
+
+/* Like poll, and the only place where `end` can run, so nothing else stops in the middle. After it, there is no wait. */
+static int wait_for(struct pollfd *one, int milliseconds)
+{
+    struct timespec limit = { 0, has_ended ? 0 : milliseconds * 1000000L };
+    sigset_t none;
+    sigemptyset(&none);
+    return ppoll(one, 1, milliseconds < 0 && !has_ended ? NULL : &limit, &none);
 }
 
 /* Goes on with the next file. 0: there is none. */
@@ -218,9 +236,10 @@ static void send_tcp(struct sockaddr_storage *to, int port, int answer)
     say("met", " tcp");
     for (;;) {
         struct pollfd one = { fd, POLLIN | (sent < file_size ? POLLOUT : 0), 0 };
-        int ready = poll(&one, 1, sent < file_size || !*paths ? -1 : LOOK);
+        int ready = wait_for(&one, sent < file_size || !*paths ? -1 : LOOK);
         if (ready < 0) continue;
         if (ready == 0) {
+            if (has_ended) break;
             if (!had_time(port, has_answer ? QUIET : WAIT)) continue;
             if (!next_file()) break;
             sent = has_answer = 0;
@@ -265,8 +284,10 @@ static void send_udp(struct sockaddr_storage *to, int kinds, int port, int answe
         for (;;) {
             struct sockaddr_storage other;
             struct pollfd one = { fd, POLLIN, 0 };
-            int ready = poll(&one, 1, *paths || (looks < LOOKS_FOR_OTHER && kinds & TCP) ? LOOK : -1);
+            int ready = wait_for(&one, *paths || (looks < LOOKS_FOR_OTHER && kinds & TCP) ? LOOK : -1);
+            if (ready < 0) continue;
             if (ready == 0) {
+                if (has_ended) return;
                 if (*paths && had_time(port_of(to), WAIT)) send_next(fd, to);
                 if (looks++ < LOOKS_FOR_OTHER && kinds & TCP && find(TCP, port, &other) == TCP) {
                     say("both", " udp");
@@ -304,6 +325,11 @@ int main(int argc, char **argv)
     if (strcmp(argv[1], "serve") == 0) return serve(kinds, port) ? 0 : 1;
     int answer = open(argv[5], O_WRONLY | O_CREAT | O_TRUNC, 0600);
     while (!(found = find(kinds, port, &to))) usleep(LOOK * 1000);
+    sigset_t ending;
+    sigemptyset(&ending);
+    sigaddset(&ending, SIGTERM);
+    sigprocmask(SIG_BLOCK, &ending, NULL);
+    signal(SIGTERM, end);
     if (found == TCP) {
         send_tcp(&to, port, answer);
     } else {

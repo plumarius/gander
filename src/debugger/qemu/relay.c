@@ -35,7 +35,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-enum { MAX_PROCESSES = 4096, MAX_DATA = 65536, LOOK = 100, QUIET_LOOKS = 5 };
+enum { MAX_PROCESSES = 4096, MAX_DATA = 65536, LOOK = 100, QUIET_LOOKS = 5, TALK_LOOKS = 200 };
 
 struct process { int fd; pid_t pid; int runs; };
 static struct process processes[MAX_PROCESSES];
@@ -230,6 +230,17 @@ static void say_files(char *paths)
     }
 }
 
+/* The last answer of a program can still be on its way to talk.c when the program ends. `talks`: the processes of it, which start.sh made before it became this one. */
+static void end_talks(char *talks)
+{
+    for (char *each; (each = strsep(&talks, " "));) {
+        pid_t talk = atoi(each);
+        if (talk <= 0 || waitpid(talk, NULL, WNOHANG) != 0) continue; /* it ended already */
+        kill(talk, SIGTERM);
+        for (int i = 0; i < TALK_LOOKS && waitpid(talk, NULL, WNOHANG) == 0; i++) usleep(5000);
+    }
+}
+
 static void say_heard(const char *folder, uint32_t number)
 {
     static char data[MAX_DATA];
@@ -325,6 +336,8 @@ int main(int argc, char **argv)
     unsetenv("GANDER_ANSWERS");
     char *met = getenv("GANDER_MET") ? strdup(getenv("GANDER_MET")) : NULL;
     unsetenv("GANDER_MET");
+    char *talks = getenv("GANDER_TALKS") ? strdup(getenv("GANDER_TALKS")) : NULL;
+    unsetenv("GANDER_TALKS");
     int program = -1, screen = open_screen(&program);
     if (screen < 0 || !start_qemu(argv + 2, program)) return 1;
     signal(SIGPIPE, SIG_IGN);
@@ -398,6 +411,7 @@ int main(int argc, char **argv)
     }
     say_record();
     say_files(wanted);
+    end_talks(talks);
     say_met(argv[1], met);
     return 0; /* the system ends all the others of the container */
 }
