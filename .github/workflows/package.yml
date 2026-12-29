@@ -1,4 +1,4 @@
-# Makes the package of each system: gander, Bun and the emulator. scripts/install.sh downloads them.
+# Makes the package of each system: gander, Bun, the emulator, and for Linux the files of our QEMU. scripts/install.sh downloads them.
 # A pull request that changes how they are made tries them, and a release attaches them.
 name: package
 on:
@@ -8,6 +8,7 @@ on:
       - scripts/install.sh
       - src/app/gander.sh
       - .github/workflows/package.yml
+  workflow_dispatch: # tries them
   workflow_call:
     inputs:
       tag:
@@ -52,8 +53,16 @@ jobs:
           unzip -q "$NAME.zip" -d "$RUNNER_TEMP"
           echo "GANDER_BUN=$RUNNER_TEMP/$NAME/bun" >> "$GITHUB_ENV"
       - run: bun run build
+      # A release only has the published files, because their source is next to them.
+      - if: runner.os == 'Linux'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [ -z "$TAG" ] || docker buildx imagetools inspect "$(bun tools/qemu/imageName.ts)"
+          tools/qemu/unpack.sh
+          sudo apt-get install -y -qq bubblewrap
       - run: bun tools/release/pack.ts
-      - run: tools/release/try.sh dist/gander-*.tar.gz tests/fixtures/elf/shapes.so
+      - run: tools/release/try.sh dist/gander-*.tar.gz tests/fixtures/elf/shapes.so tests/fixtures/debugger/isolated
       - run: GANDER_FROM="file://$PWD/dist" sh scripts/install.sh && ~/.local/bin/gander help
       # --clobber: a second try, after an upload that stopped in the middle
       - if: inputs.tag
