@@ -1,12 +1,13 @@
 import { type DiscoveredFunction, type EmulationOptions, type OpenImage, parseResult, parseSetting, ProgramFiles } from "../../engine/index.ts";
 import type { Problem, RunOptions } from "./command.ts";
 import { findFunctionByText } from "./findFunction.ts";
+import { readGiven } from "./givenFiles.ts";
 
 /** A function that runs in the emulator, in the program or in one of its libraries. `opened`: the file that has it, at `path`, which also gives the names of the arguments. */
 export interface EmulationStart { opened: OpenImage; path: string; entry: DiscoveredFunction; program: ProgramFiles; setup: EmulationOptions }
 
 /** Finds the function that the user names, and reads what the options say about it. */
-export async function readStart(program: OpenImage, name: string, { path, libraries, openLibrary, openOther, input, results, settings }: RunOptions): Promise<EmulationStart | Problem> {
+export async function readStart(program: OpenImage, name: string, { path, libraries, openLibrary, openOther, input, files: documents, results, settings }: RunOptions): Promise<EmulationStart | Problem> {
   const all = await ProgramFiles.open(path, program, libraries, openLibrary);
   if ("problem" in all) return all;
   const inLibrary = all.find(name);
@@ -21,7 +22,13 @@ export async function readStart(program: OpenImage, name: string, { path, librar
   if ("problem" in given) return given;
   const set = readAll(settings, (text) => parseSetting(opened, text));
   if ("problem" in set) return set;
-  return { opened, path: inLibrary?.path ?? path, entry, program: all, setup: { files, results: new Map(given.map(({ name, value }) => [name, value])), settings: set, input: input === null ? null : await Bun.file(input).bytes() } };
+  const disk = new Map<string, Uint8Array>();
+  for (const text of documents) {
+    const one = await readGiven(text);
+    if ("problem" in one) return one;
+    disk.set(one.path, one.bytes);
+  }
+  return { opened, path: inLibrary?.path ?? path, entry, program: all, setup: { files, results: new Map(given.map(({ name, value }) => [name, value])), settings: set, input: input === null ? null : await Bun.file(input).bytes(), disk } };
 }
 
 /** Reads all of them, or gives the first problem. */

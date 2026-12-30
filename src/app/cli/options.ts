@@ -37,6 +37,7 @@ export const OPTIONS = {
   root: { type: "boolean", summary: "the program is root in its container, for a server that changes its user when it starts" },
   env: { type: "string", multiple: true, value: "<name>=<value>", summary: "a variable of the environment, such as LANG=C" },
   record: { type: "string", value: "<file>", summary: "writes which code ran, and the system calls, for the commands ran and syscalls" },
+  file: { type: "string", multiple: true, value: "<name>=<path>", summary: "a file that the function finds when it opens the name, such as notes.txt=./notes.txt. In fuzz, =input is the bytes that change, such as photo.png=input" },
   get: { type: "string", multiple: true, value: "<path>=<file>", summary: "copies here a file that the program wrote, such as /tmp/out=out.bin" },
   output: { type: "string", value: "<file>", summary: "the file to write: in run, with all that the program writes to stdout and stderr, and the answer only has the end. In bytes, with the bytes" },
   seed: { type: "string", multiple: true, value: "<path>", summary: "a file with a good input to start from, or a folder with some of them. Smaller ones are faster" },

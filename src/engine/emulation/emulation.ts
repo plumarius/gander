@@ -2,7 +2,6 @@ import { type RegisterValues, type Stop as TargetStop, type StopReason, Target }
 import { startEmulator } from "../../emulator/index.ts";
 import type { Import } from "../../loaders/index.ts";
 import { type Address, address, hex } from "../../shared/index.ts";
-import { systemCallNumber } from "../debugging/systemCalls.ts";
 import { conventionAt } from "../inference/convention.ts";
 import type { OpenImage } from "../openImage.ts";
 import { integerBytes, readInteger } from "../run/integers.ts";
@@ -14,6 +13,7 @@ import type { EmulatedFile, ProgramFile } from "./emulatedFile.ts";
 import { placeHooks } from "./hooks.ts";
 import { HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, STACK_TOP } from "./layout.ts";
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
+import { type GivenSystem, giveSystem } from "./givenSystem.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
 import { placesOf } from "./linker.ts";
 import { findUnknown } from "./unknownFunction.ts";
@@ -31,12 +31,8 @@ export type EmulationStop =
   /** `by`: the function of libc that the program called, and that did it. */
   | (StopReason & { by?: string });
 
-export interface EmulationOptions {
-  /** The results that the user gives to functions and to system calls, by their name. */
-  results?: ReadonlyMap<string, bigint>;
+export interface EmulationOptions extends GivenSystem {
   settings?: readonly Setting[];
-  /** What the function reads from the standard input. */
-  input?: Uint8Array | null;
   /** The program and its libraries, in the order in which the system looks for a name. One of them has the function. Without it, there is only that file. */
   files?: readonly ProgramFile[];
 }
@@ -77,7 +73,7 @@ export class Emulation {
   ) {}
 
   /** Gets a function ready to run its first instruction. For one that chooses, such as `strlen` in a static program, that is the first one of the chosen function. */
-  static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { results = new Map(), settings = [], input = null, files: all = [{ open, name: "" }] }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
+  static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { settings = [], files: all = [{ open, name: "" }], ...system }: EmulationOptions = {}): Promise<Emulation | { problem: string }> {
     if (!["linux", "windows"].includes(open.image.platform.system!)) return { problem: "gander can only emulate programs for Linux and Windows" };
     const files = await placeFiles(all);
     const own = files.find((file) => file.open === open)!;
@@ -97,6 +93,7 @@ export class Emulation {
       return { problem };
     };
     const libc = await loadLibc(files[0]!.open.image);
+    const { results = new Map() } = system;
     const imports = await loadProgram(files, target, libc, results.keys());
     if (!imports) return fail("the parts of the file cannot be in memory together");
 
@@ -104,11 +101,7 @@ export class Emulation {
     const { threadStart } = files[0]!;
     await emulator.startHeap(HEAP);
     if (threadStart !== null) await emulator.setThreadStart(threadStart);
-    if (input) await emulator.setInput(input);
-    for (const [name, result] of results) {
-      const number = systemCallNumber(name);
-      if (number !== null) await emulator.setResult(number, result);
-    }
+    await giveSystem(target, system);
     const replaced = await placeHooks(open, target, { start: own.chosen.get(start) ?? start, files, imports, libc, results });
     const emulation = new Emulation(target, own, files, memory, imports, call.sizes, replaced);
     if (convention.language !== "Go") emulation.failedConstructors = await runConstructors(open, emulation, start);

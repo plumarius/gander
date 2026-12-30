@@ -4,6 +4,7 @@ import { nearNames } from "../nearNames.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { ProgramFile } from "./emulatedFile.ts";
 import { looksForFunctions } from "./listsOfLibc.ts";
+import { isPathCall } from "./pathCalls.ts";
 import { functionsGiven, functionsNamed } from "./hooks.ts";
 
 /** Reads `getpid=5`: what an import, a function of the file or a system call gives back, without running it. `files`: the program and its libraries, which import and give functions too. */
@@ -18,6 +19,6 @@ export function parseResult(open: OpenImage, text: string, files: readonly Progr
   if (functions.length > 1) return { problem: `${name} can be ${functions.map(hex).join(", ")}` };
   if (imports[0]?.kind === "data") return { problem: `${name} is data and not a function, so it gives nothing back` };
   const isKnown = imports.length + functions.length > 0 || looksForFunctions(images);
-  if (!isKnown && !files.some((file) => functionsGiven(file.open, new Set([name])).length > 0) && (open.image.platform.system === "windows" || systemCallNumber(name) === null)) return { problem: `there is no function or system call ${name}. ${nearNames(open.names, name)}` };
+  if (!isKnown && !files.some((file) => functionsGiven(file.open, new Set([name])).length > 0) && (open.image.platform.system === "windows" ? !isPathCall(name) : systemCallNumber(name) === null)) return { problem: `there is no function or system call ${name}. ${nearNames(open.names, name)}` };
   return { name: imports[0]?.name ?? name, value: BigInt(value!) };
 }

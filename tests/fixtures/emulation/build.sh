@@ -22,3 +22,10 @@ gcc -O1 shares.c ./librules.so ./libutil.so -Wl,-rpath,'$ORIGIN' -o shares
 gcc -O1 -w -fno-builtin same.c -lm -o same
 ./same >same.txt
 gcc -O1 -fPIC -shared -fno-builtin -Wl,-soname,libmemory.so memory.c -o libmemory.so
+# What the program sees of its files, in a folder with one.
+gcc -g -O1 -w files.c -o files
+gcc -O1 -w -static files.c -o files-static
+here=$PWD
+folder=$(mktemp -d)
+cp notes.txt "$folder"
+(cd "$folder" && "$here/files" >"$here/files.txt")

@@ -1,6 +1,8 @@
 //! An emulator that a client controls with the GDB Remote Serial Protocol, on stdin and stdout.
 //! It starts with no memory. The packets that GDB does not have start with `QGander`.
 mod areas;
+mod file_calls;
+mod files;
 mod fuzz;
 mod heap;
 mod history;
@@ -8,7 +10,9 @@ mod libc;
 mod machine;
 mod memory;
 mod packet;
+mod path_calls;
 mod program;
+mod refusal;
 mod registers;
 mod setup;
 mod stop;
@@ -109,6 +113,12 @@ fn answer(machine: &mut Machine, packet: &[u8]) -> Option<String> {
 fn look(machine: &mut Machine, name: &str, value: &str) -> Option<String> {
     match name {
         "output" => Some(to_hex(machine.output())),
+        "written" => Some(machine.files().written().map(|(path, bytes)| format!("{},{:x};", to_hex(path), bytes.len())).collect()),
+        "file" => {
+            let files = machine.files();
+            Some(files.find(&from_hex(value)?).map_or(String::new(), |file| format!("{:x},{}", files.bytes(file).len(), to_hex(&files.bytes(file)))))
+        }
+        "unknownPath" => Some(to_hex(&machine.unknown_path().unwrap_or_default())),
         "heapEnd" => Some(format!("{:x}", machine.heap_end())),
         "block" => Some(machine.block_at(number(value)?).map_or(String::new(), |block| format!("{:x},{:x},{}", block.at, block.size, u8::from(block.is_free)))),
         "call" => {

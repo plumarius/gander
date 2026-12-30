@@ -23,13 +23,16 @@ export interface HookedCall { to: Address; steps: number; stack: bigint; registe
 
 /** A number as the packets have it. */
 const digits = (value: bigint) => value.toString(16);
+const hexOf = (path: string) => Buffer.from(path).toString("hex");
+
+/** Where the program gets the input: in its memory, with a zero after the bytes when it is a text, or in a file with this path. */
+export type InputPlace = { kind: "bytes" | "text"; at: Address } | { kind: "file"; path: string };
+
 /** What a fuzzer does. All addresses are those that the program sees. */
 export interface FuzzSetup {
-  /** Where the bytes are that change, and how many there can be. */
-  at: Address;
+  /** Where the bytes go that change, and how many there can be. */
+  input: InputPlace;
   longest: number;
-  /** A zero goes after them. */
-  isText: boolean;
   /** The registers and the memory that get how many there are. */
   sizes: readonly (string | Address)[];
   /** Where the files are. The fuzzer looks for new code in the first one. */
@@ -93,6 +96,11 @@ export class EmulatorControl {
     await this.change("input", bytes.toHex());
   }
 
+  /** Gives the program a file, which it finds when it opens this path. */
+  async setFile(path: string, bytes: Uint8Array): Promise<void> {
+    await this.change("file", `${hexOf(path)},${bytes.toHex()}`);
+  }
+
   /** Says where the variables of the thread start. */
   async setThreadStart(at: Address): Promise<void> {
     await this.change("thread", digits(at));
@@ -104,9 +112,9 @@ export class EmulatorControl {
   }
 
   /** The program is only for a fuzzer after this. */
-  async startFuzzer({ at, longest, isText, sizes, files, end, random }: FuzzSetup): Promise<boolean> {
+  async startFuzzer({ input, longest, sizes, files, end, random }: FuzzSetup): Promise<boolean> {
     const places = sizes.map((place) => (typeof place === "string" ? `register:${this.numberOf(place).toString(16)}` : `memory:${digits(place)}`));
-    const parts = [`at:${digits(at)}`, `longest:${longest.toString(16)}`, ...files.map(({ start, size }) => `code:${digits(start)},${digits(size)}`), `end:${digits(end)}`, `random:${random.toString(16)}`, ...(isText ? ["zero"] : []), ...places];
+    const parts = [`${input.kind}:${input.kind === "file" ? hexOf(input.path) : digits(input.at)}`, `longest:${longest.toString(16)}`, ...files.map(({ start, size }) => `code:${digits(start)},${digits(size)}`), `end:${digits(end)}`, `random:${random.toString(16)}`, ...places];
     return this.change("fuzz", parts.join(";"));
   }
 
@@ -140,6 +148,23 @@ export class EmulatorControl {
   /** What the program wrote for the user to read. */
   async output(): Promise<Uint8Array> {
     return Uint8Array.fromHex(await this.connection.ask("qGander.output"));
+  }
+
+  /** The files that the program wrote and did not remove. `path`: as the program or the user wrote it. */
+  async writtenFiles(): Promise<{ path: string; size: number }[]> {
+    const files = (await this.connection.ask("qGander.written")).split(";").slice(0, -1).map((file) => file.split(","));
+    return files.map(([path, size]) => ({ path: Buffer.from(path!, "hex").toString(), size: parseInt(size!, 16) }));
+  }
+
+  /** What a file of the program has. null: it is not there. */
+  async readFile(path: string): Promise<Uint8Array | null> {
+    const [size, bytes] = (await this.connection.ask(`qGander.file:${hexOf(path)}`)).split(",");
+    return size === "" ? null : Uint8Array.fromHex(bytes!);
+  }
+
+  /** The path that the system call which stopped the program is about, when nobody said if there is such a file. */
+  async unknownPath(): Promise<string | null> {
+    return Buffer.from(await this.connection.ask("qGander.unknownPath"), "hex").toString() || null;
   }
 
   /** The memory of `malloc` that has an address, or the nearest one. null: the address is not of `malloc`. */

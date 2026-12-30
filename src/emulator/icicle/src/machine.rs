@@ -10,6 +10,7 @@ use std::{
 use icicle_vm::cpu::{Config, mem::{Mapping, perm}};
 
 use crate::{
+    files::Files,
     fuzz::{Fuzzer, Setup},
     heap::{Block, Heap},
     history::{Change, History},
@@ -113,7 +114,11 @@ impl Machine {
     }
 
     pub fn set_input(&mut self, input: Vec<u8>) {
-        self.program.rules.input = Some(input);
+        self.program.rules.input = Some(input.into());
+    }
+
+    pub fn give_file(&mut self, path: &[u8], bytes: Vec<u8>) {
+        self.program.world.files.give(path, bytes);
     }
 
     pub fn set_thread_start(&mut self, at: u64) {
@@ -163,6 +168,15 @@ impl Machine {
     /// What the program wrote for the user to read.
     pub fn output(&self) -> &[u8] {
         &self.program.world.output
+    }
+
+    pub fn files(&self) -> &Files {
+        &self.program.world.files
+    }
+
+    /// The path of the system call that stopped the program, when only the user knows if there is such a file.
+    pub fn unknown_path(&mut self) -> Option<Vec<u8>> {
+        if self.last_stop.reason == Reason::SystemCall { self.program.unknown_path() } else { None }
     }
 
     /// The last call to a function that runs in the place of another one, and that did not return yet.

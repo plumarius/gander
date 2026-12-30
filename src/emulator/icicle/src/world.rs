@@ -3,7 +3,12 @@ use std::{cell::Cell, collections::{BTreeSet, HashMap}, ops::Range, rc::Rc};
 
 use icicle_vm::cpu::{Cpu, mem::perm};
 
-use crate::{areas::Areas, heap::{DATA, Heap}, libc::Function, memory::{self, Fault, PAGE}};
+use crate::{areas::{Areas, permissions_of}, files::Files, heap::{DATA, Heap}, libc::Function, memory::{self, Fault, PAGE}, refusal::{NO_MEMORY, Refusal}};
+
+/// Windows gives memory at multiples of this, and some programs find the start of a block so. For Linux, any page is good.
+const ADDRESSES: u64 = 0x1_0000;
+/// To read, write and run.
+const ACCESSES: u64 = 7;
 
 /// What happens at the first instruction of a function that does not run.
 #[derive(Clone, Copy)]
@@ -29,7 +34,7 @@ pub struct Rules {
     /// Only code from this address on makes system calls of Linux. Before it is a program for another system.
     pub linux_from: u64,
     /// What the program reads from its standard input. None: the user did not say it.
-    pub input: Option<Vec<u8>>,
+    pub input: Option<Rc<Vec<u8>>>,
     /// How many instructions ran before the start of the function, which the clock also counts.
     pub steps_before: u64,
     /// Nobody looks at the registers of the calls, and they take long.
@@ -62,8 +67,7 @@ pub struct World {
     pub thread_start: u64,
     /// What the program wrote for the user to read.
     pub output: Rc<Vec<u8>>,
-    /// How many bytes of the input the program read.
-    pub taken: usize,
+    pub files: Files,
     /// The calls that did not return, from the first one. The last ones can have returned, and then the stack is above them.
     pub calls: Vec<Rc<Call>>,
     /// The two sides of each comparison of a simulated function, when a fuzzer wants them.
@@ -86,6 +90,23 @@ impl Code {
 }
 
 impl World {
+    /// Gives the program some pages. `asked`: what it wants to do with them, as `mmap` gets it. `bytes`: what they start with. The rest is zeros.
+    pub fn map(&mut self, cpu: &mut Cpu, size: u64, asked: u64, bytes: &[u8]) -> Result<u64, Refusal> {
+        let at = self.heap.allocate(cpu, size, ADDRESSES);
+        if at == 0 {
+            return Err(NO_MEMORY);
+        }
+        memory::write(cpu, at, bytes)?; // no code of the program was there before
+        self.areas.add(at, size, permissions_of(asked & ACCESSES));
+        self.protect(cpu, at, at + size, permissions_of(asked));
+        Ok(at)
+    }
+
+    /// Whether nobody gave the program a byte, although it is in a page of its memory: around a block, or in one that is free.
+    pub fn is_between_blocks(&self, cpu: &Cpu, at: u64) -> bool {
+        cpu.mem.get_perm(at) & perm::MAP != 0 && self.areas.within(at, at + 1).is_empty()
+    }
+
     /// Changes what the program can do with the bytes that it has in some pages. false: it has none in one of them.
     pub fn protect(&mut self, cpu: &mut Cpu, start: u64, end: u64, permissions: u8) -> bool {
         for block in self.heap.used_within(start, end) {

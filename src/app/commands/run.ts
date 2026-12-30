@@ -6,6 +6,7 @@ import { findAddress } from "./findAddress.ts";
 import { fileNames } from "./fileNames.ts";
 import { hasFolder, whyNotGiven } from "./givenFiles.ts";
 import { OutputFile } from "./outputFile.ts";
+import { orProblem, parseWanted, saveFiles } from "./savedFiles.ts";
 import { saveMemory } from "./saveMemory.ts";
 import { describeStop } from "./stop.ts";
 import { findWatched } from "./watched.ts";
@@ -98,12 +99,8 @@ export const runCommands: Record<string, ProcessCommand> = {
         if (known) known.files.push(file);
         else peers.push({ kind, protocol: protocol as Peer["protocol"], port: Number(port), files: [file] });
       }
-      const wantedFiles = new Map<string, string>();
-      for (const text of gets) {
-        const [, from, to] = /^([^=\n]+)=(.+)$/s.exec(text) ?? [];
-        if (from === undefined || to === undefined) return { problem: `${text} is not a file of the program and a file to write, such as /tmp/out=out.bin` };
-        wantedFiles.set(from, to);
-      }
+      const wantedFiles = parseWanted(gets);
+      if ("problem" in wantedFiles) return wantedFiles;
       if (server !== null && gets.length > 0) return { problem: "only the QEMU of gander can give the files of the program, so --get does not go with --debug" };
       if (server !== null && output !== null) return { problem: "with --debug, the server can write too, so --output does not go with it" };
       const written = output === null ? null : new OutputFile(output);
@@ -121,26 +118,11 @@ export const runCommands: Record<string, ProcessCommand> = {
       await saveMemory(answer[0]!, saved);
       if (written !== null) answer.at(-1)!.notes.push(await orProblem(written.path, async () => `${written.path} has the ${written.close()} bytes that the program wrote`));
       if (record !== null) answer.at(-1)!.notes.push(await orProblem(record, () => save(record, recorded, path)));
-      for (const [from, to] of wantedFiles) {
-        const bytes = left.get(from);
-        answer.at(-1)!.notes.push(bytes === undefined ? `the program left no file ${from}, so gander did not write ${to}` : await orProblem(to, async () => {
-          await Bun.write(to, bytes);
-          return `${to} has the ${bytes.length} bytes of ${from}`;
-        }));
-      }
+      answer.at(-1)!.notes.push(...(await saveFiles(wantedFiles, async (path) => left.get(path) ?? null)));
       return answer.map(describeStop);
     },
   },
 };
-
-/** The rest of the answer is still good when gander cannot write a file. */
-async function orProblem(file: string, write: () => Promise<string>): Promise<string> {
-  try {
-    return await write();
-  } catch (error) {
-    return `gander cannot write ${file}: ${(error as Error).message}`;
-  }
-}
 
 /** Writes a recording, and says it. `path`: the program, which can have another name in the container. */
 async function save(record: string, recorded: Recorded | null, path: string): Promise<string> {

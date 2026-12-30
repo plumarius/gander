@@ -1,4 +1,4 @@
-import type { FuzzPlace } from "../../debugger/index.ts";
+import type { FuzzPlace, InputPlace } from "../../debugger/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { FuzzArgument } from "../emulation/argument.ts";
 import type { EmulatedFile } from "../emulation/emulatedFile.ts";
@@ -11,6 +11,9 @@ import { registerValue } from "../run/liveValues.ts";
 
 const WORD = 8n;
 
+/** What is the same for each input. `inputFile`: the path of the file that gets the input. Without it, an argument does. */
+export interface FuzzSetting extends EmulationOptions { inputFile?: string }
+
 /** One emulator that fuzzes, with its own random numbers. */
 export class FuzzJob {
   runs = 0;
@@ -21,16 +24,15 @@ export class FuzzJob {
 
   private constructor(private readonly emulation: Emulation) {}
 
-  /** `given`: one of them is the input. */
-  static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], options: EmulationOptions, longest: number, random: number): Promise<FuzzJob | { problem: string }> {
+  /** `given`: one of them is the input, when no file is. */
+  static async start(open: OpenImage, start: Address, given: readonly FuzzArgument[], { inputFile, ...options }: FuzzSetting, longest: number, random: number): Promise<FuzzJob | { problem: string }> {
     const emulation = await Emulation.start(open, start, given, options);
     if ("problem" in emulation) return emulation;
-    const index = given.findIndex(({ kind }) => kind === "input");
-    const input = given[index] as Extract<FuzzArgument, { kind: "input" }>;
+    const input: InputPlace = inputFile === undefined ? inputArgument(given) : { kind: "file", path: inputFile };
     const { target } = emulation;
     const top = registerValue(await target.registers(), "rsp");
     const isStarted = await target.emulator.startFuzzer({
-      at: placeOf(index), longest, isText: input.isText, end: RETURN, random,
+      input, longest, end: RETURN, random,
       sizes: emulation.sizes.map((place) => ("register" in place ? place.register : address(top + WORD + BigInt(place.entry) * WORD))),
       files: [...emulation.files].sort((a, b) => Number(b.open === open) - Number(a.open === open)).map(rangeOf),
     });
@@ -75,6 +77,12 @@ export class FuzzJob {
   close(): void {
     this.emulation.target.close();
   }
+}
+
+function inputArgument(given: readonly FuzzArgument[]): InputPlace {
+  const index = given.findIndex(({ kind }) => kind === "input");
+  const { isText } = given[index] as Extract<FuzzArgument, { kind: "input" }>;
+  return { kind: isText ? "text" : "bytes", at: placeOf(index) };
 }
 
 function rangeOf(file: EmulatedFile): { start: Address; size: bigint } {

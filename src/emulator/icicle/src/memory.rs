@@ -116,7 +116,7 @@ pub fn forget_moved() {
     MOVED.set(0);
 }
 
-fn add_moved(bytes: u64) {
+pub fn add_moved(bytes: u64) {
     MOVED.set(MOVED.get() + bytes);
 }
 

@@ -1,11 +1,12 @@
 import type { Target } from "../../debugger/index.ts";
-import type { Import } from "../../loaders/index.ts";
+import { type Import, isStatic } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { importAddress, LIBC } from "./layout.ts";
 import type { MissingImport } from "./linker.ts";
 import type { OwnLibc } from "./ownLibc.ts";
+import { isPathCall } from "./pathCalls.ts";
 
 /** Their real code needs what libc prepares when the program starts, and here nothing starts it. */
 const NEED_START = ["malloc", "_malloc_base", "_calloc_base", "_realloc_base", "_free_base", "_msize", "_malloc_dbg", "_calloc_dbg", "_realloc_dbg", "_free_dbg", "_msize_dbg", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "malloc_usable_size", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
@@ -31,11 +32,13 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
     const own = libc.functions.get(realName ?? name);
     // The emulator takes the arguments from the registers of Linux, so a program for Windows gets to it through our libc.
     const known = isWindows && (isInside || from.kind === "library") ? undefined : name.replace(OF_EMULATOR, "");
-    return target.emulator.addHook(at, { name: known, result: results.get(name), otherwise: own && address(own + LIBC), isInside });
+    // The code of a libc asks the system for each file, which only gives the result for those that it does not know.
+    const isOfLibc = isPathCall(name) && !isInside && own !== undefined;
+    return target.emulator.addHook(at, { name: known, result: isOfLibc ? undefined : results.get(name), otherwise: own && address(own + LIBC), isInside });
   };
   const replaced = new Map(files.flatMap((file) => {
     // A name that only one library sees is not the one that the user means.
-    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...functionsNamed(open, results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
+    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...functionsNamed(open, isStatic(open.image) ? [...results.keys()].filter((name) => !isPathCall(name)) : results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
     return found.map(([at, entry]) => [file.toProgram(file.chosen.get(at) ?? at), entry] as const);
   }));
   const inFiles = [...replaced].map(async ([at, entry]) => (await add(at, entry, true)) || replaced.delete(at));

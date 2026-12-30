@@ -9,6 +9,7 @@ use pcode::VarNode;
 
 use crate::{
     memory::{self, Fault, PAGE},
+    path_calls,
     registers,
     stop::Reason,
     system,
@@ -33,7 +34,7 @@ struct Places {
     result: VarNode,
     stack: VarNode,
     of_call: [VarNode; 4],
-    of_system: [VarNode; 4],
+    of_system: [VarNode; 6],
 }
 
 pub struct Program {
@@ -47,7 +48,7 @@ pub struct Program {
 impl Program {
     pub fn new(vm: Vm) -> Self {
         let find = |name| vm.cpu.arch.sleigh.get_varnode(name).expect("Ghidra describes the register");
-        let places = Places { result: find("RAX"), stack: find("RSP"), of_call: ["RDI", "RSI", "RDX", "RCX"].map(find), of_system: ["RDI", "RSI", "RDX", "R10"].map(find) };
+        let places = Places { result: find("RAX"), stack: find("RSP"), of_call: ["RDI", "RSI", "RDX", "RCX"].map(find), of_system: ["RDI", "RSI", "RDX", "R10", "R8", "R9"].map(find) };
         Self { vm, world: World::default(), rules: Rules::default(), places, translated: Translated::default() }
     }
 
@@ -195,6 +196,14 @@ impl Program {
             Ok(None) => Some(Reason::SystemCall),
             Err(fault) => Some(Reason::Fault(fault)),
         }
+    }
+
+    /// The path of the system call that stopped the program, when only the user knows if there is such a file.
+    pub fn unknown_path(&mut self) -> Option<Vec<u8>> {
+        let cpu = &mut self.vm.cpu;
+        let number = cpu.read_var::<u64>(self.places.result);
+        let arguments = self.places.of_system.map(|place| cpu.read_var::<u64>(place));
+        path_calls::unknown_path(&self.world.files, cpu, number, arguments)
     }
 
     /// The instruction of the program that stopped, or the one after the call that got to other code. 0: nobody knows, because the program lost its way. `code`: the addresses of its files.

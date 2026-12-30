@@ -1,13 +1,13 @@
 import type { FuzzPlace, RecordedBlock } from "../../debugger/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { type Argument, type FuzzArgument, withZero } from "../emulation/argument.ts";
-import { Emulation, type EmulationOptions, type EmulationStop } from "../emulation/emulation.ts";
+import { Emulation, type EmulationStop } from "../emulation/emulation.ts";
 import { describeEmulation } from "../emulation/report.ts";
 import type { OpenImage } from "../openImage.ts";
 import { findRan, Ran } from "../recording/ran.ts";
-import { FuzzJob } from "./fuzzJob.ts";
+import { FuzzJob, type FuzzSetting } from "./fuzzJob.ts";
 
-export interface FuzzOptions extends EmulationOptions {
+export interface FuzzOptions extends FuzzSetting {
   seconds: number;
   /** How many emulators run at the same time. */
   jobs: number;
@@ -126,8 +126,9 @@ function mergeDescribed(places: readonly FoundPlace[]): FoundPlace[] {
 export const dangerOf = (how: string): number => (DANGERS.includes(how) ? DANGERS.indexOf(how) : DANGERS.length);
 
 /** Runs the shortest input of a place alone, which also shows that it stops there again. null: it ends well. */
-async function describe(open: OpenImage, start: Address, given: readonly FuzzArgument[], options: EmulationOptions, { count, shortest }: FuzzPlace): Promise<FoundPlace | null> {
-  const emulation = await Emulation.start(open, start, withInput(given, shortest), options);
+async function describe(open: OpenImage, start: Address, given: readonly FuzzArgument[], { inputFile, disk = new Map(), ...options }: FuzzSetting, { count, shortest }: FuzzPlace): Promise<FoundPlace | null> {
+  const files = inputFile === undefined ? disk : new Map([...disk, [inputFile, shortest]]);
+  const emulation = await Emulation.start(open, start, withInput(given, shortest), { ...options, disk: files });
   if ("problem" in emulation) return null;
   try {
     await emulation.run(SECONDS);

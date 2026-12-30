@@ -33,6 +33,14 @@ const MAX_WAITING: usize = 20_000;
 /// A range of the input that is not longer can be looked at one byte at a time.
 const SHORT_RANGE: usize = 16;
 
+/// Where the program gets the input.
+pub enum InputPlace {
+    /// `ends_with_zero`: a zero goes after the bytes, as in a text of C.
+    Memory { at: u64, ends_with_zero: bool },
+    /// The path of a file, which the program opens itself.
+    File(Vec<u8>),
+}
+
 /// Where the program gets how many bytes the input has.
 pub enum SizePlace {
     Register(usize),
@@ -40,11 +48,9 @@ pub enum SizePlace {
 }
 
 pub struct Setup {
-    /// Where the bytes are that change, and how many there can be.
-    pub at: u64,
+    /// Where the bytes go that change, and how many there can be.
+    pub input: InputPlace,
     pub longest: usize,
-    /// A zero goes after them, as in a text of C.
-    pub ends_with_zero: bool,
     pub sizes: Vec<SizePlace>,
     /// The addresses of each file. The fuzzer looks for new code in the first one.
     pub code: Vec<Range<u64>>,
@@ -93,9 +99,11 @@ pub struct Fuzzer {
 impl Fuzzer {
     /// The program is at the first instruction of the function. None: there is something where the input goes.
     pub fn new(program: &mut Program, setup: Setup) -> Option<Self> {
-        let size = (setup.longest as u64 + 1).next_multiple_of(PAGE);
-        if !program.vm.cpu.mem.map_memory_len(setup.at, size, Mapping { perm: perm::MAP | perm::INIT, value: 0 }) {
-            return None;
+        if let InputPlace::Memory { at, .. } = setup.input {
+            let size = (setup.longest as u64 + 1).next_multiple_of(PAGE);
+            if !program.vm.cpu.mem.map_memory_len(at, size, Mapping { perm: perm::MAP | perm::INIT, value: 0 }) {
+                return None;
+            }
         }
         let coverage = Coverage::new(&mut program.vm, setup.code[0].clone());
         let comparisons = Comparisons::new(&mut program.vm);
@@ -269,11 +277,15 @@ impl Fuzzer {
         program.restore(&self.start);
         program.vm.cpu.mem.mapping_changed = false; // the code is the same, and Icicle would look for all of it again
         self.coverage.clear();
-        let Setup { at, ends_with_zero, sizes, .. } = &self.setup;
         let cpu = &mut program.vm.cpu;
-        cpu.mem.write_bytes(*at, input, perm::NONE).expect("the memory of the input exists");
-        memory::allow(cpu, *at, input.len() as u64 + u64::from(*ends_with_zero), DATA);
-        for place in sizes {
+        match &self.setup.input {
+            InputPlace::Memory { at, ends_with_zero } => {
+                cpu.mem.write_bytes(*at, input, perm::NONE).expect("the memory of the input exists");
+                memory::allow(cpu, *at, input.len() as u64 + u64::from(*ends_with_zero), DATA);
+            }
+            InputPlace::File(path) => program.world.files.give(path, input.to_vec()),
+        }
+        for place in &self.setup.sizes {
             let bytes = (input.len() as u64).to_le_bytes();
             match place {
                 SizePlace::Register(number) => assert!(registers::write(cpu, *number, &bytes)),

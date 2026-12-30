@@ -67,6 +67,7 @@ export { Emulation, type EmulationOptions } from "./emulation/emulation.ts";
 export type { ProgramFile } from "./emulation/emulatedFile.ts";
 export { ProgramFiles } from "./emulation/programFiles.ts";
 export { parseResult } from "./emulation/givenResult.ts";
+export { findUnknownFile } from "./emulation/systemCall.ts";
 export type { VariableRow } from "./run/callVariables.ts";
 export type { MemoryRow, MemoryView } from "./run/liveMemory.ts";
 export type { ShareQuestion } from "./run/shareRun.ts";

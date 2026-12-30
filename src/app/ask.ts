@@ -46,7 +46,7 @@ export async function ask(command: Command, path: string, args: readonly string[
       serve: values.serve ?? [], send: values.send ?? [], isRoot: values.root ?? false, server: values.debug ?? null, record: values.record ?? null, gets: values.get ?? [], output: values.output ?? null,
     });
     case "emulator": return command.run(file.image, args, {
-      path, libraries, chosenLibraries: values.libraries ?? [], openOther, openLibrary: async (path) => imageOf(path, await openFile(path, userFolders(), project)), seconds, input: values.stdin ?? null, seeds: values.seed ?? [], results: values.returns ?? [], settings: values.set ?? [],
+      path, libraries, chosenLibraries: values.libraries ?? [], openOther, openLibrary: async (path) => imageOf(path, await openFile(path, userFolders(), project)), seconds, input: values.stdin ?? null, files: values.file ?? [], gets: values.get ?? [], seeds: values.seed ?? [], results: values.returns ?? [], settings: values.set ?? [],
     });
     case "code": {
       const analyzeAgain = async () => {
