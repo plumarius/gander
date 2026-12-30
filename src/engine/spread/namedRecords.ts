@@ -29,8 +29,8 @@ export interface NamedRecord { register: Register; target: Typed }
 /** What the names of functions of C++ say about the records that somebody declared. */
 export class NamedRecords {
   private readonly found = new Map<Address, readonly NamedRecord[]>();
-  /** The first class that each one comes from. */
-  private readonly bases: ReadonlyMap<string, string | undefined>;
+  /** The class at the start of each one that comes from others. null: nothing says which one. */
+  private readonly firstBases: ReadonlyMap<string, string | null>;
   private readonly refused = new Map<string, boolean>();
   private readonly names: FunctionNames;
   private readonly recordOf: (name: string) => Typed | null;
@@ -39,9 +39,14 @@ export class NamedRecords {
 
   constructor(private readonly open: OpenImage, { types, written }: { types: TypeTable; written: ReadonlySet<string> }, private readonly flowAt: (start: Address) => ValueFlow | null) {
     this.names = new FunctionNames(open, types);
-    this.recordOf = matchRecords(open, types, written, this.names.classes);
+    this.recordOf = matchRecords(this.names.inImage, types, written, this.names.classes);
     this.classes = new Set([...this.names.classes].map(lastPart));
-    this.bases = new Map(open.classes.all.map(({ name, bases: [first] }) => [name, first]));
+    const byType = new Map(this.names.inImage.map(({ typeInfo, name }) => [typeInfo, name]));
+    // MSVC puts a base with virtual functions before one without them, also when the source has them in the other order.
+    this.firstBases = new Map(this.names.inImage.flatMap(({ name, bases, base }) => {
+      const first = bases && ((base !== null && byType.get(base)) || bases[0]);
+      return first === undefined ? [] : [[name, first] as const];
+    }));
   }
 
   /**
@@ -120,8 +125,9 @@ export class NamedRecords {
     if (known && startsWith(known, target)) return true;
     const names = new Set([name]);
     for (const each of names) {
-      const base = this.bases.get(each);
-      if (base !== undefined) names.add(base);
+      const first = this.firstBases.get(each);
+      if (first === null) return true;
+      if (first !== undefined) names.add(first);
     }
     return [...names].some((each) => lastPart(each) === plain);
   }

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDecoder } from "../../decoder/index.ts";
-import { type DebugType, loadImage, readDebugInfo, type TypeId, type TypeTable } from "../../loaders/index.ts";
-import { analyzeImage } from "../openImage.ts";
+import { type DebugType, loadImage, readDebugInfo, type TypeId, type TypeTable, withSourceNames } from "../../loaders/index.ts";
+import { analyzeImage, type OpenImage } from "../openImage.ts";
 import { loadFile } from "../storage/loadFile.ts";
 import { describeIncoming } from "./describeIncoming.ts";
 import { spreadDeclarations } from "./spread.ts";
@@ -122,6 +122,14 @@ test("the type of a variable on the stack does not go to another call, because t
   expect([incoming("write"), incoming("clear")]).toEqual([["rdi: Text *, from its name"], []]);
 });
 
+/** Declares records with these names, and the members of `gfx::Shape` in methods.cpp. */
+function declareAsShape(open: OpenImage, names: readonly string[]): void {
+  const { types } = methods.debug;
+  const shape = [...types.ids].find((id) => { const type = types.get(id); return type.kind === "struct" && type.name === "gfx::Shape"; })!;
+  const declared: TypeTable = { ids: names.map((_, id) => id as TypeId), get: (id) => names[id] === undefined ? types.get(id) : { ...types.get(shape), name: names[id] } as DebugType };
+  open.declarations.replace("test", { functions: new Map(), headers: new Map(), types: declared, written: new Set(names) });
+}
+
 test("on Windows the names say all: which methods are static, and which get a place for the result after the object", async () => {
   const path = join(import.meta.dir, "../../../tests/fixtures/pe/shapes.dll"); // built from shapes.cpp
   const bytes = await Bun.file(path).bytes();
@@ -130,14 +138,74 @@ test("on Windows the names say all: which methods are static, and which get a pl
   // A file can have names as long as it wants.
   const symbols = [...loaded.image.symbols, { ...loaded.image.symbols[0]!, name: `?${"a".repeat(1_000_000)}` }];
   const open = analyzeImage(decoder, { ...loaded.image, symbols }, await readDebugInfo(loaded.image, bytes), bytes);
-  const { types } = methods.debug;
-  const shape = [...types.ids].find((id) => { const type = types.get(id); return type.kind === "struct" && type.name === "gfx::Shape"; })!;
-  const declared: TypeTable = { ids: [0, 1] as TypeId[], get: (id) => id === 0 || id === 1 ? { ...types.get(shape), name: id === 0 ? "Shape" : "Point" } as DebugType : types.get(id) };
-  open.declarations.replace("test", { functions: new Map(), headers: new Map(), types: declared, written: new Set(["Shape", "Point"]) });
+  declareAsShape(open, ["Shape", "Point"]);
   for (const _ of spreadDeclarations(open));
   const incoming = (name: string) => describeIncoming(open, open.names.find(name)[0]!).map(({ place, text }) => `${place}: ${text}`);
   expect(incoming("Shape::copyTo")).toEqual(["rcx: Shape *, from its name", "r8: Point *, from its name"]);
   expect(incoming("Shape::add")).toEqual(["rcx: Point *, from its name", "rdx: Point *, from its name"]);
   expect(incoming("Shape::mix")).toEqual(["rdx: Shape *, from its name", "r8: Point *, from its name"]); // the number is in xmm0
   expect(incoming("Shape::next")).toEqual(["rcx: Shape *, from its name"]);
+});
+
+/** What the functions of classes.dll get when somebody declares some records. `without`: the RTTI of these classes is damaged. `symbols`: only these are there, with these names. */
+async function incomingInClasses(records: readonly string[], { without = [], symbols = {} }: { without?: readonly string[]; symbols?: Record<string, string> } = {}) {
+  const path = join(import.meta.dir, "../../../tests/fixtures/pe/classes.dll"); // built from classes.cpp
+  const bytes = await Bun.file(path).bytes();
+  const loaded = await loadFile(path, bytes);
+  if (loaded.kind !== "loaded") throw new Error(loaded.reason);
+  const rdata = loaded.image.sections.find(({ name }) => name === ".rdata")!;
+  for (const { name, address } of loaded.image.symbols) {
+    // How many bases the class has.
+    if (without.some((each) => name === `??_R3${each}@@8`)) new DataView(bytes.buffer).setUint32(Number(address - rdata.address! + rdata.offset!) + 8, 0, true);
+  }
+  const image = { ...loaded.image, symbols: loaded.image.symbols.flatMap((symbol) => (symbol.name in symbols ? withSourceNames([{ ...symbol, name: symbols[symbol.name]! }]) : [])) };
+  const open = analyzeImage(decoder, image, await readDebugInfo(image, bytes), bytes);
+  declareAsShape(open, records);
+  for (const _ of spreadDeclarations(open));
+  return (name: string) => describeIncoming(open, open.names.find(name)[0]!).map(({ place, text }) => `${place}: ${text}`);
+}
+
+test("a virtual function of MSVC gets the class of its table, also when the class has many tables or no name for its namespace", async () => {
+  const incoming = await incomingInClasses(["Named", "Hidden", "Square"]);
+  expect(incoming("Named::virtual_1")).toEqual(["rcx: Named *, from its name"]);
+  expect(incoming("gfx::Square::virtual_0")).toEqual(["rcx: Square *, from its name"]);
+  expect(incoming("`anonymous namespace'::Hidden::virtual_0")).toEqual(["rcx: Hidden *, from its name"]);
+});
+
+test("when nothing says the bases of a class, its functions can be of a base", async () => {
+  expect((await incomingInClasses(["Named"], { without: ["Named"] }))("Named::virtual_1")).toEqual([]);
+});
+
+test("a class can start with a record when its bases have it, or when nothing says them", async () => {
+  const get = async (scope: string, without: readonly string[]) => {
+    const half = `?half@${scope}@@QEAAHXZ`;
+    const symbols = { "?measure@@YAHPEAVShape@@@Z": "?measure@@YAHPEAVShape@@@Z", "?half@Square@gfx@@QEAAHXZ": half };
+    return (await incomingInClasses(["Shape"], { without, symbols }))(half);
+  };
+  expect(await get("Square@gfx", [])).toEqual(["rcx: Shape *, from measure"]);
+  expect(await get("Named", [])).toEqual([]);
+  expect(await get("Named", ["Named"])).toEqual(["rcx: Shape *, from measure"]);
+});
+
+test("a class of MSVC starts with its base that has virtual functions, in any order of the source", async () => {
+  const get = async (scope: string, record: string, encoded: string) => {
+    const half = `?half@${scope}@@QEAAHXZ`;
+    const symbols = { "?measure@@YAHPEAVShape@@@Z": `?measure@@YAHPEA${encoded}@@@Z`, "?half@Square@gfx@@QEAAHXZ": half };
+    return (await incomingInClasses([record], { symbols }))(half);
+  };
+  for (const scope of ["Road", "Path"]) { // `Road : Place, Shape` and `Path : Shape, Place`
+    expect(await get(scope, "Shape", "VShape")).toEqual(["rcx: Shape *, from measure"]);
+    expect(await get(scope, "Place", "UPlace")).toEqual([]);
+  }
+});
+
+test("a class of GCC keeps its name, also with a space before `&` that MSVC would not have", () => {
+  const { image, debug, bytes } = methods;
+  const area = image.symbols.find(({ name }) => name === "_ZNK3gfx5Shape4areaEv")!;
+  const symbols = [{ ...area, name: "_ZN3TwoILi1EXadL_Z11global_modeEEE5Shape4areaEv" }];
+  const open = analyzeImage(decoder, { ...image, symbols, debugSections: [] }, { ...debug, functions: [], globals: [] }, bytes);
+  Object.defineProperty(open.classes, "all", { value: [{ name: "Two<1, &global_mode>::Shape", abi: "itanium", typeInfo: area.address, table: null, part: null, offset: 0, virtual: [], imported: [], bases: [], base: null }] });
+  declareAsShape(open, ["Shape"]);
+  for (const _ of spreadDeclarations(open));
+  expect(describeIncoming(open, area.address).map(({ place, text }) => `${place}: ${text}`)).toEqual(["rdi: Shape *, from its name"]);
 });

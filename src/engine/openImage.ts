@@ -62,7 +62,7 @@ export function openImage(decoder: Decoder, image: Image, debug: DebugInfo, byte
   const functions = new Functions(code, memory, image, debug.functions, unwindInfoOfFile, edits.corrections);
   const pointers = new PointerIndex(image, memory);
   const entries = new NamedEntries(memory, code, image, pointers, functions);
-  const classes = new Classes(image, memory, pointers, functions);
+  const classes = new Classes(image, memory, pointers, functions, code);
   const known = new KnownParts(image, memory, functions, shelves);
   const names = new Names(debug, image, functions, edits, known, classes);
   const debugFunctions = new Map(debug.functions.map((entry) => [entry.ranges[0]!.start, entry]));

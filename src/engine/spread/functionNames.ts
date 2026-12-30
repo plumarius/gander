@@ -1,5 +1,6 @@
-import { type ImageSymbol, type Prototype, readPrototypes, type TypeTable } from "../../loaders/index.ts";
+import { asOtherCompilers, type ImageSymbol, type Prototype, readPrototypes, type TypeTable } from "../../loaders/index.ts";
 import type { Address } from "../../shared/index.ts";
+import type { ClassInfo } from "../classes/classInfo.ts";
 import { isRecord, shapeOfTyped, type Typed } from "../inference/typed.ts";
 import type { OpenImage } from "../openImage.ts";
 
@@ -18,6 +19,9 @@ export const targetOf = (text: string) => TO_RECORD.exec(text)?.[1] ?? "";
 export class FunctionNames {
   /** The classes in the names that have the one of a declared record. */
   readonly classes: ReadonlySet<string>;
+  /** The classes of the image, with their names as the prototypes have them. */
+  readonly inImage: readonly ClassInfo[];
+  private readonly nameInPrototypes: ReadonlyMap<string, string>;
   private readonly symbols: ReadonlyMap<Address, readonly ImageSymbol[]>;
   private readonly prototypes: Map<string, Prototype>;
   private readonly declared: ReadonlySet<string>;
@@ -25,27 +29,28 @@ export class FunctionNames {
 
   constructor(private readonly open: OpenImage, types: TypeTable) {
     const { image, classes } = open;
+    this.inImage = classes.all.map((entry) => (entry.abi === "microsoft" ? { ...entry, name: asOtherCompilers(entry.name), bases: entry.bases?.map(asOtherCompilers) ?? null } : entry));
+    this.nameInPrototypes = new Map(classes.all.map(({ name }, index) => [name, this.inImage[index]!.name]));
     this.declared = new Set([...recordsOf(types).keys()].map(lastPart));
     this.lengths = new Set([...this.declared].map(({ length }) => length));
     this.symbols = Map.groupBy(image.symbols.filter(({ kind }) => kind === "function"), ({ address }) => address);
     // The others are most of a large program.
     this.prototypes = readPrototypes(image.symbols.filter(({ kind, name }) => kind === "function" && /^(_Z|\?)/.test(name) && this.hasDeclared(name)).map(({ name }) => name));
     const names = [...this.prototypes.values()].flatMap(({ scope, parameters }) => [scope, ...parameters.map(targetOf)]);
-    this.classes = new Set([...names, ...classes.all.map(({ name }) => name)].filter((name) => this.declared.has(lastPart(name))));
+    this.classes = new Set([...names, ...this.inImage.map(({ name }) => name)].filter((name) => this.declared.has(lastPart(name))));
   }
 
   /** The functions with a name that has the one of a declared record. */
   *withDeclared(): Generator<[Address, Named]> {
-    const { image, classes } = this.open;
     for (const [at, symbols] of this.symbols) {
       const named = symbols.some(({ name }) => this.prototypes.has(name)) ? this.at(at) : null;
       if (named) yield [at, named];
     }
-    const written = new Set(image.symbols.map(({ address }) => address));
+    const written = new Set(this.open.image.symbols.map(({ address }) => address));
     // When the table of its base is not here, a function of a class can be one of the base.
-    const tables = new Map(classes.all.map(({ typeInfo, table }) => [typeInfo, table]));
-    const isWhole = new Map(classes.all.map(({ name, bases, base }) => [name, bases.length === 0 || (base !== null && tables.get(base) != null)]));
-    for (const at of new Set(classes.all.flatMap(({ virtual }) => virtual))) {
+    const tables = new Map(this.inImage.map(({ typeInfo, table }) => [typeInfo, table]));
+    const isWhole = new Map(this.inImage.map(({ name, bases, base }) => [name, bases?.length === 0 || (base !== null && tables.get(base) != null)]));
+    for (const at of new Set(this.inImage.flatMap(({ virtual }) => virtual))) {
       const scope = at === null || written.has(at) ? null : this.tableOf(at);
       if (scope !== null && isWhole.get(scope) && this.declared.has(lastPart(scope))) yield [at!, { scope, isVirtual: true, prototype: null, isForBase: false }];
     }
@@ -75,7 +80,8 @@ export class FunctionNames {
 
   /** The class with the function in its table. */
   private tableOf(at: Address): string | null {
-    return /^(.*)::virtual_\d+$/.exec(this.open.classes.nameAt(at) ?? "")?.[1] ?? null;
+    const name = /^(.*)::virtual_\d+$/.exec(this.open.classes.nameAt(at) ?? "")?.[1];
+    return name === undefined ? null : this.nameInPrototypes.get(name) ?? null;
   }
 
   private hasDeclared(encoded: string): boolean {
@@ -94,10 +100,14 @@ export class FunctionNames {
  * other `Shape`. A record of a header has only its own name: `struct option` of `getopt.h` is not `cfg::option`.
  * A template is never one: `Box<int>` and `Box<char>` have different members. Each file has its own classes without a name for the namespace.
  */
-export function matchRecords({ classes }: OpenImage, types: TypeTable, written: ReadonlySet<string>, names: ReadonlySet<string>): (name: string) => Typed | null {
+export function matchRecords(classes: readonly ClassInfo[], types: TypeTable, written: ReadonlySet<string>, names: ReadonlySet<string>): (name: string) => Typed | null {
   const known = recordsOf(types);
   const byLast = Map.groupBy([...names].filter((name) => !name.endsWith(">")), lastPart);
-  const isOne = (name: string) => !name.includes(ANONYMOUS) || classes.all.filter((each) => each.name === name).length === 1;
+  const isOne = (name: string) => {
+    if (!name.includes(ANONYMOUS)) return true;
+    const [type, ...others] = new Set(classes.flatMap((each) => (each.name === name ? [each.typeInfo] : [])));
+    return type != null && others.length === 0;
+  };
   return (name) => {
     const last = lastPart(name);
     const found = known.get(name) ?? (written.has(last) && byLast.get(last)?.length === 1 && !name.endsWith(">") ? known.get(last) : null);

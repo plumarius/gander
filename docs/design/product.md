@@ -81,6 +81,11 @@ or the number of arguments at rsp. This works for glibc, uClibc and musl. A prog
 A program of C++ without symbols still has the names of its classes. gander reads them with their bases and their tables, and
 names each virtual function by its class and place, as in `HttpServerState::virtual_6`. `gander classes` lists them.
 
+In a program built with MSVC the same comes from two sources. Most files of Windows have no RTTI, and there the names of the tables in the PDB, such as
+``Square::`vftable'{for `Named'}``, say the classes, but not all of their bases, so gander says that it does not know them. With RTTI, the bases are known
+also without a PDB, and the tables get the names that a PDB would have. A function that is only in a table for another part of the object has no
+name such as `Square::virtual_0`, because it does not get the start of the object.
+
 A click on a string, a symbol or an address in data shows its bytes in the centre, in
 hexadecimal and as text, and `escape` goes back to the code. The view shows all the memory
 around them, so padding and unknown bytes are visible. Names and pointers are at the right of

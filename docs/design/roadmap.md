@@ -5,8 +5,6 @@ The work is in the [issues](https://github.com/plumarius/gander/issues), in one 
 ## Now
 
 1. [First release](https://github.com/plumarius/gander/milestone/1): install gander with one command, and `gander run` on Linux without Docker. We publish our QEMU, so nobody has to build it.
-2. [Classes of MSVC](https://github.com/plumarius/gander/issues/20) in `gander classes`, from the names of the PDB
-   ([ADR 0023](../adr/0023-formats-systems-and-processors.md)).
 
 [Not now](https://github.com/plumarius/gander/milestone/8): running or debugging programs for Windows, the kernels of Windows and Linux, Mach-O and ARM64.
 
@@ -43,7 +41,7 @@ Corrections by hand are done: a function never returns, a function starts here o
 
 Later: recovery of structs, scripts in TypeScript, dSYM, `.gnu_debugdata`, Go metadata, Objective-C and Swift.
 
-Classes of C++ are done for what the compiler writes for `dynamic_cast` and exceptions. Missing: which class an object in a register
+Classes of C++ are done for what the compiler writes for `dynamic_cast` and exceptions, and for the names of the tables in a PDB. Missing: which class an object in a register
 is, so that a call through its table has a target, and the names of virtual functions from a base class in another library.
 
 ## Declared types

@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, exports.dll, stack.dll, emulate.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -25,7 +25,14 @@ lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/links.def" /out:"$made/
 cp "$made/log_release.dll" links/Log.dll
 clang --target=x86_64-windows-msvc -O2 -fno-exceptions -fno-rtti -ffreestanding -c shapes.cpp -o "$made/shapes.obj"
 cd "$made"
-lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build\shapes.pdb' /pdbsourcepath:/src /Brepro /out:"$from/shapes.dll" /implib:shapes.lib /pdb:"$from/shapes.pdb" shapes.obj
+lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build\shapes.pdb' /pdbsourcepath:/src /Brepro /out:shapes.dll /implib:shapes.lib /pdb:shapes.pdb shapes.obj
+cd "$from"
+clang --target=x86_64-windows-msvc -O1 -fno-exceptions -ffreestanding -c classes.cpp -o "$made/classes.obj"
+cd "$made"
+lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:classes.pdb /pdbsourcepath:/src /Brepro /out:classes.dll /pdb:classes.pdb classes.obj
+# The PDBs have the paths of the command, and the one of the linker is of the person who runs this.
+perl -pi -e 's{/[^\0]*/lld-link}{"x" x length $&}ge' shapes.pdb classes.pdb
+cp shapes.dll shapes.pdb classes.dll classes.pdb "$from"
 cd "$from"
 clang --target=x86_64-windows-msvc -O2 -c exports.cpp -o "$made/exports.obj"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:exports.dll /implib:"$made/exports.lib" "$made/exports.obj"

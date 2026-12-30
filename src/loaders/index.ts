@@ -32,7 +32,7 @@ export type { Section } from "./image/section.ts";
 export type { ImageSymbol, SymbolVersion } from "./image/symbol.ts";
 export type { CallFrame, RegisterRule, UnwindInfo } from "./image/unwindInfo.ts";
 export { type NamedSignature, readSignature } from "./names/signatures.ts";
-export { type Prototype, readPrototypes, withSourceNames } from "./names/sourceNames.ts";
+export { asOtherCompilers, type Prototype, readPrototypes, withSourceNames } from "./names/sourceNames.ts";
 export { readUnwindInfo } from "./unwindInfo.ts";
 export { loadImage, type LoadResult } from "./loadImage.ts";
 export { readLinkedNames } from "./crash/core/linkedFiles.ts";
