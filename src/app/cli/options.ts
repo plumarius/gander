@@ -41,7 +41,7 @@ export const OPTIONS = {
   get: { type: "string", multiple: true, value: "<path>=<file>", summary: "copies here a file that the program wrote, such as /tmp/out=out.bin" },
   output: { type: "string", value: "<file>", summary: "the file to write: in run, with all that the program writes to stdout and stderr, and the answer only has the end. In bytes, with the bytes" },
   seed: { type: "string", multiple: true, value: "<path>", summary: "a file with a good input to start from, or a folder with some of them. Smaller ones are faster" },
-  returns: { type: "string", multiple: true, value: "<name>=<number>", summary: "what a function or a system call gives back, without running it, such as getpid=5" },
+  returns: { type: "string", multiple: true, value: "<name>=<number>", summary: "what a function or a system call gives back, without running it, such as getpid=5. For the calls that find a file, such as open=-2, only for the files that --file does not give" },
   set: { type: "string", multiple: true, value: "<address>=<value>", summary: "what a global variable has before it runs, such as count=3 or 0x4020=bytes:00ff" },
 } as const satisfies Record<string, Option>;
 

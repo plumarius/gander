@@ -270,6 +270,18 @@ The program and its libraries, those next to it or in `--libraries ./lib`, are i
 `libfoo.so.1:name` is a function that only a library has. The constructors of the files run before the function, and the answer says which ones could not finish.
 `--set count=3` or `--set 0x4020=bytes:00ff` gives a global variable a value before the function runs.
 
+The function never sees the disk. It finds the files that the user gives, by the names that it opens, and what it writes stays in the emulator ([ADR 0030](../adr/0030-files-in-the-emulator.md)):
+
+```
+$ gander emulate files add_line text:notes.txt --file notes.txt=notes.txt --get notes.txt=longer.txt
+stopped       it returned
+instructions  806
+files         notes.txt (56 bytes)
+note          longer.txt has the 56 bytes of notes.txt
+```
+
+At a file that nobody gave, it stops: `fopen calls open("notes.txt", 0x8000) of the system`. `--returns open=-2` says that no other file is there.
+
 An argument is a number, `text:bob`, `bytes:00ff`, `zeros:64`, `file:in.bin` or a name in the file. A negative number goes after `--`.
 gander does what the functions of libc do, such as `malloc` and `strcpy`. An import that no file has stops the
 function, unless `--returns getpid=5` says what it gives back. An import that is optional does not exist. A function of Go
@@ -293,6 +305,8 @@ inputs        1024 that run new code, in fuzz-cJSON_ParseWithLength/inputs. The 
 again         gander emulate cjson.so cJSON_ParseWithLength file:fuzz-cJSON_ParseWithLength/crashes/sub_7770+0x20-read.bin 7
 note          one bug can have many places
 ```
+
+The input can also be a file that the function opens: `gander fuzz files load_image text:photo.png --file photo.png=input`.
 
 It uses half of the processors, and 8 at most, for one minute without `--seconds`. Still missing: checksums, and starting from a program that the debugger stopped.
 

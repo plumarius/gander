@@ -5,6 +5,8 @@
 ```sh
 gander emulate ./a.out session --returns getpid=5     # what a function or a system call gives back, without running it
 gander emulate ./a.out read_name --stdin input.txt     # what it reads from stdin
+gander emulate ./a.out load_image text:photo.png --file photo.png=./photo.png     # a file that it opens
+gander emulate ./a.out convert text:in.png text:out.png --file in.png=in.png --get out.png=./out.png     # and one that it writes
 gander emulate ./a.out parse_option '{u32:2 text:size {u8:1 zeros:64}}'     # a struct with addresses
 gander emulate ./a.out next_token --set position=3 --set 0x4020=text:hello    # global variables
 ```
@@ -27,6 +29,10 @@ the function stops: give its result with `--returns CreateFileW=-1`. The start o
 Then a global variable that it fills has its first value, most often zeros: give the result of that function with `--returns RegOpenKeyExW=2`, which also applies to the start, or the value of the variable with `--set`.
 A function that the program finds with `GetProcAddress` stops it only when it calls it, with its name, and `--returns` works for it too.
 The entry of an .exe does not run, so the variables that its constructors fill always need `--set`. A `throw` stops at the import `_CxxThrowException` or `RaiseException`. For a text of UTF-16, use `bytes:680069000000`, which is "hi".
+
+A function that opens a file finds only those of `--file <name>=<path>`. The name is the one that the function opens, and `photo.png`, `./photo.png` and `/photo.png` are the same.
+What the function writes stays in the emulator: `files` in the answer says `out.png (120 bytes)`, and `--get <name>=<path>` copies it here. A file that it makes from zero,
+as `fopen(name, "w")`, needs nothing. Folders, sockets and memory that two programs share stop the function.
 
 An argument is a number, `text:...`, `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`
 before negative numbers, and the options before the `--`.
@@ -53,8 +59,10 @@ The answer says why the function stopped:
 - `it calls the import EVP_sha256`: a function of a library that is not here. Give its folder with `--libraries`, or a result with `--returns`.
   The function then only gets the number: an import that also writes memory did not write it.
 - `it calls the import abort`, `exit` or `__chk_fail`: the program ends itself. `__chk_fail` is a write over the end that the compiler checks.
-- `fopen calls open("notes.txt", 0x8000) of the system`: `fopen` is what the function called. Give the result of the system call:
-  `--returns open=-2` says that there is no such file, and `--returns open=0 --stdin notes.txt` gives it your file.
+- `fopen calls open("notes.txt", 0x8000) of the system`: `fopen` is what the function called, and nobody said if there is such a file. Give it with `--file notes.txt=./notes.txt`,
+  or say with `--returns open=-2` that no file is there, except those of `--file`. `stat`, `access`, `unlink`, `rename` and `readlink` take a result in the same way.
+- `getpid calls getpid() of the system`: gander does not know the answer. Give the result with `--returns getpid=5`.
+- `fread writes 0x7f8000000030 (malloc), right after the 16 bytes that malloc gave`: it reads more from the file than its memory can have.
 - `it calls the function 0x18 of the system`: a program for Windows that asks the system without a DLL.
 - `it stops itself`: an instruction such as `ud2`, `int3` or `int 0x29`, which compilers put where the code must never get.
 - `it was stopped while it ran`: the time of `--seconds` ended.

@@ -27,7 +27,7 @@ done
 sed '/^				else shlim(f, 0);$/d' src/internal/intscan.c >src/glibc/intscan.c
 # Linux gives each process code that reads the clock. There is none here, so the clock is a system call.
 grep -v VDSO_ arch/x86_64/syscall_arch.h >syscall_arch.h && mv syscall_arch.h arch/x86_64/
-# There are no files, so the time zone is the one that a computer without /etc/localtime has.
+# The program has only the files of the user, so the time zone is the one that a computer without /etc/localtime has.
 # And strftime prints any name that a time has for its zone, as glibc does.
 sed -e 's|s = "/etc/localtime"|s = __utc|' -e '/if (p != __utc/{N;s/.*/	if (!p)/;}' -e "s/^	if (!\*s) s = __utc;/	if (!*s || !strcmp(s, \":UTC\")) s = __utc;/" src/time/__tz.c >tz.c && mv tz.c src/time/__tz.c
 [ -f config.mak ] || CC="zig cc -target x86_64-linux-musl" AR="zig ar" RANLIB="zig ranlib" ./configure --target=x86_64-linux-musl --disable-static --disable-wrapper >/dev/null
