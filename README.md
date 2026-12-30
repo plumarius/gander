@@ -62,7 +62,7 @@ the command line tools of Xcode. With `sudo`, gander uses Docker.
 bun tools/qemu/machine.ts
 ```
 
-On Linux, `gander run` can use [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`) in the place of Docker. The program is isolated in
+On Linux, `gander run` can use [bubblewrap](https://github.com/containers/bubblewrap) (`sudo apt install bubblewrap`) in the place of Docker. It works on x86-64 and ARM64, and in WSL2. The program is isolated in
 the same way. It needs the files of the image in `src/debugger/qemu/unpacked`. The package for Linux has them. When gander runs from its source, this makes them on a computer with Docker, for a Linux with the processor `amd64` or `arm64`:
 
 ```sh
