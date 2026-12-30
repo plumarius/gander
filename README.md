@@ -126,7 +126,7 @@ code
 ```
 $ gander fuzz records-1.0 parse_record input size zeros:18 --seed good.bin --seconds 10
 places        parse_record+0x2e: memcpy writes argument 3+0x12, and argument 3 has 18 bytes (23589 inputs), ...
-blocks        8 of 8, in the functions that it got to
+blocks        records-1.0: 8 of 8, in the functions that it got to
 runs          3595238
 ```
 

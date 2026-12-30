@@ -85,7 +85,7 @@ emulatorTest.each(["check_made_code", "check_made_place"])("each input of the fu
   for (const _ of windows.functions.discover());
   const found = await fuzz(windows, windows.names.find(name)[0]!, given, { seconds: 1, jobs: 1, random: 1, seeds: [new TextEncoder().encode("a")] });
   if ("problem" in found) throw new Error(found.problem);
-  expect(found.blocks.all - found.blocks.ran).toBe(1); // it writes to 0, after it ran the code of another input
+  expect(found.blocks.map(({ ran, all }) => all - ran)).toEqual([1]); // it writes to 0, after it ran the code of another input
 });
 
 emulatorTest("mprotect of Linux changes the pages, and never gives the bytes after a block of malloc", async () => {

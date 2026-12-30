@@ -12,6 +12,7 @@ restore the start -> write the input -> run -> which code ran? -> keep it, or a 
   the counts of AFL to know what is new; from Redqueen, to write the other side of a comparison where the input had the first one, after it changed all the bytes that do
   not matter; one byte at a time only in the bytes that matter; and inputs that do not end are not kept.
 - **Half of the runs look at what is known, and half try something new.** Without this rule, each emulator only looked at the inputs of the others, and 4 of 20 runs never found the bug of libheif.
+- **New code in the libraries of the program counts too**, because a function often only gives the input to a library. The libc and the other libraries of the system do not count: gander has its own.
 - **Many emulators with other random numbers**, half of the processors and 8 at most, and each one gets what the others find.
 - **The answer says "places" and not "bugs"**, because a stop is where a bug shows, and the paper "Evaluating Fuzz Testing" shows how wrong other counts are. It always says how much code ran, because
   "nothing found" means nothing without it.
@@ -39,5 +40,15 @@ restore the start -> write the input -> run -> which code ran? -> keep it, or a 
 | decode an image, libheif 1.21.2 | CVE-2026-32741, writes after a block | 20 of 20 | 3.6 s | 9.5 s |
 
 Each one had one small good file to start from. One run of a minute on cJSON 1.7.18 and one on libheif 1.22.0, which have the fixes, found nothing.
+
+When a small library calls the function, and the bug is in the other library, 20 runs of each, with 10 emulators at the same time:
+
+| bug | median, only the code of the file counts | median, the libraries count too |
+| --- | --- | --- |
+| CVE-2023-45661 | 3.0 s | 1.6 s |
+| CVE-2026-32741 | 7.3 s | 4.0 s |
+
+All the runs found the bug. The comparisons already look at all the code, so it was also found before, with luck and many more runs. In libpng, where a checksum ends each part of the file, both
+ways get to about as many blocks in 9 seconds, and the new one has half as many runs, because its inputs get further.
 
 A run without a result ends after its time. Measure again after a change of the loop, with 20 runs, because one run says little.

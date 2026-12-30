@@ -300,12 +300,14 @@ bytes go that change, and `size` is how many there are:
 ```
 $ gander fuzz cjson.so cJSON_ParseWithLength input size --seed a.json
 places        sub_7770+0x20: it reads argument 1+0x7, and argument 1 has 7 bytes (79 inputs), fuzz-cJSON_ParseWithLength/crashes/sub_7770+0x20-read.bin
-blocks        241 of 269, in the functions that it got to
+blocks        cjson.so: 241 of 269, in the functions that it got to
 runs          485484
 inputs        1024 that run new code, in fuzz-cJSON_ParseWithLength/inputs. The next fuzz here starts from them
 again         gander emulate cjson.so cJSON_ParseWithLength file:fuzz-cJSON_ParseWithLength/crashes/sub_7770+0x20-read.bin 7
 note          one bug can have many places
 ```
+
+It looks for new code in the libraries of the program too, and `blocks` has a line for each one. The libc and the other libraries of the system do not count.
 
 The input can also be a file that the function opens: `gander fuzz files load_image text:photo.png --file photo.png=input`.
 

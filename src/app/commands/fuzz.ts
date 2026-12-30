@@ -21,7 +21,8 @@ export const fuzzCommands: Record<string, RunCommand> = {
     options: ["seed", "seconds", "set", "returns", "stdin", "file", "libraries"],
     run: async (file, [name, ...texts], options) => {
       const inputFiles = options.files.flatMap((text) => INPUT_FILE.exec(text)?.[1] ?? []);
-      const start = await readStart(file, name!, { ...options, files: options.files.filter((text) => !INPUT_FILE.test(text)) });
+      // The answer counts the blocks of the libraries, which needs all their functions.
+      const start = await readStart(file, name!, { ...options, openLibrary: options.openOther, files: options.files.filter((text) => !INPUT_FILE.test(text)) });
       if ("problem" in start) return start;
       const { opened, entry, setup } = start;
       const given = readAll(texts, (text) => parseFuzzArgument(text, opened.names));
@@ -49,7 +50,7 @@ export const fuzzCommands: Record<string, RunCommand> = {
         report: () => ({
           places: places.length > 0 ? places : null,
           unfinished,
-          blocks: new Item(blocks, `${blocks.ran} of ${blocks.all}, in the functions that it got to`),
+          blocks: blocks.map((one) => new Item({ ...one }, `${one.file}: ${one.ran} of ${one.all}, in the functions that it got to`)),
           runs,
           inputs: new Item({ count: inputs, folder: folder.inputs }, `${inputs} that run new code, in ${folder.inputs}. The next fuzz here starts from them`),
           again: first ? againText(name!, texts, given, options, first) : null,

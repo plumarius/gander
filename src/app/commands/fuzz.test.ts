@@ -55,6 +55,14 @@ test.skipIf(!isBuilt)("two bugs in a library are two places", async () => {
   expect(places.map(({ where }: { where: string }) => where)).toEqual(expect.arrayContaining(["librules.so:read_first", "librules.so:read_second"]));
 }, 30_000);
 
+test.skipIf(!isBuilt)("new code in a library is worth an input too", async () => {
+  const program = join(import.meta.dir, "../../../tests/fixtures/emulation/shares");
+  const { places, blocks } = answerOf(await gander("fuzz", program, "parse_word", "text", "--seconds", "2", "--json"));
+  expect(places).toEqual([expect.objectContaining({ where: expect.stringMatching(/^librules\.so:read_word/) })]);
+  expect(blocks).toEqual([{ file: "shares", ran: 1, all: 1 }, { file: "librules.so", ran: expect.any(Number), all: expect.any(Number) }]);
+  expect(blocks[1].ran).toBe(blocks[1].all);
+}, 30_000);
+
 test.skipIf(!isBuilt)("fuzz names the library that is not here", async () => {
   await Bun.write(join(folder, "shares"), Bun.file(join(import.meta.dir, "../../../tests/fixtures/emulation/shares")));
   expect(answerOf(await gander("fuzz", "shares", "parse", "input", "--seconds", "0.5", "--json")).note).toContain("librules.so, libutil.so are not here: give the folder with --libraries");

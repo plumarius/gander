@@ -7,7 +7,7 @@ import { type Argument, parseArgument, parseFuzzArgument } from "../emulation/ar
 import { Emulation } from "../emulation/emulation.ts";
 import { describeEmulation } from "../emulation/report.ts";
 import { analyzeImage } from "../openImage.ts";
-import { dangerOf, fuzz, withInput } from "./fuzz.ts";
+import { dangerOf, fuzz, type FuzzResult, withInput } from "./fuzz.ts";
 
 // Built from fuzz.c.
 const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf/fuzz.so")).bytes();
@@ -49,6 +49,8 @@ async function find(name: string, texts: readonly string[], { seconds = 1.5, res
   return { ...result, given, kept: inputs };
 }
 
+const isWhole = (blocks: FuzzResult["blocks"]) => blocks.length === 1 && blocks[0]!.ran === blocks[0]!.all;
+
 /** They run for some seconds, and the computer can do other things too. */
 const TIME = 30_000;
 
@@ -62,13 +64,13 @@ emulatorTest("it finds a bug behind a text and a number that it has to work out,
   expect(stopped).toBe(`it reads argument 1+0x${shortest.length.toString(16)}, and argument 1 has ${shortest.length} bytes`);
   expect(runs).toBeGreaterThan(1000);
   expect(kept.length).toBeGreaterThan(inputs); // also the ones that stop it
-  expect(blocks.ran).toBe(blocks.all);
+  expect(isWhole(blocks)).toBe(true);
 }, TIME);
 
 emulatorTest("it says nothing about a function without the bug, which it also runs whole", async () => {
   const { places, blocks } = await find("read_image_right", ["input", "size"]);
   expect(places).toEqual([]);
-  expect(blocks.ran).toBe(blocks.all);
+  expect(isWhole(blocks)).toBe(true);
 }, TIME);
 
 emulatorTest("the size can go on the stack", async () => {
@@ -88,6 +90,8 @@ emulatorTest("a text has a zero. A call that ends the program is a place only wh
 emulatorTest("a lost return address is one place, and int3 is no system call", async () => {
   const { places } = await find("smash", ["input", "size"], { seconds: 1, seeds: ["A".repeat(64)] });
   expect(places.filter(({ how }) => how === "execute")).toEqual([expect.objectContaining({ where: null, stopped: expect.stringContaining("which has no code") })]);
+  // An input can also go to the zeros after the code, which are in the same page and in no part of the file.
+  await find("smash", ["input", "size"], { seconds: 0.5, seeds: [`${"A".repeat(24)}\x40\x1aUUUU\0\0`] });
   const { places: stops } = await find("stop_itself", ["input", "size"], { seconds: 1 });
   expect(stops).toEqual([expect.objectContaining({ stopped: "it stops itself", isUnfinished: false })]);
 }, TIME);

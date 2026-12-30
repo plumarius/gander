@@ -35,7 +35,7 @@ export interface FuzzSetup {
   longest: number;
   /** The registers and the memory that get how many there are. */
   sizes: readonly (string | Address)[];
-  /** Where the files are. The fuzzer looks for new code in the first one. */
+  /** Where the program and its libraries are. The fuzzer looks for new code in all of them. */
   files: readonly { start: Address; size: bigint }[];
   /** The function ends when it goes there. */
   end: Address;

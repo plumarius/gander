@@ -15,10 +15,10 @@ pub struct Coverage {
 }
 
 impl Coverage {
-    /// Only counts the program, and not the libc of gander.
-    pub fn new(vm: &mut Vm, code: Range<u64>) -> Self {
+    /// `code`: the addresses of the program and its libraries. It does not count the libc of gander.
+    pub fn new(vm: &mut Vm, code: Vec<Range<u64>>) -> Self {
         let counts = Box::leak(vec![0; SIZE].into_boxed_slice()).as_mut_ptr();
-        AFLHitCountsBuilder::new().filter(move |block| code.contains(&block.start)).finish(vm, counts, SIZE as u32);
+        AFLHitCountsBuilder::new().filter(move |block| code.iter().any(|file| file.contains(&block.start))).finish(vm, counts, SIZE as u32);
         Self { counts, seen: vec![0; SIZE] }
     }
 

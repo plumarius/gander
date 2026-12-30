@@ -52,7 +52,7 @@ pub struct Setup {
     pub input: InputPlace,
     pub longest: usize,
     pub sizes: Vec<SizePlace>,
-    /// The addresses of each file. The fuzzer looks for new code in the first one.
+    /// The addresses of the program and its libraries. New code in any of them is worth an input.
     pub code: Vec<Range<u64>>,
     /// The function ends when it goes there.
     pub end: u64,
@@ -105,7 +105,7 @@ impl Fuzzer {
                 return None;
             }
         }
-        let coverage = Coverage::new(&mut program.vm, setup.code[0].clone());
+        let coverage = Coverage::new(&mut program.vm, setup.code.clone());
         let comparisons = Comparisons::new(&mut program.vm);
         // What was translated before does not count anything.
         program.forget_translated();
@@ -124,7 +124,7 @@ impl Fuzzer {
 
     /// The code that ran, as ranges of addresses. Icicle only translates what the program gets to.
     pub fn reached(&self, program: &Program) -> Vec<Range<u64>> {
-        program.ran().filter(|block| self.setup.code[0].contains(&block.start)).collect()
+        program.ran().filter(|block| self.setup.code.iter().any(|file| file.contains(&block.start))).collect()
     }
 
     /// Goes on for some time, or until someone interrupts it.

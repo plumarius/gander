@@ -1,7 +1,7 @@
 import type { FuzzPlace, InputPlace } from "../../debugger/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import type { FuzzArgument } from "../emulation/argument.ts";
-import type { EmulatedFile } from "../emulation/emulatedFile.ts";
+import type { EmulatedFile, ProgramFile } from "../emulation/emulatedFile.ts";
 import { Emulation, type EmulationOptions } from "../emulation/emulation.ts";
 import { placeOf } from "../emulation/givenMemory.ts";
 import { RETURN } from "../emulation/layout.ts";
@@ -34,13 +34,18 @@ export class FuzzJob {
     const isStarted = await target.emulator.startFuzzer({
       input, longest, end: RETURN, random,
       sizes: emulation.sizes.map((place) => ("register" in place ? place.register : address(top + WORD + BigInt(place.entry) * WORD))),
-      files: [...emulation.files].sort((a, b) => Number(b.open === open) - Number(a.open === open)).map(rangeOf),
+      files: emulation.files.map(rangeOf),
     });
     if (!isStarted) {
       target.close();
       return { problem: "the input does not fit in the memory of the emulator" };
     }
     return new FuzzJob(emulation);
+  }
+
+  /** The program and its libraries. */
+  get files(): readonly ProgramFile[] {
+    return this.emulation.files;
   }
 
   failedConstructors(open: OpenImage): string[] {
@@ -68,10 +73,13 @@ export class FuzzJob {
     return Promise.all(Array.from({ length: this.places }, (_, i) => this.emulation.target.emulator.fuzzPlace(i)));
   }
 
-  /** The code of the file that ran. */
-  async reached(): Promise<{ start: Address; end: Address }[]> {
+  /** The code that ran, with the addresses of its file. */
+  async reached(): Promise<{ open: OpenImage; start: Address; end: Address }[]> {
     const ranges = await this.emulation.target.emulator.reached();
-    return ranges.map(({ start, end }) => ({ start: this.emulation.toImage(start)!, end: address(this.emulation.toImage(start)! + end - start) }));
+    return ranges.flatMap(({ start, end }) => {
+      const found = this.emulation.fileAt(start); // null: an input went to the zeros after the code, in the same page
+      return found ? [{ open: found.file.open, start: found.at, end: address(found.at + end - start) }] : [];
+    });
   }
 
   close(): void {

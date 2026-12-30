@@ -16,4 +16,6 @@ int add(int value) __attribute__((ifunc("choose_add")));
 /* Two bugs, one in each function. */
 __attribute__((noinline)) int read_first(const char *data) { return data[100000]; }
 __attribute__((noinline)) int read_second(const char *data) { return data[200000]; }
+/* A bug after some letters. Only who sees that one more letter is right gets there. */
+int read_word(const char *data) { return data[0] == 'r' && data[1] == 'u' && data[2] == 'l' && data[3] == 'e' ? data[300000] : 0; }
 int read_both(const char *data) { return data[0] == 'a' ? read_first(data) + 1 : read_second(data) + 2; }

@@ -40,8 +40,8 @@ export interface FuzzResult {
   runs: number;
   /** How many inputs run code that others do not. */
   inputs: number;
-  /** Of the functions that some input got to. */
-  blocks: { ran: number; all: number };
+  /** Of the functions that some input got to, in the program and in each library that ran. */
+  blocks: { file: string; ran: number; all: number }[];
   /** What should run before the function, and could not. */
   constructors: string[];
 }
@@ -89,10 +89,10 @@ export async function fuzz(open: OpenImage, start: Address, given: readonly Fuzz
     }));
     const found = merge((await Promise.all(jobs.map((job) => job.found()))).flat());
     const described = await inTurns(found.slice(0, MAX_PLACES), count, (place) => describe(open, start, given, options, place));
-    const ran = findRan(open, [new Ran(open.image.mappings, blocksOf(open, (await Promise.all(jobs.map((job) => job.reached()))).flat()))]).flatMap(({ blocks }) => blocks);
+    const reached = Map.groupBy((await Promise.all(jobs.map((job) => job.reached()))).flat(), ({ open }) => open);
     return {
       places: mergeDescribed(described.filter((place) => place !== null)), notSeen: Math.max(0, found.length - MAX_PLACES), runs: jobs.reduce((sum, { runs }) => sum + runs, 0), inputs: known.size, constructors: jobs[0]!.failedConstructors(open),
-      blocks: { ran: ran.filter(({ times }) => times[0]! > 0).length, all: ran.length },
+      blocks: jobs[0]!.files.filter((file) => reached.has(file.open)).map((file) => ({ file: file.name, ...countBlocks(file.open, reached.get(file.open)!) })),
     };
   } finally {
     for (const job of jobs) job.close();
@@ -149,6 +149,11 @@ export const withInput = (given: readonly FuzzArgument[], input: Uint8Array): Ar
   if (argument.kind === "size") return { kind: "integer", value: BigInt(input.length) };
   return argument.kind === "input" ? { kind: "memory", bytes: argument.isText ? withZero(input) : input } : argument;
 });
+
+function countBlocks(open: OpenImage, ranges: readonly { start: Address; end: Address }[]): { ran: number; all: number } {
+  const blocks = findRan(open, [new Ran(open.image.mappings, blocksOf(open, ranges))]).flatMap(({ blocks }) => blocks);
+  return { ran: blocks.filter(({ times }) => times[0]! > 0).length, all: blocks.length };
+}
 
 /** With the places in the file, as a recording has them. */
 function blocksOf({ image }: OpenImage, ranges: readonly { start: Address; end: Address }[]): RecordedBlock[] {
