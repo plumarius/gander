@@ -2,19 +2,15 @@
  * `printf` and what writes texts, for programs for Windows: `long` has 4 bytes, `%I64d` is a number of 8, and each argument has 8 bytes of the list.
  * What reads or writes letters of UTF-16 is not here, except `%ls`. They are made from what the manuals of Microsoft say.
  */
+#include "windows_descriptors.h"
 #include <stdarg.h>
-#include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-#define FUNCTION(type, name) __attribute__((ms_abi)) type windows_##name
 
 /* Where the text goes: a file, or memory. `size`: how long all of it is, also what has no room. */
-struct output { FILE *file; char *at; size_t room, size; };
+struct output { void *file; char *at; size_t room, size; };
 
 static void put(struct output *to, const char *text, size_t size) {
-	if (to->file) fwrite(text, 1, size, to->file);
+	if (to->file) gander_put(to->file, text, size);
 	else for (size_t i = 0; i < size && to->size + i < to->room; i++) to->at[to->size + i] = text[i];
 	to->size += size;
 }
@@ -163,7 +159,7 @@ static int print_to(char *at, size_t room, const char *format, const void *argum
 	if (room) at[room - 1] = 0;
 	return ending == STANDARD ? size : -1;
 }
-static int print_file(FILE *file, const char *format, const void *arguments) {
+static int print_file(void *file, const char *format, const void *arguments) {
 	struct output to = {.file = file};
 	return print(&to, format, arguments);
 }
@@ -178,35 +174,21 @@ static int print_checked(char *at, size_t room, size_t most, const char *format,
 
 /* All the programs of the Visual Studio of today call these. The first argument says how the older functions were different. */
 enum { IS_OLD = 1, IS_STANDARD = 2 };
-FUNCTION(int, __stdio_common_vfprintf)(uint64_t options, FILE *file, const char *format, void *locale, void *arguments) { return print_file(file, format, arguments); }
-FUNCTION(int, __stdio_common_vfprintf_s)(uint64_t options, FILE *file, const char *format, void *locale, void *arguments) { return print_file(file, format, arguments); }
+FUNCTION(int, __stdio_common_vfprintf)(uint64_t options, void *file, const char *format, void *locale, void *arguments) { return print_file(file, format, arguments); }
+FUNCTION(int, __stdio_common_vfprintf_s)(uint64_t options, void *file, const char *format, void *locale, void *arguments) { return print_file(file, format, arguments); }
 FUNCTION(int, __stdio_common_vsprintf)(uint64_t options, char *at, size_t room, const char *format, void *locale, void *arguments) {
 	return print_to(at, room, format, arguments, options & IS_OLD ? OLD : options & IS_STANDARD ? STANDARD : CUT);
 }
 FUNCTION(int, __stdio_common_vsprintf_s)(uint64_t options, char *at, size_t room, const char *format, void *locale, void *arguments) { return print_checked(at, room, room, format, arguments); }
 FUNCTION(int, __stdio_common_vsnprintf_s)(uint64_t options, char *at, size_t room, size_t most, const char *format, void *locale, void *arguments) { return print_checked(at, room, most, format, arguments); }
 
-FUNCTION(int, vprintf)(const char *format, void *arguments) { return print_file(stdout, format, arguments); }
-FUNCTION(int, vfprintf)(FILE *file, const char *format, void *arguments) { return print_file(file, format, arguments); }
+FUNCTION(int, vprintf)(const char *format, void *arguments) { return print_file(STREAM(1), format, arguments); }
+FUNCTION(int, vfprintf)(void *file, const char *format, void *arguments) { return print_file(file, format, arguments); }
 FUNCTION(int, vsprintf)(char *at, const char *format, void *arguments) { return print_to(at, (size_t)-1 >> 1, format, arguments, STANDARD); }
 FUNCTION(int, _vsnprintf)(char *at, size_t room, const char *format, void *arguments) { return print_to(at, room, format, arguments, OLD); }
 
 #define WITH_LIST(call) __builtin_ms_va_list list; __builtin_ms_va_start(list, format); int size = call; __builtin_ms_va_end(list); return size;
-FUNCTION(int, printf)(const char *format, ...) { WITH_LIST(print_file(stdout, format, list)) }
-FUNCTION(int, fprintf)(FILE *file, const char *format, ...) { WITH_LIST(print_file(file, format, list)) }
+FUNCTION(int, printf)(const char *format, ...) { WITH_LIST(print_file(STREAM(1), format, list)) }
+FUNCTION(int, fprintf)(void *file, const char *format, ...) { WITH_LIST(print_file(file, format, list)) }
 FUNCTION(int, sprintf)(char *at, const char *format, ...) { WITH_LIST(print_to(at, (size_t)-1 >> 1, format, list, STANDARD)) }
 FUNCTION(int, _snprintf)(char *at, size_t room, const char *format, ...) { WITH_LIST(print_to(at, room, format, list, OLD)) }
-
-/* The files of the terminal. The program only gives their address to the other functions. */
-FUNCTION(FILE *, __acrt_iob_func)(unsigned number) { return number == 0 ? stdin : number == 1 ? stdout : stderr; }
-FUNCTION(int, puts)(const char *text) { return puts(text); }
-FUNCTION(int, putchar)(int letter) { return putchar(letter); }
-FUNCTION(int, fputs)(const char *text, FILE *file) { return fputs(text, file); }
-FUNCTION(int, fputc)(int letter, FILE *file) { return fputc(letter, file); }
-FUNCTION(int, putc)(int letter, FILE *file) { return fputc(letter, file); }
-FUNCTION(size_t, fwrite)(const void *from, size_t size, size_t count, FILE *file) { return fwrite(from, size, count, file); }
-FUNCTION(int, fflush)(FILE *file) { return fflush(file); }
-FUNCTION(char *, fgets)(char *to, int size, FILE *file) { return fgets(to, size, file); }
-FUNCTION(int, getchar)(void) { return getchar(); }
-FUNCTION(int, fgetc)(FILE *file) { return fgetc(file); }
-FUNCTION(int, getc)(FILE *file) { return fgetc(file); }

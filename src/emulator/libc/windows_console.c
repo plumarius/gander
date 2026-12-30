@@ -1,10 +1,8 @@
 /*
- * What a program for Windows asks about itself when its own C library starts: its name, its terminal, and its letters. As for a program of Linux, it has
- * no arguments and no environment, and its input and its output are a terminal. They are made from what the manuals of Microsoft say.
+ * What a program for Windows asks about itself when its own C library starts: its name and its letters. As for a program of Linux, it has
+ * no arguments and no environment. They are made from what the manuals of Microsoft say.
  */
 #include "windows.h"
-#include <errno.h>
-#include <unistd.h>
 #include <wctype.h>
 
 #define FOLDER "C:\\"
@@ -44,27 +42,6 @@ static size_t tell_path(const void *library, char *to) {
 	}
 TELL_PATH(GetModuleFileNameA, char) TELL_PATH(GetModuleFileNameW, wide)
 
-/* The three files of the terminal, as numbers that no real address has. */
-#define FIRST_FILE 0x50
-static int number_of(void *file) { return (uintptr_t)file >= FIRST_FILE && (uintptr_t)file < FIRST_FILE + 12 ? ((uintptr_t)file - FIRST_FILE) / 4 : -1; }
-FUNCTION(void *, GetStdHandle)(uint32_t which) {
-	uint32_t number = -10 - which; // -10 is the input, and then the output and the errors
-	return number < 3 ? (void *)(uintptr_t)(FIRST_FILE + number * 4) : (failed(BAD_HANDLE), (void *)-1);
-}
-FUNCTION(uint32_t, GetFileType)(void *file) {
-	enum { TERMINAL = 2 };
-	return number_of(file) < 0 ? (uintptr_t)gander_unknown() : (LAST_ERROR = 0, TERMINAL);
-}
-FUNCTION(int, WriteFile)(void *file, const void *from, uint32_t size, uint32_t *written, void *later) {
-	int number = number_of(file);
-	if (number < 1 || later) return (uintptr_t)gander_unknown();
-	ssize_t done = write(number, from, size);
-	if (written) *written = done < 0 ? 0 : done;
-	return done < 0 ? failed(NO_POINTER), 0 : 1;
-}
-/* It is not a console of Windows, so the program writes its texts with `WriteFile`. */
-FUNCTION(int, GetConsoleMode)(void *file, void *to) { return failed(BAD_HANDLE), 0; }
-ALSO(GetConsoleScreenBufferInfo, GetConsoleMode)
 FUNCTION(void *, SetUnhandledExceptionFilter)(void *filter) {
 	static void *last;
 	void *before = last;
@@ -74,7 +51,7 @@ FUNCTION(void *, SetUnhandledExceptionFilter)(void *filter) {
 /*
  * Letters. The code page of this Windows is UTF-8, which is one that the user of a real one can choose.
  */
-enum { UTF8 = 65001, STRICT = 8, STRICT_BACK = 0x80, UNKNOWN_LETTER = 0xfffd };
+enum { STRICT = 8, STRICT_BACK = 0x80, UNKNOWN_LETTER = 0xfffd };
 static int is_ours(uint32_t page) { return page <= 1 || page == 3 || page == UTF8; } // the first ones are names for the page of the system
 FUNCTION(uint32_t, GetACP)(void) { return UTF8; }
 /* The names of files are in the page of the system. */

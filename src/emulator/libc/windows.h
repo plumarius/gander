@@ -36,5 +36,10 @@ extern struct { struct file *all; size_t count; } gander_files;
 char *gander_image_with(const void *at);
 /* The one that starts at an address. 0: none does. */
 struct file *gander_file_at(const void *start);
+/* Where the view of a mapping starts that has an address. 0: none has it. */
+char *gander_view_with(const void *at);
 FUNCTION(size_t, wcslen)(const wide *text);
+enum { UTF8 = 65001 };
+FUNCTION(int, MultiByteToWideChar)(uint32_t page, uint32_t flags, const uint8_t *from, int size, wide *to, int room);
+FUNCTION(int, WideCharToMultiByte)(uint32_t page, uint32_t flags, const wide *from, int size, char *to, int room, const char *other, int *used_other);
 enum { LONGEST_NAME = 260 };

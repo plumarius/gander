@@ -57,6 +57,7 @@ FUNCTION(void *, VirtualAlloc)(void *at, size_t size, uint32_t how, uint32_t acc
 }
 FUNCTION(int, VirtualFree)(void *at, size_t size, uint32_t how) {
 	struct memory found;
+	if (gander_view_with(at)) return gander_unknown(), 0; // it has functions of its own
 	if (how != RELEASE && how != DECOMMIT || how == RELEASE && size) return failed(BAD_PARAMETER), 0;
 	if (!gander_memory_at(at, &found) || how == RELEASE && found.origin != at) return failed(BAD_ADDRESS), 0;
 	char *start = PAGE_OF(at), *end = size ? END_OF_PAGES((char *)at + size) : 0;
@@ -79,19 +80,19 @@ FUNCTION(int, VirtualProtect)(void *at, size_t size, uint32_t access, uint32_t *
 
 struct region { void *start, *origin; uint32_t first_access; uint16_t part; size_t size; uint32_t state, access, type; };
 FUNCTION(size_t, VirtualQuery)(const void *at, struct region *to, size_t size) {
-	enum { OF_IMAGE = 0x1000000, OF_PROGRAM = 0x20000 };
+	enum { OF_IMAGE = 0x1000000, OF_MAPPING = 0x40000, OF_PROGRAM = 0x20000 };
 	struct memory found;
 	if (size < sizeof *to) return failed(BAD_LENGTH), 0;
 	if ((uintptr_t)at >= END) return failed(BAD_PARAMETER), 0;
-	char *start = PAGE_OF(at), *image = gander_image_with(at);
+	char *start = PAGE_OF(at), *image = gander_image_with(at), *view = gander_view_with(at);
 	int is_there = gander_memory_at(at, &found);
 	*to = (struct region){.start = start, .size = END_OF_PAGES(found.end) - start, .state = FREE, .access = NO_ACCESS};
 	if (is_there) {
-		to->origin = image ? image : found.origin;
+		to->origin = image ? image : view ? view : found.origin;
 		to->first_access = image ? COPY_OF_ALL : access_of(found.first_bits);
 		to->state = found.bits == ONLY_ADDRESSES ? RESERVE : COMMIT;
 		to->access = found.bits == ONLY_ADDRESSES ? 0 : access_of(found.bits);
-		to->type = image ? OF_IMAGE : OF_PROGRAM;
+		to->type = image ? OF_IMAGE : view ? OF_MAPPING : OF_PROGRAM;
 	}
 	return sizeof *to;
 }

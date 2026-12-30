@@ -1,7 +1,7 @@
 /*
  * Functions of the C library and of the system of Windows, for programs that import them. `windows_malloc` is what `malloc` is for such a program.
  * They take their arguments as Windows gives them, and most of them then call musl. They are made from what the manuals of Microsoft say.
- * What needs a real system, such as files and windows, is not here: the program stops at the call.
+ * What needs a real system, such as windows and the network, is not here: the program stops at the call. Files are in windows_files.c and the ones next to it.
  */
 #include "windows.h"
 #include <ctype.h>
