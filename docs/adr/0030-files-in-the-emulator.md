@@ -35,4 +35,26 @@ The emulator answers the system calls of Linux for these files: to open, read, w
 - Folders, links and locks of files stop the function, and so does a path in `/dev`, `/proc` or `/sys` that nobody gave.
 - `mmap` with `MAP_SHARED` works while nothing can write to the file. If it can, the function stops at the `mmap` or at the write, because the memory would have to change with the file.
 - The files that the program writes can have 200 MB in all.
-- The functions of Windows for files are not here yet ([ADR 0025](0025-emulate-programs-for-windows.md)). They will use these system calls.
+
+## Programs for Windows
+
+The functions of Windows for files are ours ([ADR 0025](0025-emulate-programs-for-windows.md)) and use these system calls, so `--file`, `--get`, `--returns open=-2` and `fuzz` work as for Linux.
+They are three layers, each one on the one before, as in Windows: the HANDLEs of the system (`CreateFileW`), the numbers of the C library (`_open`), and its streams (`fopen`).
+
+- **The names follow the rule of Windows.** `C:\Foto.png`, `foto.png` and `.\FOTO.PNG` are the same file: the current folder is `C:\`, both bars are the same, and so are `A` and `a`. Only the letters of ASCII change,
+  because the real table is a part of each disk. `paths.rs` has this rule and the one of Linux, and the C code gives the name as the program wrote it, so the answer says it that way too. A name that
+  Windows changes or gives another meaning stops the function, such as `NUL`, `a.txt.` or `a.txt:b`.
+- **A HANDLE is not a number of the C library.** A program that uses one as the other gets the error that Windows gives, and not the file of another.
+- **A `FILE` has an address where there is no memory.** `stdout` is `__iob_func` and 48 bytes, which programs compute themselves. A program that looks inside of a `FILE` stops at that instruction,
+  because the C library of Windows changed what is there between versions. The streams are not those of musl: `ftell`, `ungetc` and the buffer have other rules in a text of Windows.
+- **A text has `\r\n` in the file and `\n` in the program**, and Ctrl-Z ends it. Real programs forget `"rb"`, and then they read other bytes. `ftell` stops where the manual does not say the number, such as in a file with `\n` alone.
+  What goes to the terminal has no `\r`, because the user reads it here.
+- **`CreateFile` can say that another handle has the file.** The share mode is one of the most common reasons for an error in Windows, so gander checks it.
+- **A file can be memory** (`CreateFileMapping`), as a copy. When something would have to change both, the function stops at that write.
+- **`FILE_FLAG_OVERLAPPED` stops at the first read or write**, and not at `CreateFile`: HarfBuzz opens all its files with it, and then only maps them.
+- `CREATE_ALWAYS` over a file that was there works, but `GetLastError` then gives 0 and not 183 (ERROR_ALREADY_EXISTS), because the system call does not say if there was a file.
+- The dates are the first second of 2026, and the disk always has the same number.
+- A wrong argument gives its error, as in a program with its own handler. Without a handler Windows ends the program there.
+- Folders, `FindFirstFile`, `CopyFile`, `SetFileTime` and `fscanf` are not here, so the function stops at them.
+
+Everything comes from the manuals of Microsoft. Nothing was compared with a real Windows yet.

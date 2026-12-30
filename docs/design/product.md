@@ -289,9 +289,10 @@ since 1.17 also runs, with a goroutine that is all zeros, and gives all its resu
 are not behind a pointer (also the strings and slices of Go), arguments of Go on the stack, closures of Go that use variables from outside, and most AVX-512 instructions.
 
 A function of a program for Windows runs in the same way ([ADR 0025](../adr/0025-emulate-programs-for-windows.md)). The functions of the C library of
-Windows and some of the system run too, such as `VirtualProtect`, `GetProcAddress`, `memcpy_s`, `wcslen` and `printf`. The function stops at any other: `it calls the import CreateFileW`.
+Windows and some of the system run too, such as `CreateFileW`, `GetProcAddress`, `memcpy_s`, `fopen` and `printf`. The function stops at any other: `it calls the import RegOpenKeyExW`.
+It finds the files of `--file` by the rule of Windows, where `C:\Photo.png` and `photo.png` are the same.
 The start of each DLL runs before the function, with its constructors of C++ and its `DllMain`. When it needs something that is not here, or gives 0, the DLL is as if it never started, and the answer says why.
-Still missing: exceptions, files, the registry, texts of UTF-16 as arguments, and what an .exe runs before `main`, such as its constructors of C++.
+Still missing: exceptions, the registry, texts of UTF-16 as arguments, and what an .exe runs before `main`, such as its constructors of C++.
 
 `gander fuzz <file> <function> <arguments>` runs a function with many inputs, to find the ones that break it. `input` is where the
 bytes go that change, and `size` is how many there are:

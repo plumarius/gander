@@ -23,8 +23,8 @@ the one of gander. `file` says that the function is in a library, and then the n
 library. Something of another file has its name before it, as in `libbar.so:count = 0x4` or `a.out:config`. `fuzz` takes the same functions.
 
 A function of a program for Windows (PE) runs too, with its arguments where Windows puts them, and its DLLs next to it or in `--libraries`: `store.dll:open_it`.
-The functions of the C library of Windows run, with those of the system for memory, libraries, threads, texts and time, such as `VirtualProtect` and `GetProcAddress`. At another one, such as `CreateFileW`,
-the function stops: give its result with `--returns CreateFileW=-1`. The start of a DLL runs before the function, with its constructors of C++ and its
+The functions of the C library of Windows run, with those of the system for files, memory, libraries, threads, texts and time, such as `CreateFileW` and `GetProcAddress`. At another one, such as `CreateProcessW`,
+the function stops: give its result with `--returns CreateProcessW=0`. The start of a DLL runs before the function, with its constructors of C++ and its
 `DllMain`. When it fails, all that it did is taken back, and `constructors` says why, such as `sub_180001140 (the start of the DLL) did not finish: it calls the import RegOpenKeyExW`.
 Then a global variable that it fills has its first value, most often zeros: give the result of that function with `--returns RegOpenKeyExW=2`, which also applies to the start, or the value of the variable with `--set`.
 A function that the program finds with `GetProcAddress` stops it only when it calls it, with its name, and `--returns` works for it too.
@@ -32,7 +32,8 @@ The entry of an .exe does not run, so the variables that its constructors fill a
 
 A function that opens a file finds only those of `--file <name>=<path>`. The name is the one that the function opens, and `photo.png`, `./photo.png` and `/photo.png` are the same.
 What the function writes stays in the emulator: `files` in the answer says `out.png (120 bytes)`, and `--get <name>=<path>` copies it here. A file that it makes from zero,
-as `fopen(name, "w")`, needs nothing. Folders, sockets and memory that two programs share stop the function.
+as `fopen(name, "w")`, needs nothing. In a program for Windows, `C:\Photo.png` and `photo.png` are the same too, and
+`--file photo.png=./photo.png` and `--returns open=-2` also work for `CreateFileW`, `_wopen` and `fopen`. Folders, sockets and memory that two programs share stop the function.
 
 An argument is a number, `text:...`, `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`
 before negative numbers, and the options before the `--`.

@@ -26,6 +26,8 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
   goes back to before that. Forgetting all of it was 190 times slower in a fuzzer, and lost which blocks ran.
 - Memory that the program can both write and run is closed to writes at each snapshot, and the first write to a page opens it and says that its code changed. Without this, an input of the
   fuzzer could run the code that another input made in memory that was there before the function started.
+- The functions that use files work with the files that the user gives ([ADR 0030](0030-files-in-the-emulator.md)): those of the system, such as `CreateFileW` and `MapViewOfFile`, and those of the
+  C library, such as `_wopen` and `fopen`.
 - `GetModuleHandle` finds the libraries that are here, the ones that a file here uses, and the ones of each process, such as `kernel32.dll`. `LoadLibrary` also finds the ones that each Windows has.
   `GetProcAddress` gives the function of a file that is here, or ours. For any other name it gives an
   address with nothing there, so the program stops only if it calls it, and the answer says the name: `it calls the import SetThreadDescription`. No function (0) would be a wrong answer about the system.
@@ -57,7 +59,6 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
 
 In this order, by how many of the DLLs that we measured each one helps. Each step is alone, and none is decided.
 
-1. Files (issue 50): `CreateFileW`, `ReadFile` and `GetFileSize` with files that the user gives. Then a function that opens its input can be fuzzed as it is.
-2. The entry of an .exe until `main`, as `systemStart.ts` does for a static program of Linux. The C library inside an .exe asks for the same functions as the one of a DLL, which now work.
-3. Exceptions of Windows: `RtlVirtualUnwind` and `_CxxThrowException`, with the unwind tables that the loader already reads.
-4. The registry and `ntdll` tables, only for the DLLs of Windows itself. They are many functions, and each version uses others.
+1. The entry of an .exe until `main`, as `systemStart.ts` does for a static program of Linux. The C library inside an .exe asks for the same functions as the one of a DLL, which now work.
+2. Exceptions of Windows: `RtlVirtualUnwind` and `_CxxThrowException`, with the unwind tables that the loader already reads.
+3. The registry and `ntdll` tables, only for the DLLs of Windows itself. They are many functions, and each version uses others.
