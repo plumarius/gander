@@ -8,7 +8,7 @@ import type { OpenImage } from "../openImage.ts";
 import { integerBytes, readInteger } from "../run/integers.ts";
 import { registerValue } from "../run/liveValues.ts";
 import type { FuzzArgument } from "./argument.ts";
-import { prepareCall, type SizePlace } from "./call.ts";
+import { EMPTY_REGISTERS, prepareCall, type SizePlace } from "./call.ts";
 import { type FailedConstructor, runConstructors } from "./constructors.ts";
 import type { EmulatedFile, ProgramFile } from "./emulatedFile.ts";
 import { placeHooks } from "./hooks.ts";
@@ -118,12 +118,12 @@ export class Emulation {
       await emulator.map(at, BigInt(bytes.length), DATA);
       await target.write(at, bytes);
     }
-    if (convention.language === "Go") await addGoroutine(target);
     for (const setting of settings) {
       const bytes = setting.kind === "bytes" ? setting.bytes : integerBytes(placeOfOwn(setting.to));
       if (!(await target.write(placeOfOwn(setting.at), bytes))) return fail(`${bytes.length} bytes do not fit at ${hex(setting.at)}`);
     }
     await emulation.prepare(own.toProgram(own.chosen.get(start) ?? start), call.registers, call.stack, call.resultSize);
+    if (convention.language === "Go") await addGoroutine(target);
     const ranges = files.flatMap((file) => file.writable);
     emulation.writable = await Promise.all(ranges.map(async ({ at, size }) => ({ at, bytes: (await target.read(at, Number(size)))! })));
     await emulator.begin();
@@ -137,7 +137,7 @@ export class Emulation {
     const entries = [RETURN, ...stack];
     const top = address(STACK_TOP - BigInt(Math.ceil(entries.length / 2) * 16 + Math.ceil(resultSize / 16) * 16) - 8n);
     await this.target.write(top, Buffer.concat(entries.map(integerBytes)));
-    for (const [name, value] of [...registers, ["rsp", integerBytes(top)], ["rip", integerBytes(start)]] as const) await this.target.setRegister(name, value);
+    for (const [name, value] of [...EMPTY_REGISTERS, ...registers, ["rsp", integerBytes(top)], ["rip", integerBytes(start)]] as const) await this.target.setRegister(name, value);
   }
 
   /** The address in the file of the function. null: it is not in it. */

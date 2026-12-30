@@ -138,6 +138,10 @@ emulatorTest("the constructors and the DllMain of a DLL run before its function"
   expect((await emulate("list_head", [], {}, ready)).result).toBe("0x0"); // the file has other numbers there
 });
 
+emulatorTest("an argument that the user did not give is zero, whatever the start left in its register", async () => {
+  expect(await emulate("find_key", [], {}, ready)).toEqual({ ...RETURNED, result: "0x0" });
+});
+
 emulatorTest("a DLL whose DllMain gives 0 is as if it never ran, and the answer says so", async () => {
   expect(await emulate("by_constructor", [], {}, refused)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
   expect(await emulate("by_main", [], {}, refused)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
