@@ -1,5 +1,6 @@
 import { type ClassInfo, codePlaceText, countCases, describeValues, findBlocks, findUses, type Hit, locate, search } from "../../engine/index.ts";
 import { type Address, hex, signedHex } from "../../shared/index.ts";
+import { Item } from "../output.ts";
 import { codeCommand } from "./codeAt.ts";
 import type { CodeCommand } from "./command.ts";
 import { describeLine } from "./describeLine.ts";
@@ -14,12 +15,17 @@ function withText(hits: readonly Hit[], text: string): readonly Hit[] {
   return exact.length > 0 ? exact : hits;
 }
 
+/** Most programs of Windows have no RTTI, so this does not say that there are no classes. */
+const NO_CLASSES_IN_WINDOWS = "The file has no RTTI for classes with virtual functions, and gander found no names of their tables. A PDB next to the file can have these names";
+
 /** Those whose name has the text, and all the ones that come from them. */
 function classesWith(all: readonly ClassInfo[], text: string): readonly ClassInfo[] {
-  const wanted = new Set(all.flatMap(({ name, bases }) => [name, ...bases]).filter((name) => name.toLowerCase().includes(text.toLowerCase())));
+  // A name such as `Square::`vftable'{for `Shape'}` says one base, also when nothing says all of them.
+  const basesOf = ({ bases, part }: ClassInfo) => [...bases ?? [], ...part === null ? [] : [part]];
+  const wanted = new Set(all.flatMap((entry) => [entry.name, ...basesOf(entry)]).filter((name) => name.toLowerCase().includes(text.toLowerCase())));
   for (let count = -1; count !== wanted.size;) {
     count = wanted.size;
-    for (const { name, bases } of all) if (bases.some((base) => wanted.has(base))) wanted.add(name);
+    for (const entry of all) if (basesOf(entry).some((base) => wanted.has(base))) wanted.add(entry.name);
   }
   return all.filter(({ name }) => wanted.has(name));
 }
@@ -74,10 +80,10 @@ export const codeCommands: Record<string, CodeCommand> = {
     needs: "code", inProject: "eachFile",
     summary: "The classes of C++ with virtual functions, also without symbols: what they come from, and their functions in order. With a text, those whose name has it, and those that come from them",
     args: "[text]",
-    run: ({ classes, names }, [text = ""]) => classesWith(classes.all, text).map(({ name, bases, table, typeInfo, virtual, imported }) => ({
-      name, bases, table: table === null ? null : table && hex(table), typeInfo: hex(typeInfo),
+    run: ({ image, classes, names }, [text = ""]) => Object.assign(classesWith(classes.all, text).map(({ name, bases, part, table, typeInfo, virtual, imported }) => ({
+      name, bases: bases ?? new Item(null, "(not known)"), part, table: table === null ? null : hex(table), typeInfo: typeInfo === null ? null : hex(typeInfo),
       virtual: virtual.map((at, index) => (at === null ? imported[index] ?? "(none)" : namedItem(at, names.ofFunction(at)))),
-    })),
+    })), image.platform.system === "windows" && classes.all.length === 0 ? { ifEmpty: NO_CLASSES_IN_WINDOWS } : {}),
   },
   search: {
     needs: "code", inProject: "eachFile",

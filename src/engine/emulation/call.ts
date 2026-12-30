@@ -9,6 +9,12 @@ import type { FuzzArgument } from "./argument.ts";
 import { STACK_SIZE } from "./layout.ts";
 import { integerBytes } from "../run/integers.ts";
 import type { Shape } from "../values/shape.ts";
+import { REGISTERS } from "../run/liveValues.ts";
+
+/** The first values of a call. What ran before, such as a constructor, leaves others, and an argument that the user did not give has to be zero. */
+export const EMPTY_REGISTERS: readonly (readonly [name: string, value: Uint8Array])[] = [
+  ...REGISTERS.map((name) => [name, new Uint8Array(8)] as const), ...Array.from({ length: 16 }, (_, i) => [`xmm${i}`, new Uint8Array(16)] as const),
+];
 
 const MAX_RESULT = Number(STACK_SIZE / 2n);
 

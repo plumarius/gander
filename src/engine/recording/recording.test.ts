@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
-import { FORKS, SERVICE, STARTER } from "../../debugger/testServer.ts";
+import { FORKS, PIECES, SERVICE, STARTER } from "../../debugger/testServer.ts";
 import type { Recorded, RecordedFile } from "../../debugger/index.ts";
 import { LibraryStore } from "../debugging/libraryStore.ts";
 import { qemuProgram } from "../debugging/qemuServer.ts";
@@ -64,6 +64,23 @@ test.skipIf(!hasQemu)("a recording has all the processes, also after a crash, af
   expect(new Set(writes.map(({ process }) => process)).size).toBe(3);
   expect(crash.calls.at(-1)).toMatchObject({ text: "exit_group(6)", result: null });
   expect(late.calls.filter(({ text }) => text.startsWith("pause("))).toHaveLength(2);
+}, 180_000);
+
+test.skipIf(!hasQemu)("the system calls show data that is in several pieces, and only the bytes that they moved", async () => {
+  const { calls } = await record(PIECES, "");
+  const address = expect.stringMatching(/^(readv|recvmsg|recvmmsg)\(\d+,0x[0-9a-f]+,(3|0|0x40|3,0x40,\(nil\))\)$/);
+  const isOfPieces = ({ text }: { text: string }) => /^(readv|writev|sendmm?sg|recvmm?sg)\(/.test(text);
+  expect(calls.filter(isOfPieces).map(({ text, result }) => [text.replace(/^((?:writev|sendmm?sg)\()\d+/, "$1N"), result])).toEqual([
+    ['writev(N,["GET ","/index\\n"],2)', "11"],
+    [address, '11 (["GET"," /index\\n"])'],
+    ['sendmsg(N,{msg_iov=["GET ","/index\\n"]},MSG_NOSIGNAL)', "11"],
+    [address, '11 (["GET"," /index\\n"])'],
+    [address, expect.stringContaining("errno=11")],
+    ['sendmmsg(N,[{msg_iov=["GET ","/index\\n"]},{msg_iov=["bye"]}],2,0)', "2"],
+    [address, '2 (["GET"," /index\\n"],["bye"])'],
+    ['sendmsg(N,{msg_name={sin_family=AF_INET,sin_port=htons(9),sin_addr=inet_addr("127.0.0.1")},16,msg_iov=["GET ","/index\\n"]},0)', "11"],
+    ["sendmsg(N,0x0000000000000008,0)", expect.stringContaining("errno=14")],
+  ]);
 }, 180_000);
 
 test.skipIf(!hasQemu)("a file comes out of the container also when gander ends the program, and one that is not there does not", async () => {

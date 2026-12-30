@@ -31,7 +31,7 @@ export const fuzzCommands: Record<string, RunCommand> = {
 
       const paths = new Map<FoundPlace, { path: string; size: number }>();
       for (const place of result.places) if (!place.isUnfinished) paths.set(place, await folder.addCrash(place));
-      const { runs, inputs, blocks, failedConstructors } = result;
+      const { runs, inputs, blocks, constructors } = result;
       const describe = (isUnfinished: boolean) => result.places.filter((place) => place.isUnfinished === isUnfinished).map((place) => {
         const { stopped, where, inputs } = place;
         const file = paths.get(place)?.path ?? null;
@@ -48,7 +48,7 @@ export const fuzzCommands: Record<string, RunCommand> = {
           runs,
           inputs: new Item({ count: inputs, folder: folder.inputs }, `${inputs} that run new code, in ${folder.inputs}. The next fuzz here starts from them`),
           again: first ? againText(name!, texts, given, options, first) : null,
-          constructors: failedConstructors.map(({ why }) => why),
+          constructors,
           note: noteOf(places.length, unfinished.length, result.notSeen, start.program.missing),
         }),
       };

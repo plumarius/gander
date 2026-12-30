@@ -83,6 +83,16 @@ bun tools/corpus/main.ts versions-update   # write the numbers of now
 `wrong` also counts functions that the project gave another name, such as `sqlite3AppendChar`, which is now `sqlite3_str_appendchar`. All the 16 wrong ones of `sure`
 are of that kind. `missed` also counts functions with the same code as others, which `gander changes` does not show.
 
+`starts` runs what Windows runs before any function of a DLL: its callbacks, the constructors of C++ and `DllMain`. `starts/files.json` has 94 open source
+libraries of PyPI and MSYS2, built with MSVC, MinGW and clang. We chose them among 778, at most two of each package and with different results, so the part
+that starts here says nothing about all DLLs. It fails when one that started does not start any more:
+
+```sh
+bun tools/corpus/main.ts starts          # compare with starts.json. The first time it downloads about 100 MB
+bun tools/corpus/main.ts starts webp     # some files, with what each one does
+bun tools/corpus/main.ts starts-update   # write what they do now
+```
+
 `switches` compares the targets of each switch with the table that the compiler wrote. `switches/build.sh` compiles SQLite,
 Lua, tcc, zlib and `odd.c`, which has rare switches, with gcc from 4.7 to 16 and clang from 3.5 to 23. It needs Linux with
 Docker, and more than ten minutes. `tests/fixtures/switches` has a few of them, for `bun test`.

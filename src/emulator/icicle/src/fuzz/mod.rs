@@ -100,10 +100,7 @@ impl Fuzzer {
         let coverage = Coverage::new(&mut program.vm, setup.code[0].clone());
         let comparisons = Comparisons::new(&mut program.vm);
         // What was translated before does not count anything.
-        program.vm.code.flush_code();
-        program.vm.jit.clear();
-        program.vm.cpu.block_id = u64::MAX;
-        program.vm.cpu.block_offset = 0;
+        program.forget_translated();
         program.rules.is_fuzzing = true;
         program.world.keeps_compared = true;
         Some(Self {
@@ -119,7 +116,7 @@ impl Fuzzer {
 
     /// The code that ran, as ranges of addresses. Icicle only translates what the program gets to.
     pub fn reached(&self, program: &Program) -> Vec<Range<u64>> {
-        program.vm.code.blocks.iter().filter(|block| self.setup.code[0].contains(&block.start)).map(|block| block.start..block.end).collect()
+        program.ran().filter(|block| self.setup.code[0].contains(&block.start)).collect()
     }
 
     /// Goes on for some time, or until someone interrupts it.

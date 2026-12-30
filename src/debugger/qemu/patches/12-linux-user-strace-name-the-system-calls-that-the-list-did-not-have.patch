@@ -4,7 +4,7 @@ Programs with a new libc call clone3 for each thread, and the trace said "Unknow
 
 
 diff --git a/linux-user/strace.list b/linux-user/strace.list
-index 0ac094751153b5ec47c44ad5f4fcf4f48c5a12f9..52930b67c1dc6949ac741a16ee548f501a823732 100644
+index d379d55c4fdaee75cc1c6df2862b356891ce2bf6..6854c9a5d1469c9096d5f1b25eb4f3f74ad13dd6 100644
 --- a/linux-user/strace.list
 +++ b/linux-user/strace.list
 @@ -1740,3 +1740,111 @@

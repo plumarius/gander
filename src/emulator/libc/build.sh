@@ -16,7 +16,7 @@ echo "$hash  musl.tar.gz" | shasum -a 256 -c - >/dev/null
 cd "musl-$version"
 rm -rf src/gander src/glibc
 mkdir -p src/gander src/glibc
-cp "$here"/*.c src/gander/
+cp "$here"/*.[ch] src/gander/
 cp "$here"/glibc/*.[ch] src/stdio/vfprintf.c src/locale/*.h src/regex/*.h src/glibc/
 patch -s src/glibc/vfprintf.c "$here/glibc/vfprintf.patch"
 # For glibc, a letter that the other set does not have is an error, "0x" is a number for scanf, and a pattern can meet bytes that are no letters.

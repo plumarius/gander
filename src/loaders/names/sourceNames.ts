@@ -49,15 +49,15 @@ export function readPrototypes(names: readonly string[]): Map<string, Prototype>
     // `Box<(3 < 2)>`: these are not brackets.
     // `[](auto &item) {}`: LLVM and GCC do not agree on what the short names in the rest of the symbol mean.
     if (/ [<>]|->|operator|'lambda/.test(text)) return [];
-    const [scope, proof, place, parameters] = (name.startsWith("?") ? asOthers(text) : text).split("\n") as [string, string, string, string];
+    const [scope, proof, place, parameters] = (name.startsWith("?") ? asOtherCompilers(text) : text).split("\n") as [string, string, string, string];
     return [[name, { scope, proof: PROOFS[proof] ?? null, hasResultPlace: place === "" ? null : place === "?" ? "afterObject" : place === "y", parameters: splitParameters(parameters) }] as const];
   }));
 }
 
 const PROOFS: Record<string, Prototype["proof"]> = { c: "constructor", q: "method", s: "static" };
 
-/** Microsoft writes the same types in another way, such as `unsigned __int64 *const`. */
-const asOthers = (text: string) => text.replace(/ (?=[*&])/g, "").replace(/([*&])const/g, "$1 const").replace(/__int64/g, "long long").replace(/`anonymous namespace'/g, "(anonymous namespace)");
+/** Microsoft writes the same types in another way, such as `unsigned __int64 *const`. Only for its names: in `Box<1, &count>` of GCC the space stays. */
+export const asOtherCompilers = (text: string) => text.replace(/ (?=[*&])/g, "").replace(/([*&])const/g, "$1 const").replace(/__int64/g, "long long").replace(/`anonymous namespace'/g, "(anonymous namespace)");
 
 /** `(int, std::map<int, char> const&)` has two. */
 function splitParameters(text: string): string[] {

@@ -59,6 +59,11 @@ test.skipIf(!isBuilt)("a library without a file has its name in the note", async
   expect(await emulate(alone, "twice", "4", "--libraries", "libbase.so.1")).toMatchObject({ stopped: "it returned", result: "8", note: [] });
 });
 
+test.skipIf(!isBuilt)("a function that the program looked for in a library of the system is in no other library", async () => {
+  const file = join(import.meta.dir, "../../../tests/fixtures/pe/system.dll");
+  expect(await emulate(file, "use_new_function")).toMatchObject({ stopped: "it calls the import SetNewThing", note: [] });
+});
+
 // In "throws-static" the libc of the program is inside too, and nothing starts it.
 test.skipIf(!isBuilt).each(["throws", "throws-static"])("%s catches its exceptions as on a real system", async (program) => {
   expect(await emulate(program, "read_header", "text:x")).toMatchObject({ stopped: "it returned", output: "bad header x\n", result: "0xffffffff" });

@@ -12,6 +12,7 @@ use crate::{
     registers,
     stop::Reason,
     system,
+    translated::Translated,
     world::{Answer, Call, Hook, Rules, World},
 };
 
@@ -40,13 +41,14 @@ pub struct Program {
     pub world: World,
     pub rules: Rules,
     places: Places,
+    translated: Translated,
 }
 
 impl Program {
     pub fn new(vm: Vm) -> Self {
         let find = |name| vm.cpu.arch.sleigh.get_varnode(name).expect("Ghidra describes the register");
         let places = Places { result: find("RAX"), stack: find("RSP"), of_call: ["RDI", "RSI", "RDX", "RCX"].map(find), of_system: ["RDI", "RSI", "RDX", "R10"].map(find) };
-        Self { vm, world: World::default(), rules: Rules::default(), places }
+        Self { vm, world: World::default(), rules: Rules::default(), places, translated: Translated::default() }
     }
 
     /// `is_inside`: the program has its own code at the address, and it does not run. false: there is something else at the address.
@@ -60,17 +62,29 @@ impl Program {
         is_possible
     }
 
+    /// Icicle translates the code again when it runs.
+    pub fn forget_translated(&mut self) {
+        self.translated.forget_all(&mut self.vm);
+    }
+
+    /// Where the code is that the program ran.
+    pub fn ran(&self) -> impl Iterator<Item = Range<u64>> {
+        self.translated.ran(&self.vm)
+    }
+
     pub fn is_at_hook(&self) -> bool {
         self.rules.hooks.contains_key(&self.vm.cpu.read_pc())
     }
 
     pub fn snapshot(&mut self) -> (Snapshot, World) {
+        self.world.close_code(&mut self.vm.cpu);
         (self.vm.snapshot(), self.world.clone())
     }
 
     pub fn restore(&mut self, (snapshot, world): &(Snapshot, World)) {
         self.vm.restore(snapshot);
-        self.world = world.clone();
+        let changing = std::mem::take(&mut self.world.changing);
+        self.world = World { changing, ..world.clone() };
     }
 
     /// Runs until so many instructions ran since the start, or until something else stops the program.
@@ -78,6 +92,7 @@ impl Program {
     pub fn run(&mut self, steps: u64, breakpoints: &HashSet<u64>) -> Reason {
         let mut is_first = true;
         loop {
+            self.translated.update(&mut self.vm, &self.world);
             let at = self.vm.cpu.read_pc();
             let is_breakpoint = !is_first && breakpoints.contains(&at);
             is_first = false;
@@ -120,6 +135,7 @@ impl Program {
             exit
         };
         let exit = self.finish_loads(exit);
+        let exit = self.finish_writes_to_code(exit);
         match Reason::of(exit) {
             Reason::Step | Reason::Breakpoint => None,
             Reason::SystemCall => self.answer_system(),
@@ -218,6 +234,18 @@ impl Program {
             for (at, before) in &bad {
                 memory::allow(&mut self.vm.cpu, *at, 1, *before);
             }
+        }
+        exit
+    }
+
+    /// Lets the program change code that already ran, when it can write there. Icicle does not let it.
+    fn finish_writes_to_code(&mut self, mut exit: VmExit) -> VmExit {
+        while let VmExit::UnhandledException((Code::WritePerm | Code::SelfModifyingCode, at)) = exit {
+            let size = self.access_size();
+            if size == 0 || !self.world.open_code(&mut self.vm.cpu, at, size) {
+                break;
+            }
+            exit = self.vm.step(0); // only the rest of this instruction, because the next one can be one that it changed
         }
         exit
     }

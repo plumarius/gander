@@ -250,6 +250,15 @@ test("a text chooses classes by their name, with the ones that come from them", 
   expect((await rowsOf("classes", classes, "runtime_error")).map(({ name }) => name)).toEqual(["Problem"]);
 });
 
+test("the classes of a DLL say when nothing says their bases, or that there are classes", async () => {
+  const shapes = join(FIXTURES, "pe/shapes.dll");
+  expect(await rowsOf("classes", shapes, "shape")).toMatchObject([{ name: "Square", part: "Named", bases: null, typeInfo: null }, { name: "Square", part: "Shape", bases: null, typeInfo: null }]);
+  expect((await gander("classes", shapes)).out).toMatch(/^Square +\(not known\) +Named /m);
+  expect((await gander("classes", shapes, "circle")).out).toBe("(nothing)\n");
+  expect((await gander("classes", join(FIXTURES, "pe/exports.dll"))).out).toContain("(nothing. The file has no RTTI for classes with virtual functions");
+  expect((await gander("classes", join(FIXTURES, "elf/methods.so"))).out).toBe("(nothing)\n");
+});
+
 test("search gives names with loose letters only when no name has the text", async () => {
   const classes = join(FIXTURES, "elf/classes.so");
   const names = (await rowsOf("search", classes, "label")).map(({ name }) => name);

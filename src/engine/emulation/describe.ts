@@ -6,7 +6,7 @@ import type { EmulatedFile } from "./emulatedFile.ts";
 import type { Emulation } from "./emulation.ts";
 import type { Call } from "../discovery/function.ts";
 import { integerOf, readInteger } from "../run/integers.ts";
-import { argumentIndex, BREAK, BREAK_SIZE, GOROUTINE, GOROUTINE_SIZE, HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, START, START_SIZE, THREAD, WINDOWS_PROCESS, WINDOWS_THREAD, WINDOWS_THREAD_SIZE, WINDOWS_VARIABLES } from "./layout.ts";
+import { argumentIndex, askedIndex, BREAK, BREAK_SIZE, GOROUTINE, GOROUTINE_SIZE, HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, START, START_SIZE, THREAD, WINDOWS_PROCESS, WINDOWS_THREAD, WINDOWS_THREAD_SIZE, WINDOWS_VARIABLES } from "./layout.ts";
 import { boundsText } from "./bounds.ts";
 import { systemCallOf } from "./systemCall.ts";
 import { readText } from "./programText.ts";
@@ -69,7 +69,7 @@ export const offsetText = (offset: bigint) => (offset === 0n ? "" : offset < 0n 
 export async function findPlace(emulation: Emulation, at: bigint, stack: bigint): Promise<Address | null> {
   const thrown = emulation.stop.kind === "threw" ? await findThrow(emulation, stack) : null;
   if (thrown !== null) return thrown;
-  const isCalled = importIndex(address(at)) !== null || ((emulation.stop.kind === "import" || "by" in emulation.stop) && emulation.replaced.has(address(at)));
+  const isCalled = importIndex(address(at)) !== null || askedIndex(at) !== null || ((emulation.stop.kind === "import" || "by" in emulation.stop) && emulation.replaced.has(address(at)));
   if (!isCalled) return emulation.fileAt(at) && address(at);
   const found = emulation.fileAt(await readInteger(emulation.target, address(stack)));
   return found && found.file.toProgram(callBefore(found)?.from ?? found.at);

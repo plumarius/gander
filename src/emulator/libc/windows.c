@@ -3,30 +3,14 @@
  * They take their arguments as Windows gives them, and most of them then call musl. They are made from what the manuals of Microsoft say.
  * What needs a real system, such as files and windows, is not here: the program stops at the call.
  */
-#define _GNU_SOURCE
+#include "windows.h"
 #include <ctype.h>
 #include <errno.h>
 #include <malloc.h>
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <strings.h>
-#include <sys/mman.h>
 #include <time.h>
-
-#define FUNCTION(type, name) __attribute__((ms_abi)) type windows_##name
-/* The program can use it with another name too. */
-#define ALSO(other, name) extern __typeof(windows_##name) windows_##other __attribute__((alias("windows_" #name)));
-/* The emulator does these itself, as for a program of Linux, so they stop at the exact byte that is wrong. */
-#define SIMULATED(name) extern __typeof(name) simulated_##name __asm__("gander_" #name);
-SIMULATED(memcpy) SIMULATED(memset) SIMULATED(memcmp) SIMULATED(memchr) SIMULATED(strlen) SIMULATED(strnlen) SIMULATED(strcmp) SIMULATED(strncmp)
-SIMULATED(strcpy) SIMULATED(strncpy) SIMULATED(strcat) SIMULATED(strncat) SIMULATED(strchr) SIMULATED(strrchr) SIMULATED(strdup)
-
-/* A letter of UTF-16, and `long`, which has 4 bytes. */
-typedef uint16_t wide;
-typedef int32_t small;
 
 /*
  * Memory. Nothing made the heaps, and all of them are the one of the emulator.
@@ -59,6 +43,8 @@ FUNCTION(size_t, _msize_dbg)(void *at, int kind) { return malloc_usable_size(at)
 ALSO(_malloc_base, malloc) ALSO(_calloc_base, calloc) ALSO(_realloc_base, realloc) ALSO(_free_base, free) ALSO(_aligned_free, free)
 
 FUNCTION(void *, GetProcessHeap)(void) { return HEAP; }
+FUNCTION(void *, HeapCreate)(uint32_t flags, size_t first, size_t most) { return HEAP; }
+FUNCTION(int, HeapSetInformation)(void *heap, int what, void *from, size_t size) { return 1; }
 FUNCTION(void *, HeapAlloc)(void *heap, uint32_t flags, size_t size) { return flags & HEAP_ZERO ? calloc(1, size) : malloc(size); }
 FUNCTION(void *, HeapReAlloc)(void *heap, uint32_t flags, void *old, size_t size) {
 	if (flags & HEAP_IN_PLACE) return size > malloc_usable_size(old) ? 0 : old;
@@ -72,27 +58,9 @@ ALSO(GlobalAlloc, LocalAlloc) ALSO(GlobalFree, LocalFree) ALSO(RtlAllocateHeap, 
 FUNCTION(void *, CoTaskMemAlloc)(size_t size) { return malloc(size); }
 FUNCTION(void, CoTaskMemFree)(void *at) { free(at); }
 
-enum { MOST_AREAS = 1024 };
-static struct area { char *start, *end; } areas[MOST_AREAS];
-static int areas_used;
-
-/* The program can use all of it at once, also when it only asks to keep the place. */
-FUNCTION(void *, VirtualAlloc)(void *at, size_t size, uint32_t how, uint32_t access) {
-	enum { CODE = 0xf0 };
-	if (at) {
-		for (int i = 0; i < areas_used; i++) if ((char *)at >= areas[i].start && (char *)at + size <= areas[i].end) return at;
-		return 0; // there is no place to choose
-	}
-	void *made = mmap(0, size, PROT_READ | PROT_WRITE | (access & CODE ? PROT_EXEC : 0), MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	if (made == MAP_FAILED) return 0;
-	if (areas_used < MOST_AREAS) areas[areas_used++] = (struct area){made, (char *)made + size};
-	return made;
-}
-
 /*
  * The state of the thread. There is only one, so a lock is always free.
  */
-#define LAST_ERROR (*(uint32_t __seg_gs *)0x68)
 #define DEBUGGED ((*(uint8_t * __seg_gs *)0x60)[2])
 
 FUNCTION(uint32_t, GetLastError)(void) { return LAST_ERROR; }
@@ -111,16 +79,94 @@ FUNCTION(int, TryEnterCriticalSection)(void *lock) { return 1; }
 FUNCTION(int, InitializeCriticalSectionAndSpinCount)(void *lock, uint32_t count) { return 1; }
 FUNCTION(int, InitializeCriticalSectionEx)(void *lock, uint32_t count, uint32_t flags) { return 1; }
 FUNCTION(void, InitializeSRWLock)(void **lock) { *lock = 0; }
+ALSO(InitializeConditionVariable, InitializeSRWLock)
 ALSO(LeaveCriticalSection, EnterCriticalSection) ALSO(InitializeCriticalSection, EnterCriticalSection) ALSO(DeleteCriticalSection, EnterCriticalSection)
 ALSO(AcquireSRWLockExclusive, EnterCriticalSection) ALSO(ReleaseSRWLockExclusive, EnterCriticalSection)
 ALSO(AcquireSRWLockShared, EnterCriticalSection) ALSO(ReleaseSRWLockShared, EnterCriticalSection)
 ALSO(WakeConditionVariable, EnterCriticalSection) ALSO(WakeAllConditionVariable, EnterCriticalSection)
+
+/* Runs the function only the first time. When it gives 0, the next call tries again. */
+typedef int __attribute__((ms_abi)) first_time(void **once, void *argument, void **result);
+FUNCTION(int, InitOnceExecuteOnce)(void **once, first_time *function, void *argument, void **result) {
+	enum { DONE = 2 }; // the program can keep an address, whose two lowest bits are free
+	void *made = 0;
+	if (!*once) {
+		if (!function(once, argument, &made)) return 0;
+		*once = (void *)((uintptr_t)made | DONE);
+	}
+	if (result) *result = (void *)((uintptr_t)*once & ~3);
+	return 1;
+}
+
+/* Nobody listens to the events of the program. */
+FUNCTION(uint32_t, EventRegister)(const void *who, void *when_someone_listens, void *context, uint64_t *handle) { return *handle = 1, 0; }
+FUNCTION(uint32_t, EventUnregister)(uint64_t handle) { return 0; }
+ALSO(EventWrite, EventUnregister) ALSO(EventWriteTransfer, EventUnregister) ALSO(EventSetInformation, EventUnregister)
+ALSO(EtwEventRegister, EventRegister) ALSO(EtwEventUnregister, EventUnregister) ALSO(EtwEventWrite, EventUnregister) ALSO(EtwEventWriteTransfer, EventUnregister)
+ALSO(EtwEventSetInformation, EventUnregister)
 
 /* The program never ends here, so what it wants to do then does not run. */
 FUNCTION(int, atexit)(void *function) { return 0; }
 FUNCTION(void *, _onexit)(void *function) { return function; }
 FUNCTION(int, _register_onexit_function)(void *table, void *function) { return 0; }
 ALSO(_crt_atexit, atexit)
+
+/*
+ * The start of a DLL, which prepares its variables before the program uses them. Nothing here needs the tables of what runs at the end, or the ones to
+ * walk the stack, so the program only hears that they are kept.
+ */
+typedef void __attribute__((ms_abi)) starter(void);
+typedef int __attribute__((ms_abi)) checked_starter(void);
+FUNCTION(void, _initterm)(starter **at, starter **end) {
+	for (; at < end; at++) if (*at) (*at)();
+}
+FUNCTION(int, _initterm_e)(checked_starter **at, checked_starter **end) {
+	int error = 0;
+	for (; !error && at < end; at++) if (*at) error = (*at)();
+	return error;
+}
+ALSO(_initialize_onexit_table, atexit) ALSO(_configure_narrow_argv, atexit) ALSO(_initialize_narrow_environment, atexit) ALSO(__dllonexit, _onexit)
+ALSO(_lock, EnterCriticalSection) ALSO(_unlock, EnterCriticalSection)
+ALSO(_lock_locales, EnterCriticalSection) ALSO(_unlock_locales, EnterCriticalSection)
+FUNCTION(int, DisableThreadLibraryCalls)(void *library) { return 1; }
+FUNCTION(int, RtlAddFunctionTable)(void *table, uint32_t count, uint64_t base) { return 1; }
+FUNCTION(void, InitializeSListHead)(uint64_t *head) { head[0] = head[1] = 0; }
+
+/*
+ * The variables of the thread that a program asks for while it runs. The code can read the first ones without a call, in the TEB.
+ */
+enum { TLS_COUNT = 64, FLS_COUNT = 128 };
+#define TLS ((void **)(*(char * __seg_gs *)0x30 + 0x1480))
+typedef void __attribute__((ms_abi)) at_end(void *);
+static struct { char is_used; void *value; at_end *end; } fibers[FLS_COUNT];
+static char tls_used[TLS_COUNT];
+
+FUNCTION(uint32_t, TlsAlloc)(void) {
+	for (uint32_t i = 0; i < TLS_COUNT; i++) if (!tls_used[i]) return tls_used[i] = 1, TLS[i] = 0, i;
+	return failed(NO_PLACE), -1;
+}
+FUNCTION(void *, TlsGetValue)(uint32_t i) { return i < TLS_COUNT ? LAST_ERROR = 0, TLS[i] : failed(BAD_PARAMETER); }
+FUNCTION(int, TlsSetValue)(uint32_t i, void *value) { return i < TLS_COUNT ? TLS[i] = value, 1 : (failed(BAD_PARAMETER), 0); }
+FUNCTION(int, TlsFree)(uint32_t i) { return i < TLS_COUNT && tls_used[i] ? tls_used[i] = 0, 1 : (failed(BAD_PARAMETER), 0); }
+FUNCTION(uint32_t, FlsAlloc)(at_end *end) {
+	for (uint32_t i = 1; i < FLS_COUNT; i++) if (!fibers[i].is_used) return fibers[i].is_used = 1, fibers[i].value = 0, fibers[i].end = end, i;
+	return failed(NO_PLACE), -1;
+}
+FUNCTION(void *, FlsGetValue)(uint32_t i) { return i < FLS_COUNT && fibers[i].is_used ? LAST_ERROR = 0, fibers[i].value : failed(BAD_PARAMETER); }
+/* This one leaves the last error as it is. */
+FUNCTION(void *, FlsGetValue2)(uint32_t i) { return i < FLS_COUNT && fibers[i].is_used ? fibers[i].value : 0; }
+FUNCTION(int, FlsSetValue)(uint32_t i, void *value) { return i < FLS_COUNT && fibers[i].is_used ? fibers[i].value = value, 1 : (failed(BAD_PARAMETER), 0); }
+FUNCTION(int, FlsFree)(uint32_t i) {
+	if (i >= FLS_COUNT || !fibers[i].is_used) return failed(BAD_PARAMETER), 0;
+	if (fibers[i].end && fibers[i].value) fibers[i].end(fibers[i].value);
+	return fibers[i].is_used = 0, 1;
+}
+
+/* The environment is empty, as for a program of Linux. */
+FUNCTION(uint32_t, GetEnvironmentVariableA)(const void *name, void *to, uint32_t size) { return failed(NO_VARIABLE), 0; }
+ALSO(GetEnvironmentVariableW, GetEnvironmentVariableA)
+FUNCTION(void *, getenv)(const void *name) { return 0; }
+ALSO(_wgetenv, getenv)
 
 /*
  * The clock, which is the one of the emulator, and the computer.
@@ -151,6 +197,31 @@ FUNCTION(void, GetSystemInfo)(struct computer *to) {
 	*to = (struct computer){.processor = 9, .page = 0x1000, .first = 0x10000, .last = 0x7ffffffeffff, .mask = 1, .count = 1, .type = 8664, .block = 0x10000, .level = 6};
 }
 ALSO(GetNativeSystemInfo, GetSystemInfo)
+/* A program whose manifest does not name a newer Windows hears that it is Windows 8. */
+struct version { uint32_t size, major, minor, build, platform; };
+static int tell_version(struct version *to, size_t shortest) {
+	if (to->size < shortest) return failed(NO_ROOM), 0;
+	uint32_t size = to->size;
+	simulated_memset(to, 0, size);
+	return *to = (struct version){size, 6, 2, 9200, 2}, 1;
+}
+FUNCTION(int, GetVersionExA)(struct version *to) { return tell_version(to, 148); }
+FUNCTION(int, GetVersionExW)(struct version *to) { return tell_version(to, 276); }
+
+/* The features that one bit of `cpuid` tells, by their number in Windows. The system also has to know AVX, and this one does not. */
+enum { IN_EBX, IN_ECX, IN_EDX, ALWAYS_THERE };
+static const struct { uint32_t leaf; uint8_t in, bit; } features[] = {
+	[2] = {1, IN_EDX, 8}, [3] = {1, IN_EDX, 23}, [6] = {1, IN_EDX, 25}, [7] = {0x80000001, IN_EDX, 31}, [8] = {1, IN_EDX, 4}, [9] = {1, ALWAYS_THERE},
+	[10] = {1, IN_EDX, 26}, [12] = {0x80000001, IN_EDX, 20}, [13] = {1, IN_ECX, 0}, [14] = {1, IN_ECX, 13}, [17] = {1, IN_ECX, 27}, [22] = {7, IN_EBX, 0},
+	[23] = {1, ALWAYS_THERE}, [28] = {1, IN_ECX, 30}, [32] = {0x80000001, IN_EDX, 27}, [33] = {7, IN_ECX, 22}, [36] = {1, IN_ECX, 9}, [37] = {1, IN_ECX, 19},
+	[38] = {1, IN_ECX, 20}, [42] = {7, IN_EBX, 9}, [60] = {7, IN_EBX, 8},
+};
+FUNCTION(int, IsProcessorFeaturePresent)(uint32_t feature) {
+	if (feature >= sizeof features / sizeof *features || !features[feature].leaf) return 0;
+	uint32_t said[4], leaf = features[feature].leaf;
+	__asm__("cpuid" : "+a"(leaf), "=b"(said[IN_EBX]), "=c"(said[IN_ECX]), "=d"(said[IN_EDX]) : "c"(0));
+	return features[feature].in == ALWAYS_THERE || said[features[feature].in] >> features[feature].bit & 1;
+}
 
 /*
  * Bytes and texts. Those with `_s` get the size of the memory, and give an error when it is too small.
@@ -327,12 +398,27 @@ FUNCTION(int, rand)(void) {
 	random_state = random_state * 214013 + 2531011;
 	return random_state >> 16 & 0x7fff;
 }
+/* Those of Windows give other numbers each time. Here they are the same in each run, and `srand` does not change them. */
+static unsigned next_number(void) {
+	static unsigned state = 1;
+	return state = state * 1664525 + 1013904223;
+}
+FUNCTION(int, rand_s)(unsigned *to) { return to ? (*to = next_number()), 0 : BAD_ARGUMENT; }
+/* The other name is the one of RtlGenRandom in its library. */
+FUNCTION(int, ProcessPrng)(uint8_t *to, size_t size) {
+	while (size--) *to++ = next_number() >> 24;
+	return 1;
+}
+FUNCTION(int, SystemFunction036)(void *to, uint32_t size) { return windows_ProcessPrng(to, size); }
+FUNCTION(int, BCryptGenRandom)(void *provider, void *to, uint32_t size, uint32_t flags) { return windows_ProcessPrng(to, size), 0; }
 
 #define OF_NUMBER(name) FUNCTION(double, name)(double x) { return name(x); } FUNCTION(float, name##f)(float x) { return name##f(x); }
 #define OF_NUMBERS(name) FUNCTION(double, name)(double x, double y) { return name(x, y); } FUNCTION(float, name##f)(float x, float y) { return name##f(x, y); }
 OF_NUMBER(sqrt) OF_NUMBER(floor) OF_NUMBER(ceil) OF_NUMBER(fabs) OF_NUMBER(round) OF_NUMBER(trunc) OF_NUMBER(exp) OF_NUMBER(log) OF_NUMBER(log2) OF_NUMBER(log10)
 OF_NUMBER(sin) OF_NUMBER(cos) OF_NUMBER(tan) OF_NUMBER(asin) OF_NUMBER(acos) OF_NUMBER(atan) OF_NUMBER(sinh) OF_NUMBER(cosh) OF_NUMBER(tanh)
-OF_NUMBERS(pow) OF_NUMBERS(fmod) OF_NUMBERS(atan2)
+OF_NUMBERS(pow) OF_NUMBERS(fmod) OF_NUMBERS(atan2) OF_NUMBERS(nextafter)
+FUNCTION(double, ldexp)(double x, int power) { return ldexp(x, power); }
+FUNCTION(long long, llround)(double x) { return llround(x); }
 
 typedef int __attribute__((ms_abi)) comparison(const void *, const void *);
 static int with_comparison(const void *a, const void *b, void *function) { return ((comparison *)function)(a, b); }

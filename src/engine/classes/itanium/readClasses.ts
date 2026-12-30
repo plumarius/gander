@@ -1,8 +1,9 @@
-import { type Image, withSourceNames } from "../../loaders/index.ts";
-import { type Address, address } from "../../shared/index.ts";
-import type { Functions } from "../discovery/functions.ts";
-import type { Memory } from "../memory.ts";
-import type { PointerIndex } from "../uses/pointerIndex.ts";
+import { type Image, withSourceNames } from "../../../loaders/index.ts";
+import { type Address, address } from "../../../shared/index.ts";
+import type { Functions } from "../../discovery/functions.ts";
+import type { Memory } from "../../memory.ts";
+import type { PointerIndex } from "../../uses/pointerIndex.ts";
+import type { ClassInfo } from "../classInfo.ts";
 import { findTypeInfos, type TypeInfo } from "./typeInfos.ts";
 
 const POINTER = 8n;
@@ -13,24 +14,8 @@ const MAX_NAME = 4096;
 /** The two destructors of a class without objects of its own are zeros. */
 const MAX_ZEROS = 2;
 
-/** What a C++ program keeps about a class to use it when it runs, also without symbols. */
-export interface ClassInfo {
-  name: string;
-  typeInfo: Address;
-  /** Where its table of virtual functions starts. null: only its type is here. */
-  table: Address | null;
-  /** null: it is not a function of this image, and `imported` can say which one it is. */
-  virtual: readonly (Address | null)[];
-  /** The names of those of other images. */
-  imported: readonly (string | null)[];
-  /** The names of all the classes that it comes from. */
-  bases: readonly string[];
-  /** The first class that it comes from, when this image has it. Both use the same places of the table. */
-  base: Address | null;
-}
-
-/** Finds the classes with virtual functions, from the types that the compiler writes for `dynamic_cast` and exceptions. */
-export function readClasses(image: Image, memory: Memory, pointers: PointerIndex, functions: Functions): ClassInfo[] {
+/** Finds the classes with virtual functions of GCC and clang, from the types that they write for `dynamic_cast` and exceptions. Their ABI is the one of Itanium, also in the files that MinGW makes for Windows. */
+export function readItaniumClasses(image: Image, memory: Memory, pointers: PointerIndex, functions: Functions): ClassInfo[] {
   const types = findTypeInfos(image, memory, pointers);
   const names = withSourceNames(types.map(({ at }) => ({ name: `_ZTS${readName(memory, at)}` })));
   const named = types.flatMap((type, index) => {
@@ -56,7 +41,7 @@ export function readClasses(image: Image, memory: Memory, pointers: PointerIndex
   };
   return named.flatMap(({ name, at, base, bases: places }): ClassInfo[] => {
     const bases = places.map((place) => slots.get(place)?.sourceName.replace(TYPE, "") ?? nameOf.get(memory.readPointer(place)!) ?? "?");
-    const about = { name, typeInfo: at, base, bases };
+    const about = { name, abi: "itanium", typeInfo: at, part: null, offset: 0, base, bases } as const;
     const found = (tables.get(at) ?? []).flatMap((table) => {
       const virtual: (Address | null)[] = [];
       let zeros = 0;
@@ -94,31 +79,4 @@ function readName(memory: Memory, typeInfo: Address): string {
   const end = bytes.indexOf(0);
   // A `*` says that other files can have another class with the name.
   return end < 1 ? "" : Buffer.from(bytes.subarray(0, end)).toString("latin1").replace(/^\*/, "");
-}
-
-/**
- * Names for what has no symbol: the types, the tables, and each virtual function by its place, as in `Shape::virtual_2`.
- * The class is the first one that has the function, because the ones that come from it have it too.
- */
-export function namesOfClasses(classes: readonly ClassInfo[]): Map<Address, string> {
-  const names = new Map<Address, string>();
-  const byType = new Map(classes.map((entry) => [entry.typeInfo, entry]));
-  const owners = new Map<Address, Set<string>>();
-  for (const entry of classes) {
-    names.set(entry.typeInfo, `typeinfo for ${entry.name}`);
-    if (entry.table !== null) names.set(entry.table, `vtable for ${entry.name}`);
-    for (const [index, at] of entry.virtual.entries()) {
-      if (at === null) continue;
-      let owner = entry;
-      const seen = new Set([owner]);
-      for (let base = byType.get(entry.base!); base?.virtual[index] === at && !seen.has(base); base = byType.get(base.base!)) seen.add(owner = base);
-      const known = owners.get(at);
-      const name = `${owner.name}::virtual_${index}`;
-      if (known) known.add(name);
-      else owners.set(at, new Set([name]));
-    }
-  }
-  // The linker can put equal functions of classes that have nothing in common at one address.
-  for (const [at, [name, ...others]] of owners) if (others.length === 0) names.set(at, name!);
-  return names;
 }

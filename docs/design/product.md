@@ -81,6 +81,11 @@ or the number of arguments at rsp. This works for glibc, uClibc and musl. A prog
 A program of C++ without symbols still has the names of its classes. gander reads them with their bases and their tables, and
 names each virtual function by its class and place, as in `HttpServerState::virtual_6`. `gander classes` lists them.
 
+In a program built with MSVC the same comes from two sources. Most files of Windows have no RTTI, and there the names of the tables in the PDB, such as
+``Square::`vftable'{for `Named'}``, say the classes, but not all of their bases, so gander says that it does not know them. With RTTI, the bases are known
+also without a PDB, and the tables get the names that a PDB would have. A function that is only in a table for another part of the object has no
+name such as `Square::virtual_0`, because it does not get the start of the object.
+
 A click on a string, a symbol or an address in data shows its bytes in the centre, in
 hexadecimal and as text, and `escape` goes back to the code. The view shows all the memory
 around them, so padding and unknown bytes are visible. Names and pointers are at the right of
@@ -272,8 +277,9 @@ since 1.17 also runs, with a goroutine that is all zeros, and gives all its resu
 are not behind a pointer (also the strings and slices of Go), arguments of Go on the stack, closures of Go that use variables from outside, and most AVX-512 instructions.
 
 A function of a program for Windows runs in the same way ([ADR 0025](../adr/0025-emulate-programs-for-windows.md)). The functions of the C library of
-Windows and some of the system run too, such as `HeapAlloc`, `memcpy_s`, `wcslen` and `printf`. The function stops at any other: `it calls the import CreateFileW`.
-Still missing: exceptions, texts of UTF-16 as arguments, and what runs before `main` or in `DllMain`, such as the constructors of C++.
+Windows and some of the system run too, such as `VirtualProtect`, `GetProcAddress`, `memcpy_s`, `wcslen` and `printf`. The function stops at any other: `it calls the import CreateFileW`.
+The start of each DLL runs before the function, with its constructors of C++ and its `DllMain`. When it needs something that is not here, or gives 0, the DLL is as if it never started, and the answer says why.
+Still missing: exceptions, files, the registry, texts of UTF-16 as arguments, and what an .exe runs before `main`, such as its constructors of C++.
 
 `gander fuzz <file> <function> <arguments>` runs a function with many inputs, to find the ones that break it. `input` is where the
 bytes go that change, and `size` is how many there are:
@@ -381,9 +387,10 @@ recording, as with `drcov` and Lighthouse. The file has its own format because t
 QEMU adds a counter to each block that it translates, in memory that all the processes share. So the numbers are exact, also
 with threads and after `SIGKILL`. Node takes 40% more time with it. The offsets are those of the file, so it does not matter where a library was.
 
-The recording also has the system calls, and `gander syscalls` lists them as strace does: `openat(AT_FDCWD,"/etc/server.key",O_RDONLY)` and its
-result. A call that never came back has no result. When its 128 MB are full, the list says how many are missing. It does not say which function
-made the call, because that is most times one of libc: `--at syscall:` gives all the callers.
+The recording also has the system calls, and `gander syscalls` lists them as strace does: `openat(AT_FDCWD,"/etc/server.key",O_RDONLY)` and
+its result. Data that is in several pieces of memory is a list: `writev(1,["GET ","/index\n"],2)`. A call that never came back has no
+result. When its 128 MB are full, the list says how many are missing. It does not say which function made the call, because that is most
+times one of libc: `--at syscall:` gives all the callers.
 
 `--read` takes the same places as `--at`, and registers: `--read counter`, `--read 0x4040:8` or `--read rsp+0x10:8`. An address of the file is the same place in a program that
 the system moved, and any other number is an address of the process.

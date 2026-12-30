@@ -32,6 +32,10 @@ in order. `Shape::virtual_2` is the function at place 2 of the table of `Shape`,
 `gander classes ./a.out Shape` only gives the ones whose name has `Shape`, and all that come from them.
 Two classes with the same base have the same function at the same place, so when you know one, `rename` the others too.
 
+A class with many bases can have a row for each table. `part` is the base whose part of the object uses it, and its functions get the address of that part and
+not the start of the object. In a program built with MSVC, the names of the tables are as in the PDB: ``Square::`vftable'{for `Named'}``. Without RTTI, which
+most files of Windows do not have, the classes come from the PDB and `bases` is `(not known)` (null in JSON). That does not mean that there are none, and `part` still says one.
+
 ## A program with its libraries inside
 
 A static program has the code of its libraries, and without symbols that is most of it. gander knows thousands of versions of the usual ones (glibc,

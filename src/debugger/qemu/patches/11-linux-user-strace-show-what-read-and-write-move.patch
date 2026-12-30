@@ -4,7 +4,7 @@ Only the address was there. Also a bit more of each buffer, and \n as such.
 
 
 diff --git a/linux-user/strace.c b/linux-user/strace.c
-index 899f215dfeaed4a18293101eb92cd709ab4bdabc..ee0d32e19b01b8374f0040b80a3537930ed27ad0 100644
+index 899f215dfeaed4a18293101eb92cd709ab4bdabc..95a810e76a288d47369588fdeff3d6f1e4f22e47 100644
 --- a/linux-user/strace.c
 +++ b/linux-user/strace.c
 @@ -1686,7 +1686,7 @@ print_string(abi_long addr, int last)
@@ -27,7 +27,7 @@ index 899f215dfeaed4a18293101eb92cd709ab4bdabc..ee0d32e19b01b8374f0040b80a353793
                  qemu_log("%c", s[i]);
              } else {
                  qemu_log("\\%o", s[i]);
-@@ -4524,6 +4526,60 @@ static void print_ret_wstatus(abi_long ret, abi_long wstatus_addr)
+@@ -4524,6 +4526,191 @@ static void print_ret_wstatus(abi_long ret, abi_long wstatus_addr)
  }
  #endif
  
@@ -44,26 +44,96 @@ index 899f215dfeaed4a18293101eb92cd709ab4bdabc..ee0d32e19b01b8374f0040b80a353793
 +    print_syscall_epilogue(name);
 +}
 +
++/* The first bytes in the pieces of memory that a target_iovec says, such as ["GET ","/"]. */
++static void
++print_pieces(abi_ulong addr, abi_ulong count, abi_ulong bytes, int last)
++{
++    struct target_iovec *vec = count > 0 && count <= IOV_MAX ? lock_user(VERIFY_READ, addr, count * sizeof(*vec), 1) : NULL;
++
++    if (!vec) {
++        print_pointer(addr, last);
++        return;
++    }
++    qemu_log("[");
++    for (abi_ulong i = 0; i < count && bytes > 0; i++) {
++        abi_ulong size = MIN((abi_ulong)tswapal(vec[i].iov_len), bytes);
++
++        bytes -= size;
++        print_buf(tswapal(vec[i].iov_base), size, i == count - 1 || bytes == 0);
++    }
++    qemu_log("]%s", get_comma(last));
++    unlock_user(vec, addr, 0);
++}
++
 +static void
 +print_writev(CPUArchState *cpu_env, const struct syscallname *name,
 +             abi_long arg0, abi_long arg1, abi_long arg2,
 +             abi_long arg3, abi_long arg4, abi_long arg5)
 +{
-+    struct target_iovec *vec = arg2 > 0 && arg2 <= IOV_MAX ? lock_user(VERIFY_READ, arg1, arg2 * sizeof(*vec), 1) : NULL;
++    print_syscall_prologue(name);
++    print_raw_param("%d", arg0, 0);
++    print_pieces(arg1, arg2, -1, 0);
++    print_raw_param(TARGET_ABI_FMT_ld, arg2, 1);
++    print_syscall_epilogue(name);
++}
++
++static void
++print_message(const struct target_msghdr *message)
++{
++    qemu_log("{");
++    if (message->msg_name) {
++        qemu_log("msg_name=");
++        print_sockaddr(tswapal(message->msg_name), tswap32(message->msg_namelen), 0);
++    }
++    qemu_log("msg_iov=");
++    print_pieces(tswapal(message->msg_iov), tswapal(message->msg_iovlen), -1, 1);
++    qemu_log("}");
++}
++
++static void
++print_sendmsg(CPUArchState *cpu_env, const struct syscallname *name,
++              abi_long arg0, abi_long arg1, abi_long arg2,
++              abi_long arg3, abi_long arg4, abi_long arg5)
++{
++    struct target_msghdr *message = lock_user(VERIFY_READ, arg1, sizeof(*message), 1);
 +
 +    print_syscall_prologue(name);
 +    print_raw_param("%d", arg0, 0);
-+    if (vec) {
-+        qemu_log("[");
-+        for (int i = 0; i < arg2; i++) {
-+            print_buf(tswapal(vec[i].iov_base), tswapal(vec[i].iov_len), i == arg2 - 1);
-+        }
-+        qemu_log("],");
-+        unlock_user(vec, arg1, 0);
++    if (message) {
++        print_message(message);
++        qemu_log(",");
++        unlock_user(message, arg1, 0);
 +    } else {
 +        print_pointer(arg1, 0);
 +    }
-+    print_raw_param(TARGET_ABI_FMT_ld, arg2, 1);
++    print_flags(msg_flags, arg2, 1);
++    print_syscall_epilogue(name);
++}
++
++/* Linux takes the first UIO_MAXIOV messages, and that is IOV_MAX. */
++static void
++print_sendmmsg(CPUArchState *cpu_env, const struct syscallname *name,
++               abi_long arg0, abi_long arg1, abi_long arg2,
++               abi_long arg3, abi_long arg4, abi_long arg5)
++{
++    unsigned int count = MIN((unsigned int)arg2, IOV_MAX);
++    struct target_mmsghdr *messages = count > 0 ? lock_user(VERIFY_READ, arg1, count * sizeof(*messages), 1) : NULL;
++
++    print_syscall_prologue(name);
++    print_raw_param("%d", arg0, 0);
++    if (messages) {
++        qemu_log("[");
++        for (unsigned int i = 0; i < count; i++) {
++            print_message(&messages[i].msg_hdr);
++            qemu_log("%s", get_comma(i == count - 1));
++        }
++        qemu_log("],");
++        unlock_user(messages, arg1, 0);
++    } else {
++        print_pointer(arg1, 0);
++    }
++    print_raw_param("%u", arg2, 0);
++    print_flags(msg_flags, arg3, 1);
 +    print_syscall_epilogue(name);
 +}
 +
@@ -85,11 +155,72 @@ index 899f215dfeaed4a18293101eb92cd709ab4bdabc..ee0d32e19b01b8374f0040b80a353793
 +    qemu_log("\n");
 +}
 +
++static void
++print_ret_pieces(abi_long ret, abi_ulong addr, abi_ulong count)
++{
++    if (!print_syscall_err(ret)) {
++        qemu_log(TARGET_ABI_FMT_ld, ret);
++        if (ret > 0) {
++            qemu_log(" (");
++            print_pieces(addr, count, ret, 1);
++            qemu_log(")");
++        }
++    }
++    qemu_log("\n");
++}
++
++static void
++print_syscall_ret_readv(CPUArchState *cpu_env, const struct syscallname *name,
++                        abi_long ret, abi_long arg0, abi_long arg1,
++                        abi_long arg2, abi_long arg3, abi_long arg4,
++                        abi_long arg5)
++{
++    print_ret_pieces(ret, arg1, arg2);
++}
++
++static void
++print_syscall_ret_recvmsg(CPUArchState *cpu_env, const struct syscallname *name,
++                          abi_long ret, abi_long arg0, abi_long arg1,
++                          abi_long arg2, abi_long arg3, abi_long arg4,
++                          abi_long arg5)
++{
++    struct target_msghdr *message = lock_user(VERIFY_READ, arg1, sizeof(*message), 1);
++
++    print_ret_pieces(ret, message ? tswapal(message->msg_iov) : 0, message ? tswapal(message->msg_iovlen) : 0);
++    if (message) {
++        unlock_user(message, arg1, 0);
++    }
++}
++
++/* The result is how many messages there are, and each one says how many bytes it has. */
++static void
++print_syscall_ret_recvmmsg(CPUArchState *cpu_env, const struct syscallname *name,
++                           abi_long ret, abi_long arg0, abi_long arg1,
++                           abi_long arg2, abi_long arg3, abi_long arg4,
++                           abi_long arg5)
++{
++    struct target_mmsghdr *messages;
++
++    if (!print_syscall_err(ret)) {
++        qemu_log(TARGET_ABI_FMT_ld, ret);
++        messages = ret > 0 ? lock_user(VERIFY_READ, arg1, ret * sizeof(*messages), 1) : NULL;
++        if (messages) {
++            qemu_log(" (");
++            for (abi_long i = 0; i < ret; i++) {
++                print_pieces(tswapal(messages[i].msg_hdr.msg_iov), tswapal(messages[i].msg_hdr.msg_iovlen), tswap32(messages[i].msg_len), i == ret - 1);
++            }
++            qemu_log(")");
++            unlock_user(messages, arg1, 0);
++        }
++    }
++    qemu_log("\n");
++}
++
  #ifdef TARGET_NR_wait4
  static void
  print_syscall_ret_wait4(CPUArchState *cpu_env,
 diff --git a/linux-user/strace.list b/linux-user/strace.list
-index a42b332f824f2c28eb83260f1e272b4b4a59217d..0ac094751153b5ec47c44ad5f4fcf4f48c5a12f9 100644
+index a42b332f824f2c28eb83260f1e272b4b4a59217d..d379d55c4fdaee75cc1c6df2862b356891ce2bf6 100644
 --- a/linux-user/strace.list
 +++ b/linux-user/strace.list
 @@ -7,7 +7,7 @@
@@ -128,7 +259,16 @@ index a42b332f824f2c28eb83260f1e272b4b4a59217d..0ac094751153b5ec47c44ad5f4fcf4f4
  #endif
  #ifdef TARGET_NR_readahead
  { TARGET_NR_readahead, "readahead" , NULL, NULL, NULL },
-@@ -1138,7 +1138,7 @@
+@@ -1129,7 +1129,7 @@
+ { TARGET_NR_readlinkat, "readlinkat" , NULL, print_readlinkat, NULL },
+ #endif
+ #ifdef TARGET_NR_readv
+-{ TARGET_NR_readv, "readv" , NULL, NULL, NULL },
++{ TARGET_NR_readv, "readv" , "%s(%d,%p,%d)", NULL, print_syscall_ret_readv },
+ #endif
+ #ifdef TARGET_NR_reboot
+ { TARGET_NR_reboot, "reboot" , NULL, NULL, NULL },
+@@ -1138,13 +1138,13 @@
  { TARGET_NR_recv, "recv" , "%s(%d,%p,%u,%d)", NULL, NULL },
  #endif
  #ifdef TARGET_NR_recvfrom
@@ -136,7 +276,28 @@ index a42b332f824f2c28eb83260f1e272b4b4a59217d..0ac094751153b5ec47c44ad5f4fcf4f4
 +{ TARGET_NR_recvfrom, "recvfrom" , NULL, print_recvfrom, print_syscall_ret_read },
  #endif
  #ifdef TARGET_NR_recvmmsg
- { TARGET_NR_recvmmsg, "recvmmsg" , NULL, NULL, NULL },
+-{ TARGET_NR_recvmmsg, "recvmmsg" , NULL, NULL, NULL },
++{ TARGET_NR_recvmmsg, "recvmmsg" , "%s(%d,%p,%u,%#x,%p)", NULL, print_syscall_ret_recvmmsg },
+ #endif
+ #ifdef TARGET_NR_recvmsg
+-{ TARGET_NR_recvmsg, "recvmsg" , "%s(%d,%p,%#x)", NULL, NULL },
++{ TARGET_NR_recvmsg, "recvmsg" , "%s(%d,%p,%#x)", NULL, print_syscall_ret_recvmsg },
+ #endif
+ #ifdef TARGET_NR_remap_file_pages
+ { TARGET_NR_remap_file_pages, "remap_file_pages" , NULL, NULL, NULL },
+@@ -1283,10 +1283,10 @@
+ { TARGET_NR_sendfile64, "sendfile64" , NULL, NULL, NULL },
+ #endif
+ #ifdef TARGET_NR_sendmmsg
+-{ TARGET_NR_sendmmsg, "sendmmsg" , NULL, NULL, NULL },
++{ TARGET_NR_sendmmsg, "sendmmsg" , NULL, print_sendmmsg, NULL },
+ #endif
+ #ifdef TARGET_NR_sendmsg
+-{ TARGET_NR_sendmsg, "sendmsg" , NULL, NULL, NULL },
++{ TARGET_NR_sendmsg, "sendmsg" , NULL, print_sendmsg, NULL },
+ #endif
+ #ifdef TARGET_NR_sendto
+ { TARGET_NR_sendto, "sendto" , NULL, print_sendto, NULL },
 @@ -1674,10 +1674,10 @@
                       print_syscall_ret_waitpid },
  #endif

@@ -6,18 +6,21 @@ import { integerBytes } from "../run/integers.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { FILES, GOROUTINE, GOROUTINE_SIZE, LIBC, STACK, STACK_SIZE, THREAD, THREAD_SIZE } from "./layout.ts";
 import { Linker, type MissingImport } from "./linker.ts";
-import { FILES_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
+import { listBytes, listFiles, listFunctions, listLibraries } from "./listsOfLibc.ts";
+import { FILES_NAME, FUNCTIONS_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
 import { addWindowsThread } from "./windowsThread.ts";
 
 const POINTER_SIZE = 8;
 const PAGE = 0x1000n;
+const LIST_SPACING = 0x100_0000n;
 const DATA = { read: true, write: true, execute: false };
 
 /**
- * Puts the files in the memory of the target, with a stack. `libc`: the one that they use. Gives what no file has, in the order of `importAddress`.
+ * Puts the files in the memory of the target, with a stack. `libc`: the one that they use. `results`: the functions that the user gives a result for. Gives what no file has, in the order of `importAddress`.
  * null: a file is damaged.
  */
-export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null): Promise<readonly MissingImport[] | null> {
+export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null, results: Iterable<string> = []): Promise<readonly MissingImport[] | null> {
+  const isWindows = files[0]!.open.image.platform.system === "windows";
   const linker = new Linker(files);
   const images = new Map(files.map((file) => [file, new Placed(file.open, file.base)]));
   for (const [file, placed] of images) linkFile(file, placed, linker, libc);
@@ -48,29 +51,19 @@ export async function loadProgram(files: readonly EmulatedFile[], target: Target
     if (threadData.initialized > 0n) steps.push(target.write(threadStart, placed.read(threadData.start, Number(threadData.initialized))));
   }
   if (library) {
-    const list = listFiles(files);
-    library.writeBytes(libc!.data.get(FILES_NAME)!.address, Buffer.concat([FILES, BigInt(list.count)].map(integerBytes)));
-    steps.push(target.emulator.map(address(FILES), BigInt(list.bytes.length), DATA).then(() => target.write(address(FILES), list.bytes)));
+    const lists = isWindows
+      ? [[FILES_NAME, listLibraries(files)], [FUNCTIONS_NAME, listFunctions(files, new Set([...libc!.functions.keys(), ...results]), (wanted) => linker.addMissing(wanted))]] as const
+      : [[FILES_NAME, listFiles(files)]] as const;
+    for (const [i, [name, listed]] of lists.entries()) {
+      const at = address(FILES + BigInt(i) * LIST_SPACING);
+      const bytes = listBytes(listed, at);
+      library.writeBytes(libc!.data.get(name)!.address, Buffer.concat([at, BigInt(listed.length)].map(integerBytes)));
+      steps.push(target.emulator.map(at, BigInt(bytes.length), DATA).then(() => target.write(at, bytes)));
+    }
   }
-  if (files[0]!.open.image.platform.system === "windows") steps.push(addWindowsThread(target, images), target.emulator.setLinuxFrom(address(LIBC)).then(() => true));
+  if (isWindows) steps.push(addWindowsThread(target, images), target.emulator.setLinuxFrom(address(LIBC)).then(() => true));
   const loads = [...images.values(), ...(library ? [library] : [])].flatMap((placed) => placed.load(target));
   return (await Promise.all([...steps, ...loads])).every(Boolean) ? linker.missing : null;
-}
-
-/** The list of our libc: for each file, how far the system moved it, where its header is, and its name. */
-function listFiles(files: readonly EmulatedFile[]): { count: number; bytes: Uint8Array } {
-  const listed = files.flatMap((file) => {
-    const { header } = file;
-    return header !== null ? [{ file, start: file.toProgram(header) }] : []; // without its header, nobody can read it
-  });
-  const names = listed.map(({ file }) => new TextEncoder().encode(`${file.name}\0`));
-  let at = FILES + BigInt(listed.length * 3 * POINTER_SIZE);
-  const entries = listed.flatMap(({ file, start }, i) => {
-    const entry = [file.base, start, at];
-    at += BigInt(names[i]!.length);
-    return entry;
-  });
-  return { count: listed.length, bytes: Uint8Array.from(Buffer.concat([...entries.map(integerBytes), ...names, new Uint8Array(1)])) };
 }
 
 /** Writes in a file the addresses that the system would write there. */

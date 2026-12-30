@@ -64,7 +64,7 @@ export class EmulationSession implements Run {
       if ("problem" in argument) return argument;
       given.push(argument);
     }
-    const emulation = await Emulation.start(open, start, given);
+    const emulation = await Emulation.start(open, start, given, { files: [{ open, name: basename(path) }] });
     if ("problem" in emulation) return emulation;
     const run = new EmulationSession(open, path, emulation, start);
     for (const at of breakpoints) await run.setBreakpoint(at, true);

@@ -21,3 +21,4 @@ gcc -O1 shares.c ./librules.so ./libutil.so -Wl,-rpath,'$ORIGIN' -o shares
 ./shares >shares.txt
 gcc -O1 -w -fno-builtin same.c -lm -o same
 ./same >same.txt
+gcc -O1 -fPIC -shared -fno-builtin -Wl,-soname,libmemory.so memory.c -o libmemory.so

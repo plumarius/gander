@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, exports.dll, stack.dll and emulate.dll. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll, system.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -25,7 +25,14 @@ lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/links.def" /out:"$made/
 cp "$made/log_release.dll" links/Log.dll
 clang --target=x86_64-windows-msvc -O2 -fno-exceptions -fno-rtti -ffreestanding -c shapes.cpp -o "$made/shapes.obj"
 cd "$made"
-lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build\shapes.pdb' /pdbsourcepath:/src /Brepro /out:"$from/shapes.dll" /implib:shapes.lib /pdb:"$from/shapes.pdb" shapes.obj
+lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:'D:\build\shapes.pdb' /pdbsourcepath:/src /Brepro /out:shapes.dll /implib:shapes.lib /pdb:shapes.pdb shapes.obj
+cd "$from"
+clang --target=x86_64-windows-msvc -O1 -fno-exceptions -ffreestanding -c classes.cpp -o "$made/classes.obj"
+cd "$made"
+lld-link /dll /nodefaultlib /noentry /export:useAll /debug /pdbaltpath:classes.pdb /pdbsourcepath:/src /Brepro /out:classes.dll /pdb:classes.pdb classes.obj
+# The PDBs have the paths of the command, and the one of the linker is of the person who runs this.
+perl -pi -e 's{/[^\0]*/lld-link}{"x" x length $&}ge' shapes.pdb classes.pdb
+cp shapes.dll shapes.pdb classes.dll classes.pdb "$from"
 cd "$from"
 clang --target=x86_64-windows-msvc -O2 -c exports.cpp -o "$made/exports.obj"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:exports.dll /implib:"$made/exports.lib" "$made/exports.obj"
@@ -44,4 +51,27 @@ echo 'int nothing;' > "$made/shim.c" && clang --target=x86_64-windows-msvc -c "$
 lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/shim.def" /out:links/shim.dll /implib:"$made/shim.lib" "$made/shim.obj"
 cd "$made"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:"$from/emulate.dll" /implib:emulate.lib emulate.obj crt.lib system.lib things.lib shim.lib
+# The same code with an entry that returns 1, one that returns 0, one that calls a function that nobody has, and one that needs the first DLL.
+cd "$from"
+printf 'LIBRARY ucrtbase.dll\nEXPORTS\n _initterm\n _initterm_e\n _initialize_onexit_table\n _configure_narrow_argv\n _initialize_narrow_environment\n rand_s\n' > "$made/crt.def"
+printf 'LIBRARY msvcrt.dll\nEXPORTS\n _lock\n _unlock\n __dllonexit\n' > "$made/old.def"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n DisableThreadLibraryCalls\n InitializeSListHead\n IsProcessorFeaturePresent\n QueryPerformanceCounter\n RtlAddFunctionTable\n' > "$made/system.def"
+printf 'LIBRARY start.dll\nEXPORTS\n by_other == by_constructor\n' > "$made/other.def"
+for each in crt old system other; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each.lib"; done
+for each in '' user; do clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin ${each:+-DUSER} -c start.cpp -o "$made/start$each.obj"; done
+cd "$made"
+start() { lld-link /dll /nodefaultlib /entry:"$2" /Brepro /out:"$from/$1.dll" /implib:"$1.lib" "$3" crt.lib old.lib system.lib things.lib other.lib; }
+start start start start.obj
+start start_refused refuse start.obj
+start start_unfinished need start.obj
+start start_user start startuser.obj
+cd "$from"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetLastError\n GetProcessHeap\n HeapAlloc\n VirtualAlloc\n VirtualFree\n VirtualProtect\n VirtualQuery\n' > "$made/system.def"
+llvm-dlltool -m i386:x86-64 -d "$made/system.def" -l "$made/system.lib"
+clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c memory.c -o "$made/memory.obj"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n FlsAlloc\n FlsFree\n FlsGetValue\n FlsSetValue\n GetEnvironmentVariableW\n GetLastError\n GetModuleFileNameA\n GetModuleHandleA\n GetModuleHandleExW\n GetModuleHandleW\n GetProcAddress\n GetStdHandle\n GetStringTypeW\n InitOnceExecuteOnce\n LCMapStringW\n LoadLibraryA\n LoadLibraryExW\n MultiByteToWideChar\n TlsAlloc\n TlsFree\n TlsGetValue\n TlsSetValue\n WideCharToMultiByte\n WriteFile\n' > "$made/system2.def"
+llvm-dlltool -m i386:x86-64 -d "$made/system2.def" -l "$made/system2.lib"
+clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c system.c -o "$made/ofsystem.obj"
+lld-link /dll /nodefaultlib /noentry /Brepro /out:system.dll /implib:"$made/ofsystem.lib" "$made/ofsystem.obj" "$made/system2.lib" "$made/log.lib"
+lld-link /dll /nodefaultlib /noentry /Brepro /section:.made,RWE /out:memory.dll /implib:"$made/memory.lib" "$made/memory.obj" "$made/system.lib"
 rm -r "$made"

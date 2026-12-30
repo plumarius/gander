@@ -2,7 +2,6 @@ import type { FuzzPlace, RecordedBlock } from "../../debugger/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { type Argument, type FuzzArgument, withZero } from "../emulation/argument.ts";
 import { Emulation, type EmulationOptions, type EmulationStop } from "../emulation/emulation.ts";
-import type { FailedConstructor } from "../emulation/constructors.ts";
 import { describeEmulation } from "../emulation/report.ts";
 import type { OpenImage } from "../openImage.ts";
 import { findRan, Ran } from "../recording/ran.ts";
@@ -42,7 +41,8 @@ export interface FuzzResult {
   inputs: number;
   /** Of the functions that some input got to. */
   blocks: { ran: number; all: number };
-  failedConstructors: readonly FailedConstructor[];
+  /** What should run before the function, and could not. */
+  constructors: string[];
 }
 
 /** The emulators give each other what they find so often. */
@@ -90,7 +90,7 @@ export async function fuzz(open: OpenImage, start: Address, given: readonly Fuzz
     const described = await inTurns(found.slice(0, MAX_PLACES), count, (place) => describe(open, start, given, options, place));
     const ran = findRan(open, [new Ran(open.image.mappings, blocksOf(open, (await Promise.all(jobs.map((job) => job.reached()))).flat()))]).flatMap(({ blocks }) => blocks);
     return {
-      places: mergeDescribed(described.filter((place) => place !== null)), notSeen: Math.max(0, found.length - MAX_PLACES), runs: jobs.reduce((sum, { runs }) => sum + runs, 0), inputs: known.size, failedConstructors: jobs[0]!.failedConstructors,
+      places: mergeDescribed(described.filter((place) => place !== null)), notSeen: Math.max(0, found.length - MAX_PLACES), runs: jobs.reduce((sum, { runs }) => sum + runs, 0), inputs: known.size, constructors: jobs[0]!.failedConstructors(open),
       blocks: { ran: ran.filter(({ times }) => times[0]! > 0).length, all: ran.length },
     };
   } finally {

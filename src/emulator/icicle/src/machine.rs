@@ -34,6 +34,8 @@ pub struct Machine {
     program: Program,
     breakpoints: HashSet<u64>,
     history: History,
+    /// The function of the user can run now, and the client can go back.
+    has_begun: bool,
     pub last_stop: Stop,
     pub fuzzer: Option<Fuzzer>,
 }
@@ -43,7 +45,7 @@ impl Machine {
     pub fn new(processors: &Path) -> Self {
         let mut vm = icicle_vm::build_with_path(&Config::from_target_triple("x86_64-none"), processors).expect("the descriptions of the processors");
         x86::add_to(&mut vm);
-        Self { program: Program::new(vm), breakpoints: HashSet::new(), history: History::default(), last_stop: Stop { reason: Reason::Step, steps: 0 }, fuzzer: None }
+        Self { program: Program::new(vm), breakpoints: HashSet::new(), history: History::default(), has_begun: false, last_stop: Stop { reason: Reason::Step, steps: 0 }, fuzzer: None }
     }
 
     /// Stops the program when something sets it.
@@ -60,10 +62,13 @@ impl Machine {
         self.change(Change::Map { at, size, permissions: bits })
     }
 
-    /// Writes also where the program cannot. false: there is no memory, or it is code that Icicle may have translated.
+    /// Writes also where the program cannot. false: there is no memory, or it is code that can already be translated for a moment that the client can go back to.
     pub fn write(&mut self, at: u64, bytes: &[u8]) -> bool {
         if !self.history.is_empty() && self.program.vm.cpu.mem.get_perm(at) & perm::EXEC != 0 {
-            return false;
+            if self.has_begun {
+                return false;
+            }
+            self.program.forget_translated();
         }
         self.change(Change::Write { at, bytes: bytes.into() })
     }
@@ -123,7 +128,9 @@ impl Machine {
     /// The program is now at its start: nobody can go back to what it did before.
     pub fn begin(&mut self) {
         self.history = History::default();
+        self.program.rules.steps_before += self.program.vm.cpu.icount();
         self.program.vm.cpu.icount = 0;
+        self.has_begun = true;
         self.last_stop = Stop { reason: Reason::Step, steps: 0 };
     }
 
@@ -260,6 +267,7 @@ impl Machine {
                 let is_new = cpu.mem.map_memory_len(start, end - start, Mapping { perm: perm::MAP | perm::INIT, value: 0 });
                 if is_new {
                     memory::allow(cpu, *at, *size, *permissions);
+                    self.program.world.areas.add(*at, *size, *permissions);
                 }
                 is_new
             }

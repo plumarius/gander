@@ -15,11 +15,18 @@ export interface OwnLibc {
 export const THREAD_NAME = "gander_thread";
 /** Where the libc finds the list of the files in the memory: its address, and how many there are. */
 export const FILES_NAME = "gander_files";
+/** The same for the functions that a program for Windows can look for, and the names of those that it looked for and nobody has. */
+export const FUNCTIONS_NAME = "gander_functions";
+export const ASKED_NAME = "gander_asked";
+/** What a function of the libc calls when gander does not know its answer. */
+export const UNKNOWN_NAME = "gander_unknown";
 
 /** In the one for programs of glibc, `glibc_rand` is what they get as `rand`. */
 const OF_GLIBC = /^glibc_/;
 /** Those of the C library and the system of Windows, which take their arguments in other registers. A program for Windows can use no other. */
 const OF_WINDOWS = /^windows_/;
+/** A program for Windows cannot see the variables of our libc, and gander can. */
+const OF_GANDER = /^gander_/;
 /** They need another thread, and a program that gets an error would go on in a way that no real one does. */
 const NEED_THREADS = new Set(["pthread_create", "thrd_create"]);
 
@@ -56,7 +63,7 @@ async function load(kind: ProgramKind): Promise<OwnLibc> {
       ...libc,
       // The DLLs of Windows itself ask for `_o_malloc`.
       functions: new Map(without(OF_WINDOWS).flatMap(([name, address]) => [[name, address], [`_o_${name}`, address]])),
-      data: new Map(data.filter(([name]) => name === THREAD_NAME || name === FILES_NAME)),
+      data: new Map(data.filter(([name]) => OF_GANDER.test(name))),
     };
   }
   return { ...libc, functions: new Map([...functions.filter(([name]) => !OF_WINDOWS.test(name)), ...without(OF_GLIBC)]), data: new Map(data) };
