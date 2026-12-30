@@ -1,10 +1,8 @@
-import type { HeapCode, HeapUse, Stop, Target } from "../../debugger/index.ts";
+import type { Stop, Target } from "../../debugger/index.ts";
 import type { Address } from "../../shared/index.ts";
-import type { Location } from "../project/linkScope.ts";
 
-/** Memory where a write stops the process. `name`: what the user called it. `at`: a place of a file, or an address of the process, which is the same in each run of QEMU. */
-export interface WatchQuestion { name: string; at: Location | Address; size: number }
-export interface Watched extends WatchQuestion { at: Address }
+/** Memory where a write stops the process. `name`: what the user called it. */
+export interface Watched { name: string; at: Address; size: number }
 
 /** One write to watched memory. `before` null: the memory was not there. */
 export interface Write extends Watched {
@@ -20,21 +18,9 @@ export class Watches {
   private readonly watched = new Map<string, Watched & { bytes: Uint8Array | null }>();
   /** The threads that did not do their write yet. QEMU stops before the instruction, and a processor after it. */
   private readonly pending = new Set<string | null>();
-  private heap: { code: HeapCode; uses: ReadonlySet<HeapUse> } | null = null;
   private last: (Watched & { before: Uint8Array | null; call: number | null }) | null = null;
 
   constructor(private readonly target: Target) {}
-
-  /** All that the user wants now. It stays the same after `clear`. */
-  get wanted() {
-    return { watched: [...this.watched.values()], heap: this.heap };
-  }
-
-  /** Those of a process that made this one with `fork`. */
-  async take({ watched, heap }: Watches["wanted"]): Promise<void> {
-    for (const each of watched) await this.add(each);
-    if (heap) await this.addHeap(heap.code, heap.uses);
-  }
 
   /** false: the target cannot. */
   async add(wanted: Watched): Promise<boolean> {
@@ -44,15 +30,8 @@ export class Watches {
     return true;
   }
 
-  /** Also these uses of memory outside of the blocks that it gives. false: the target cannot. */
-  addHeap(code: HeapCode, uses: ReadonlySet<HeapUse>): Promise<boolean> {
-    this.heap = { code, uses };
-    return this.target.stopAtBadUses(code, uses);
-  }
-
   /** The process has other memory now. */
   clear(): void {
-    this.heap = null;
     this.watched.clear();
     this.pending.clear();
     this.last = null;

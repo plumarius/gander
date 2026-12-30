@@ -79,16 +79,15 @@ export class Process {
 
   /** Gives each process that the program makes with `fork`, as soon as it is there. It waits until it is told to go on, and has the modules of this one at that moment, because this one can start another program at once. null: it ended before. */
   onFork(listener: (made: Promise<Process | null>) => void): void {
-    this.connected.onFork = (connected) => listener(this.fork(connected, this.modules.list, this.watches.wanted).catch(whenEnded(null)));
+    this.connected.onFork = (connected) => listener(this.fork(connected, this.modules.list).catch(whenEnded(null)));
   }
 
-  private async fork(connected: Connected, modules: ProcessModules["list"], watches: Watches["wanted"]): Promise<Process> {
+  private async fork(connected: Connected, modules: ProcessModules["list"]): Promise<Process> {
     const target = await Target.connect(connected.channel);
     await target.ignoreSignals(NORMAL_SIGNALS);
     const made = new Process(target, new ProcessModules(target, modules), this.decoder, connected, false, target.start);
     made.wanted.condition = this.wanted.condition;
     await made.stopped(target.start);
-    await made.watches.take(watches);
     await made.stopAtCalls(this.systemCalls);
     return made;
   }

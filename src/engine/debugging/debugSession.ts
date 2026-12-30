@@ -15,10 +15,10 @@ import { SharedRun, type ShareQuestions } from "../run/shareRun.ts";
 import type { ValuePage } from "../session/rows.ts";
 import type { ValueQuestion } from "../session/valuePage.ts";
 import type { Condition } from "./condition.ts";
+import { findHeapCode } from "./heapCode.ts";
 import { filesOf, findLibraryFunction, keepLibrary } from "./libraries.ts";
 import type { LibraryStore } from "./libraryStore.ts";
 import { anyProgramIn, openFileIn } from "./loadedProgram.ts";
-import { MemoryStops } from "./memoryStops.ts";
 import { Process } from "./process.ts";
 import { type MemoryAnswer, type MemoryQuestion, readMemory } from "./readMemory.ts";
 import { takeSnapshot } from "./snapshot.ts";
@@ -39,7 +39,6 @@ export class DebugSession implements Run {
   private running: Promise<unknown> | null = null;
   /** Where the function of the active thread returns. null: nothing says it. */
   private caller: Address | null = null;
-  readonly memoryStops: MemoryStops;
   private readonly live: LiveMemory;
   private readonly variablesOfCalls: CallVariables;
   private readonly sharedRun: SharedRun;
@@ -60,7 +59,6 @@ export class DebugSession implements Run {
   private constructor(private readonly open: OpenImage, readonly path: string, private readonly process: Process, private readonly store: LibraryStore, files: ModuleFiles, private readonly stops: StopPoints) {
     this.number = numberOf(process.stop.thread ?? "0");
     this.places = new ProcessPlaces(open, path, files, () => process.modules.list);
-    this.memoryStops = new MemoryStops(open, path, process, this.places, (name) => this.getLibrary(name));
     this.values = new LiveValues(process.target, (value) => this.places.meaningOf(value));
     this.live = new LiveMemory(process.target, () => process.regions(), {
       startingAt: (at) => this.places.startingAt(at),
@@ -79,10 +77,10 @@ export class DebugSession implements Run {
       if ("problem" in process) return process;
       const run = new DebugSession(open, path, process, store, filesOf(path, findFile, store), stops);
       const view = await run.describe(); // it finds the libraries
-      const problem = await stops.findInLibraries((name, library) => run.findFunction(name, library));
-      if (problem === null) await run.putStops();
-      else await run.stop();
-      return problem ?? { run, view };
+      const problem = (await stops.findInLibraries((name, library) => run.findFunction(name, library))) ?? (await run.putStops());
+      if (problem === null) return { run, view };
+      await run.stop();
+      return problem;
     } catch (error) {
       if (!(error instanceof ConnectionEnded)) throw error;
       return { problem: "the connection ended before the program started" };
@@ -94,7 +92,6 @@ export class DebugSession implements Run {
     this.process.onFork((process) => listener(process.then(async (process) => {
       if (process === null) return null;
       const made = new DebugSession(this.open, this.path, process, this.store, this.places.files, this.stops);
-      made.memoryStops.take(this.memoryStops);
       await made.putStops();
       return made;
     }).catch(whenEnded(null))));
@@ -256,14 +253,14 @@ export class DebugSession implements Run {
     if (process.ended) return false;
     await process.modules.refresh();
     await this.putStops();
-    await this.memoryStops.putAgain();
     return process.stop.reason.kind === "exec"; // a signal can stop it before
   }
 
   /** Gives the process what the user wants to stop at: when it starts, after `fork` and after `exec`. */
-  private async putStops(): Promise<void> {
-    await this.places.files.load(this.process.modules.list);
-    await this.stops.putPlaces(this.process, this.places);
+  private async putStops(): Promise<{ problem: string } | null> {
+    const { process, places } = this;
+    await places.files.load(process.modules.list);
+    return this.stops.put(process, places, () => findHeapCode(this.open, this.path, process.modules.list.slice(1), places, (name) => this.getLibrary(name)));
   }
 
   private async describe(): Promise<RunView> {

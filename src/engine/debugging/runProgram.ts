@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { Heard, HeapUse, KnownBlock, Output, QemuProgram } from "../../debugger/index.ts";
+import type { Heard, KnownBlock, Output, QemuProgram } from "../../debugger/index.ts";
 import { type Address, hex } from "../../shared/index.ts";
 import type { FindFile } from "../crash/core/moduleFiles.ts";
 import type { OpenImage } from "../openImage.ts";
@@ -98,23 +98,13 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   const missing = new Map<string, string>();
   let isCrashed = false;
   const { stopAt } = limits;
-  const badUses = new Set(stopAt.of("badUse").map(({ how }) => how));
   try {
-    for (const { text, at, size } of stopAt.of("write")) {
-      if (!(await run.memoryStops.add({ name: text, at, size }))) return { problem: `this server cannot stop when something writes ${size} bytes at ${text}` };
-      missing.set(writeKey(text), `write to ${text}`);
-    }
-    if (badUses.size > 0) {
-      const watched = await run.memoryStops.addHeap(badUses);
-      if (watched !== true) return watched;
-      for (const use of badUses) missing.set(badKey(use), `${use} next to a block of malloc, or in one that is free`);
-    }
     const calls = stopAt.of("call");
     if (!(await run.stopAt(calls.map(({ number }) => number), limits.condition))) return { problem: "this server cannot stop at system calls" };
     for (const { text, number } of calls) missing.set(callKey(number), `get to ${text}`);
     const first = started.view.at && stopAt.nameOf(started.view.at);
     if (first && await run.isWantedHere()) {
-      stopAt.gotTo(started.view.at!);
+      stopAt.gotTo(run.reason, started.view.at);
       stops.push(numbered({ ...await describe(run, await withNames(run, started.view, findFile), limits), stopped: `it got to ${first}` }, run));
     }
     timers.push(setTimeout(() => { isLate = true; processes.interrupt(); }, limits.seconds * 1000));
@@ -128,10 +118,8 @@ export async function runProgram(open: OpenImage, path: string, server: string |
       const { process, stop: found } = next;
       if ("problem" in found) return found;
       const { view } = found;
-      if (view?.at) stopAt.gotTo(view.at);
-      if (view && found.stop.written) missing.delete(writeKey(found.stop.written.name));
+      stopAt.gotTo(process.reason, view && view.at, view && found.stop.written);
       if (found.view?.at && found.stop.written === null && process.reason.kind === "breakpoint") found.stop.stopped = `it got to ${stopAt.nameOf(found.view.at) ?? hex(found.view.at.address)}`;
-      if (process.reason.kind === "badUse") missing.delete(badKey(process.reason.how));
       if (process.reason.kind === "signal" && MEMORY_SIGNALS.has(process.reason.signal)) isCrashed = true;
       if (process.reason.kind === "entersSystem") missing.delete(callKey(process.reason.call));
       if (view === null || view.ended) {
@@ -171,7 +159,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   if (skipped > 0) last.notes.push(`--if left out ${skipped} stops at the places of --at${unread > 0 ? `. In ${unread} of them, the process does not have the memory that it reads` : ""}`);
   if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
   else if (skipped === 0) for (const text of [...stopAt.missed, ...missing.values()]) last.notes.push(`it did not ${text}`);
-  if (skipped === 0 && isCrashed && badUses.size > 0 && [...badUses].every((use) => missing.has(badKey(use)))) last.notes.push(crashNote(badUses));
+  if (skipped === 0 && isCrashed && stopAt.missedUses.size > 0) last.notes.push(crashNote(stopAt.missedUses));
   last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));
 }
@@ -210,10 +198,6 @@ async function nextStop(open: OpenImage, run: DebugSession, findFile: FindFile, 
   if (view.isBad || kind === "interrupted") stop.threads = await otherThreads(run, view);
   return { view, stop, where };
 }
-
-const badKey = (use: HeapUse) => `bad ${use}`;
-
-const writeKey = (name: string) => `write to ${name}`;
 
 const callKey = (call: number) => `system call ${call}`;
 

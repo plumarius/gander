@@ -1,8 +1,9 @@
-import type { HeapUse } from "../../debugger/index.ts";
+import type { HeapCode, HeapUse, StopReason } from "../../debugger/index.ts";
 import { type Address, hex } from "../../shared/index.ts";
 import { keyOf, type Location } from "../project/linkScope.ts";
 import type { ProcessPlaces } from "../run/processPlaces.ts";
 import type { Process } from "./process.ts";
+import type { Write } from "./watches.ts";
 
 /** One thing that the user wants the program to stop at. `text`: what the user called it. */
 export type StopPoint = { text: string } & (
@@ -49,6 +50,23 @@ export class StopPoints {
     return null;
   }
 
+  /** Gives a process all of them. `findHeap`: finds its `malloc`. The answer is the first one that it cannot have, and it still gets the others. */
+  async put(process: Process, places: ProcessPlaces, findHeap: () => Promise<HeapCode | null>): Promise<{ problem: string } | null> {
+    let problem: string | null = null;
+    await this.putPlaces(process, places);
+    for (const { text: name, at, size } of this.of("write")) {
+      const found = typeof at === "bigint" ? at : places.toProcess(at);
+      if (found === null || !(await process.watches.add({ name, at: found, size }))) problem ??= `this server cannot stop when something writes ${size} bytes at ${name}`;
+    }
+    const uses = new Set(this.of("badUse").map(({ how }) => how));
+    if (uses.size > 0) {
+      const heap = await findHeap();
+      if (heap === null) problem ??= "gander does not find malloc in the program or in its libraries, so it does not know which memory is of a block";
+      else if (!(await process.target.stopAtBadUses(heap, uses))) problem ??= `only the QEMU of gander knows the blocks of malloc, so ${[...uses].map((use) => `bad-${use}`).join(" and ")} does not go with --debug`;
+    }
+    return problem === null ? null : { problem };
+  }
+
   /** Puts the places whose files are in the memory of the process. The others wait. */
   async putPlaces(process: Process, places: ProcessPlaces): Promise<void> {
     for (const at of this.of("place").flatMap(({ at }) => at)) {
@@ -62,16 +80,28 @@ export class StopPoints {
     return this.pointAt(at)?.text ?? null;
   }
 
-  /** A process stopped there. */
-  gotTo(at: Location): void {
-    const point = this.pointAt(at);
-    if (point) this.reached.add(point);
+  /** A process stopped. `at`: where it is. `written`: what it wrote to, when that stopped it. */
+  gotTo(reason: StopReason, at: Location | null, written: Write | null = null): void {
+    const place = at && this.pointAt(at);
+    for (const point of this.all) {
+      if (point === place || (point.kind === "write" && point.text === written?.name) || (point.kind === "badUse" && reason.kind === "badUse" && reason.how === point.how)) this.reached.add(point);
+    }
   }
 
   /** What the program did not do, such as `get to parse`. */
   get missed(): string[] {
-    const missed = this.of("place").filter((point) => !this.reached.has(point) && point.at.some((at) => this.pointAt(at) === point));
-    return missed.map(({ text }) => `get to ${text}`);
+    const missed = <Kind extends StopPoint["kind"]>(kind: Kind) => this.of(kind).filter((point) => !this.reached.has(point));
+    return [...new Set([
+      ...missed("place").filter((point) => point.at.some((at) => this.pointAt(at) === point)).map(({ text }) => `get to ${text}`),
+      ...missed("write").map(({ text }) => `write to ${text}`),
+      ...missed("badUse").map(({ how }) => `${how} next to a block of malloc, or in one that is free`),
+    ])];
+  }
+
+  /** The bad uses of the heap that it has, when the program did none of them. */
+  get missedUses(): ReadonlySet<HeapUse> {
+    const uses = this.of("badUse");
+    return new Set(uses.some((point) => this.reached.has(point)) ? [] : uses.map(({ how }) => how));
   }
 
   /** Two texts can be the same place, and the last one gives it its name. */
