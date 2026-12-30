@@ -41,7 +41,9 @@ A function of a class of C++ that the program calls through the **Class table**.
 and its place there, as in `Shape::virtual_2`.
 
 **Class table**:
-The addresses of the **Virtual functions** of a class, in the order that its base classes have. gander shows it as `vtable for Shape`.
+The addresses of the **Virtual functions** of a class, in the order that its base classes have. gander shows it as `vtable for Shape`,
+and in a program built with MSVC as ``Shape::`vftable'``. A class with many bases has a table for each part of the object: in
+``Square::`vftable'{for `Named'}``, `Named` is the base whose part uses the table.
 
 **Entry**:
 A record of a table that has a name and a function, such as `echo` in the commands of a server. gander finds these tables in the data.

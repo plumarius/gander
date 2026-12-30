@@ -1,7 +1,7 @@
-import { findDataParts, type Image } from "../../loaders/index.ts";
-import { type Address, address } from "../../shared/index.ts";
-import type { Memory } from "../memory.ts";
-import type { PointerIndex } from "../uses/pointerIndex.ts";
+import { findDataParts, type Image } from "../../../loaders/index.ts";
+import { type Address, address } from "../../../shared/index.ts";
+import type { Memory } from "../../memory.ts";
+import type { PointerIndex } from "../../uses/pointerIndex.ts";
 
 /** Where the C++ standard library says that a type has no base, one base, or many. */
 const KINDS = { none: "N10__cxxabiv117__class_type_infoE", one: "N10__cxxabiv120__si_class_type_infoE", many: "N10__cxxabiv121__vmi_class_type_infoE" };

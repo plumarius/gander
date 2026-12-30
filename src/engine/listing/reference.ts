@@ -1,7 +1,7 @@
 import type { Instruction } from "../../decoder/index.ts";
 import type { Import } from "../../loaders/index.ts";
 import { type Address, address, hex } from "../../shared/index.ts";
-import { TABLE_HEADER } from "../classes/readClasses.ts";
+import { TABLE_HEADER } from "../classes/itanium/readClasses.ts";
 import type { Switch } from "../discovery/function.ts";
 import { numberIn, numberReference } from "../discovery/numberReference.ts";
 import type { OpenImage } from "../openImage.ts";
@@ -37,7 +37,7 @@ export function describeAddress(open: OpenImage, to: Address): PlaceReference {
   const imported = open.functions.importInSlot(at) ?? open.functions.importAt(at);
   if (imported) return { kind: "import", import: imported };
   if (open.functions.partOf(at) === at) return { kind: "function", address: at, name: open.names.ofFunction(at) };
-  // Objects point to the first function of the table of their class.
+  // Objects point to the first function of the table of their class. The compiler of Microsoft also gives its name to that place.
   const name = open.names.at(at) ?? tableName(open, address(at - TABLE_HEADER));
   if (name !== null) return { kind: "symbol", address: at, name };
   const text = open.code.isData(at) ? readString(open, at) : null;

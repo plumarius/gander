@@ -26,7 +26,7 @@ export type { Called } from "./inference/called.ts";
 export { conditionText } from "./inference/conditions.ts";
 export { createListing, type ListingRow } from "./listing/listing.ts";
 export { ENDS_OF_LISTING, findRow, orderInListing } from "./listing/rowOrder.ts";
-export type { ClassInfo } from "./classes/readClasses.ts";
+export type { ClassInfo } from "./classes/classInfo.ts";
 export { type Hit, search, searchComments, type SearchResult } from "./search/search.ts";
 export { findStrings, type FoundString, usesOfString } from "./search/strings.ts";
 export { createDataRow, type DataRow, describeData, placeOfRow, sizeOfData } from "./data/dataRows.ts";
