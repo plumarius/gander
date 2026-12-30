@@ -5,7 +5,7 @@ The work is in the [issues](https://github.com/plumarius/gander/issues), in one 
 ## Now
 
 1. [First release](https://github.com/plumarius/gander/milestone/1): install gander with one command, and `gander run` on Linux without Docker. We publish our QEMU, so nobody has to build it.
-2. [Compare two builds of a DLL](https://github.com/plumarius/gander/milestone/2) of Windows: names from PDBs, and the functions with a new feature flag first
+2. [Classes of MSVC](https://github.com/plumarius/gander/issues/20) in `gander classes`, from the names of the PDB
    ([ADR 0023](../adr/0023-formats-systems-and-processors.md)).
 
 [Not now](https://github.com/plumarius/gander/milestone/8): running or debugging programs for Windows, the kernels of Windows and Linux, Mach-O and ARM64.
