@@ -6,7 +6,7 @@ results and what we learned are in [docs/design/benchmark.md](../../docs/design/
 ```sh
 bun tools/benchmark/main.ts prepare <folder> relay 1               # makes two folders, one for each group of tools, and prints them
 bun tools/benchmark/main.ts grade <folder> t001 <transcript.jsonl> # checks the answer and adds a row to results.jsonl
-bun tools/benchmark/main.ts report [<case>...]                     # the table that compares both groups
+bun tools/benchmark/main.ts report [<case>...]                     # one table for each model, that compares both groups
 ```
 
 To run a trial, give an agent only this, and nothing about the case:
@@ -42,7 +42,7 @@ Copy the output of these scripts to `~/.cache/gander/benchmark/built` too, but w
 
 ## To keep the numbers honest
 
-- Both groups get the same question, rules and model. Only the tools change.
+- Both groups get the same question, rules and model. Only the tools change. Do not add the trials of two models.
 - Run at least three trials of each case. One can be luck.
 - Read the rows with something in `suspicious`: they may have broken a rule. The check only looks for words, so most are nothing.
 - For a trial that fails, read its transcript and write the `cause` by hand. It starts with `tools`, `guide`, `agent` or `case`.

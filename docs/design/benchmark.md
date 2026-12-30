@@ -5,11 +5,38 @@ angr). A script checks each answer. How to run it is in [tools/benchmark](../../
 
 ## What we know so far
 
-- **Agents solve almost everything with both groups of tools.** In three rounds, 73 of 80 with gander and 53 of 55 with the usual tools. All 9 failures are in one
+- **Claude Opus 5.6 solves almost everything with both groups of tools.** In three rounds, 73 of 80 with gander and 53 of 55 with the usual tools. All 9 failures are in one
   exercise, `versions`: the one changed function between two builds with other compiler options. There gander has 1 of 8, and the usual tools 2 of 4.
 - **gander is not faster in general.** In the five new exercises of round 3 it was slower in four, and about the same in one.
 - **The fixes work where they were for.** `engine` went from 262 s and 233 commands to 108 s and 31 commands.
 - **A right answer in a long list is not enough.** In round 3, `gander changes` showed the right pair of `versions` in row 28 of 558, and no agent understood it.
+- **A cheaper model separates the exercises better.** Claude Haiku 5.5 solved 3 of 5 in both groups. That is one trial of each, so it says nothing about which tools are better.
+
+### Round 4: a cheaper model
+
+2026-12-29, gander `797c45b`, Claude Haiku 5.5, the five exercises that were new in round 3, one trial of each in each group. No trial was stopped by a safety check.
+
+| Exercise | gander: solved | gander: seconds | usual: solved | usual: seconds |
+|---|---|---|---|---|
+| `rabbithole` | yes | **70** | yes | 116 |
+| `dialtone` | yes | 87 | yes | **76** |
+| `update-windows` | yes | **202** | yes | 319 |
+| `ledger-windows` | no | 275 | no | 118 |
+| `sprint` | no | 975 | no | 2426 |
+
+Later, one more trial of `sprint` with gander `378f78c`, which has a faster `--if`: not solved, in 1029 s. The agent did not use `--if`, so it says nothing about that change.
+
+- **No failed trial gave a wrong answer.** All five said that they did not solve it.
+- **`sprint` is hard when the model does not remember it.** Opus solved it in about 60 s, and its 8 agents knew the exercise. None of the three of Haiku said that it knew it. Each one wrote a
+  copy of the machine in Python that did the same as the program where they compared them, and did not find out what the input means. The one with the usual tools used all the 40 minutes.
+- **`ledger-windows`:** both agents read the old format, at least in part, and stopped soon in the functions of the new one, after 5 and 2 minutes of the 40 that the task gives. Opus solved it in 8 of 8 trials.
+- **The agents of gander used more commands** in the five exercises: 20 against 8 in `rabbithole`, and 32 against 11 in `update-windows`.
+
+#### Why not to trust round 4 too much
+
+- **It is one trial of each exercise.** A difference in seconds, or one more solved, can be luck.
+- We used `dialtone` and `update-windows` to improve gander after round 3, so they are not new for it.
+- The analysis of Ghidra was ready before its trials, as in the other rounds. gander analyzed during the trial.
 
 ### Round 3: the new version, and five new exercises
 
@@ -178,13 +205,21 @@ Fixed after round 3:
 - **`emulate` did not take programs for Windows.** All 8 agents of the Windows exercises wanted to call one function of the `.exe` or the DLL, and wrote a loader in C for it.
   Now `gander emulate new.dll sqlite3_strglob 'text:a*c' text:abbc` runs it.
 
-From rounds 2 and 3, not fixed yet. The first ones cost most:
+Fixed after round 4:
+
+- **`run --at ... --if` was slow.** gander checked the condition at each stop, about 1,100 times per second. Now QEMU checks it, up to 10 million times per second. In `sprint`, a condition
+  at `0x13b0`, where the program arrives 6,191 times, went from 14 s to 0.4 s ([ADR 0028](../adr/0028-check-conditions-inside-qemu.md)).
+- **The end of the time looked like a match of `--if`.** An agent of `sprint` read the registers of a program that ran out of time as if the condition was true. Now the answer says "and not by --at".
+- **`run --read` gave 4096 bytes at most.** An agent needed 16 of them for 64 KB. Now `run --read rdi:0x10000=out.bin` writes up to 16 MiB to a file.
+
+From rounds 2 to 4, not fixed yet. The first ones cost most:
 
 | What | Seen in | Example |
 |---|---|---|
 | Rows of `changes` that say nothing hide the one that matters | `versions`, 4 of 4 | 558 rows, and most of them only show another compiler option. Idea: use the names from tables. To run both functions of a pair was measured, and it is not worth it as an order: see below |
-| Code of the C++ library fills a function | `ledger`, both groups, both rounds | one line for each `std::string::push_back` |
+| Code of the C++ library fills a function | `ledger`, both groups, both rounds, and `ledger-windows` in round 4 | one line for each `std::string::push_back` |
 | A string with one or two letters has no text in a note | `firmware-wifi`, 4 of 4 | `(no name)` in place of `"\\"` |
+| Moves between registers hide the change in one function | `update-windows` in round 4 | `changes` shows about 80 of them around the changed comparison of `instr` |
 | One command for each function | `firmware-page`, 3 of 4, and others | the code of all the own functions of a library, without stubs |
 | Nothing lists the code that several recordings never ran | `versions`, 3 of 4 | the agents joined the JSON of `run --record` with their own scripts |
 | `bad-write` says little about the block | `engine`, `database`, `firmware-page` | who allocated and freed it, with all the callers, and the nearest block |
@@ -223,15 +258,15 @@ each pair: texts of a few letters, small numbers and structs of pointers. It com
 ## Next
 
 1. Fix the first rows of the table, for all programs and not for these exercises.
-2. Repeat `versions`, `dialtone` and `update-windows` with gander, to see if the fixes work.
-3. Harder exercises. All the others are solved by both groups, so they only compare the time.
+2. Repeat `versions`, `dialtone` and `update-windows` with gander and Opus, to see if the fixes work. Round 4 has another model, so it does not say it.
+3. New exercises for both groups. Opus solves almost all of the ones that we have, and we used them to improve gander.
 
 These public exercises are for the end, and nobody should look at them to improve gander: `maze` and `steady_counting` (CSAW), and `lay-z` (Google CTF).
 
 ## For a presentation
 
 - **The question:** can an agent do real reverse engineering in a terminal, without a decompiler?
-- **The honest answer today:** yes, it solved 73 of 80, and with Ghidra and gdb it solved 53 of 55. gander is faster in some exercises and slower in others.
+- **The honest answer today:** yes, Claude Opus 5.6 solved 73 of 80, and with Ghidra and gdb it solved 53 of 55. gander is faster in some exercises and slower in others.
 - **What is hard with every tool:** one changed function between two builds with other compiler options. 9 of 12 trials did not find it.
 - **A good demo:** `script`. A changed Lua, 1.3 MB without symbols, breaks its heap. In 109 s the agent found the comparison at `0x406e83`, and showed the exact limit:
   1536 letters write one byte outside, and 1535 write none.

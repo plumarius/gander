@@ -23,14 +23,23 @@ function cells(rows: readonly Row[]): string[] {
   return [`${finished.filter((row) => row.solved).length}/${finished.length}${stopped ? ` and ${stopped} stopped` : ""}`, minutes(middle("seconds")), thousands(middle("written")), String(middle("commands"))];
 }
 
-export function report(rows: readonly Row[], cases: readonly Case[]): string {
+/** The model that did the trial. When a safety check moved it to another one, the first. */
+const modelOf = (row: Row) => row.models[0] ?? "(no model)";
+
+function table(rows: readonly Row[], cases: readonly Case[]): string {
   const line = (name: string, level: string, own: readonly Row[]) =>
     `| ${[name, level, ...GROUPS.flatMap((tools) => cells(own.filter((row) => row.tools === tools)))].join(" | ")} |`;
   const titles = ["solved", "minutes", "written", "commands"];
+  const rowsOf = (one: Case) => rows.filter((row) => row.case === one.name);
   return [
     `| case | level | ${GROUPS.flatMap((tools) => titles.map((title) => `${tools}: ${title}`)).join(" | ")} |`,
     `|${"---|".repeat(2 + GROUPS.length * titles.length)}`,
-    ...cases.map((one) => line(one.name, String(one.level), rows.filter((row) => row.case === one.name))),
+    ...cases.filter((one) => rowsOf(one).length > 0).map((one) => line(one.name, String(one.level), rowsOf(one))),
     line("all", "", rows),
   ].join("\n");
+}
+
+/** One table for each model, because a mix of two models says nothing about the tools. */
+export function report(rows: readonly Row[], cases: readonly Case[]): string {
+  return [...Map.groupBy(rows, modelOf)].map(([model, own]) => `## ${model}\n\n${table(own, cases)}`).join("\n\n");
 }
