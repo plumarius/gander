@@ -27,7 +27,7 @@ void *gander_open(const char *path, uint32_t access, uint32_t share, uint32_t ho
 		return failed(IN_USE), NO_HANDLE;
 	}
 	if (how == NEW_ALWAYS || how == OLD_OR_NEW) LAST_ERROR = was_there ? WAS_THERE : 0;
-	return gander_add_handle((struct handle){ON_DISK, share, access, number, about.st_ino});
+	return gander_add_handle((struct handle){ON_DISK, share, .access = access, .number = number, .file = about.st_ino});
 }
 
 /* What a program asks for, with the numbers of Windows for many things at once. */
@@ -41,12 +41,14 @@ static uint32_t access_of(uint32_t asked) {
 	return access;
 }
 static void *create(const char *path, uint32_t asked, uint32_t share, uint32_t how, uint32_t flags, void *like) {
-	// To delete it at the end, to go on while it reads, to read whole sectors, and letters that have a case.
-	enum { OTHER_WAYS = 0x04000000 | 0x40000000 | 0x20000000 | 0x01000000, KNOWN_ATTRIBUTES = 0x80 | 0x20, ATTRIBUTES = 0xffff };
+	// To delete it at the end, to read whole sectors, and letters that have a case.
+	enum { LATER = 0x40000000, OTHER_WAYS = 0x04000000 | 0x20000000 | 0x01000000, KNOWN_ATTRIBUTES = 0x80 | 0x20, ATTRIBUTES = 0xffff };
 	int is_new = how != OLD_ONLY && how != OLD_EMPTIED;
 	if (flags & OTHER_WAYS || is_new && (like || flags & ATTRIBUTES & ~KNOWN_ATTRIBUTES)) return gander_unknown();
 	if (how < NEW_ONLY || how > OLD_EMPTIED || share & ~7 || how == OLD_EMPTIED && !(access_of(asked) & WRITES)) return failed(BAD_PARAMETER), NO_HANDLE;
-	return gander_open(path, access_of(asked), share, how);
+	void *made = gander_open(path, access_of(asked), share, how);
+	if (made != NO_HANDLE) gander_handle(made, ON_DISK)->is_later = !!(flags & LATER);
+	return made;
 }
 FUNCTION(void *, CreateFileA)(const char *path, uint32_t access, uint32_t share, void *security, uint32_t how, uint32_t flags, void *like) {
 	return create(gander_checked(path), access, share, how, flags, like);
@@ -62,7 +64,7 @@ enum { TO_THE_END = -1 };
 static struct handle *usable(const void *handle, uint32_t access, const struct place *place) {
 	struct handle *file = gander_handle(handle, TERMINAL | ON_DISK);
 	if (file && !(file->access & access)) return failed(DENIED);
-	if (place && (place->event || file && file->kind == TERMINAL)) return gander_unknown();
+	if (place && (place->event || file && file->kind == TERMINAL) || file && file->is_later) return gander_unknown();
 	if (file) gander_will_use(file, access != READS);
 	return file;
 }
@@ -103,7 +105,7 @@ FUNCTION(int, FlushFileBuffers)(void *handle) {
 static int64_t move(const void *handle, int64_t distance, uint32_t from) {
 	struct handle *file = gander_handle(handle, TERMINAL | ON_DISK);
 	if (!file) return -1;
-	if (file->kind == TERMINAL || from > SEEK_END) return gander_unknown(), -1;
+	if (file->kind == TERMINAL || file->is_later || from > SEEK_END) return gander_unknown(), -1;
 	int64_t at = __syscall(SYS_lseek, file->number, distance, from);
 	return at < 0 ? failed(BEFORE_START), -1 : at;
 }

@@ -3,23 +3,26 @@
  */
 #include "windows_files.h"
 
-struct handle gander_handles[MOST_HANDLES] = {
-	{TERMINAL, SHARES_READING | SHARES_WRITING, READS | WRITES, 0}, {TERMINAL, SHARES_READING | SHARES_WRITING, READS | WRITES, 1}, {TERMINAL, SHARES_READING | SHARES_WRITING, READS | WRITES, 2},
+enum { MOST = 1280 };
+struct handle gander_handles[MOST] = {
+	{TERMINAL, .access = READS | WRITES, .number = 0}, {TERMINAL, .access = READS | WRITES, .number = 1}, {TERMINAL, .access = READS | WRITES, .number = 2},
 };
+int gander_handle_count = 3;
 
 struct handle *gander_handle(const void *handle, unsigned kinds) {
 	uintptr_t at = (uintptr_t)handle - (uintptr_t)HANDLE(0);
 	if (!handle || handle == NO_HANDLE) return failed(BAD_HANDLE);
-	if (at % 4 || at / 4 >= MOST_HANDLES || gander_handles[at / 4].kind == NEVER) return gander_unknown(); // of another thing
+	if (at % 4 || at / 4 >= gander_handle_count) return gander_unknown(); // of another thing
 	return gander_handles[at / 4].kind & kinds ? &gander_handles[at / 4] : failed(BAD_HANDLE);
 }
 /* A number that the program closed comes back as late as it can, so a program that still uses it gets an error. */
 void *gander_add_handle(struct handle made) {
-	static unsigned last = 2;
-	for (int i = 0; i < MOST_HANDLES; i++) {
-		last = (last + 1) % MOST_HANDLES;
+	static int last = 2;
+	for (int i = 0; i < MOST; i++) {
+		last = (last + 1) % MOST;
 		if (gander_handles[last].kind & ~CLOSED) continue;
 		gander_handles[last] = made;
+		if (last >= gander_handle_count) gander_handle_count = last + 1;
 		return HANDLE(last);
 	}
 	return gander_unknown();

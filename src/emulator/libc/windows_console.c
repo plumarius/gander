@@ -47,6 +47,12 @@ FUNCTION(void *, SetUnhandledExceptionFilter)(void *filter) {
 	void *before = last;
 	return last = filter, before;
 }
+/* What a program does with a wrong argument. Here the function always gives its error, as when this handler goes on. */
+FUNCTION(void *, _set_invalid_parameter_handler)(void *handler) {
+	static void *last;
+	void *before = last;
+	return last = handler, before;
+}
 
 /*
  * Letters. The code page of this Windows is UTF-8, which is one that the user of a real one can choose.
@@ -121,6 +127,25 @@ FUNCTION(int, WideCharToMultiByte)(uint32_t page, uint32_t flags, const wide *fr
 	if (!from || !size || size < -1 || room < 0 || other || used_other) return failed(BAD_PARAMETER), 0; // UTF-8 has all the letters
 	const wide *end = from + (size < 0 ? windows_wcslen(from) + 1 : size);
 	CONVERT(from, end, next_of_wide, as_bytes, char, STRICT_BACK)
+}
+
+/* The letters of the locale that a program starts with. gander only knows the ones of ASCII there. */
+FUNCTION(size_t, wcstombs)(char *to, const wide *from, size_t room) {
+	size_t size = 0;
+	for (; !to || size < room; size++) {
+		if (from[size] >= 0x80) return (size_t)gander_unknown();
+		if (to) to[size] = from[size];
+		if (!from[size]) break;
+	}
+	return size;
+}
+
+/* How that locale writes numbers and money: with a point, and nothing else. The names are in the order of the manual. */
+struct numbers { const char *point, *others[9]; char counts[8]; const wide *wide_point, *wide_others[7]; };
+FUNCTION(struct numbers *, localeconv)(void) {
+	static const wide point[] = {'.', 0}, nothing[1];
+	static struct numbers all = {".", {"", "", "", "", "", "", "", "", ""}, {127, 127, 127, 127, 127, 127, 127, 127}, point, {nothing, nothing, nothing, nothing, nothing, nothing, nothing}};
+	return &all;
 }
 
 /* What kind each letter is. musl knows the ones of Unicode. */

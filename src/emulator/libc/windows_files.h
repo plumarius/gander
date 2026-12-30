@@ -19,9 +19,11 @@ enum { SHARES_READING = 1, SHARES_WRITING = 2, SHARES_DELETING = 4 };
 enum { NEW_ONLY = 1, NEW_ALWAYS, OLD_ONLY, OLD_OR_NEW, OLD_EMPTIED };
 #define NO_HANDLE ((void *)-1)
 
-enum { NEVER = 0, CLOSED = 1, TERMINAL = 2, ON_DISK = 4, MAPPING = 8 };
+enum { CLOSED = 1, TERMINAL = 2, ON_DISK = 4, MAPPING = 8 };
 struct handle {
 	uint8_t kind, share;
+	/* It reads and writes while the program goes on. */
+	uint8_t is_later;
 	uint32_t access;
 	/* What the emulator calls it. */
 	int number;
@@ -32,8 +34,9 @@ struct handle {
 /* Numbers that no real address has. The first ones are the input, the output and the errors. */
 #define HANDLE(number) ((void *)(uintptr_t)(0x50 + (number) * 4))
 extern struct handle gander_handles[];
-enum { MOST_HANDLES = 1280 };
-#define EACH_OPEN(each) for (struct handle *each = gander_handles; each < gander_handles + MOST_HANDLES; each++) if (each->kind == ON_DISK)
+/* How many of them the program got at some time. */
+extern int gander_handle_count;
+#define EACH_OPEN(each) for (struct handle *each = gander_handles; each < gander_handles + gander_handle_count; each++) if (each->kind == ON_DISK)
 
 /* `kinds`: the ones that the caller can use. 0: it is another thing, or closed, and the program has the error. */
 struct handle *gander_handle(const void *handle, unsigned kinds);

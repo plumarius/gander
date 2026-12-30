@@ -12,6 +12,9 @@
 #include <strings.h>
 #include <time.h>
 
+/* The errors of the C library, as `errno` has them. */
+enum { BAD_ARGUMENT = 22, TOO_SMALL = 34, STRUNCATE = 80 };
+
 /*
  * Memory. Nothing made the heaps, and all of them are the one of the emulator.
  */
@@ -189,6 +192,19 @@ FUNCTION(int64_t, _time64)(int64_t *to) {
 	return to ? *to = now : now;
 }
 ALSO(time, _time64) ALSO(GetSystemTimePreciseAsFileTime, GetSystemTimeAsFileTime)
+/* The parts of a time in UTC, from 1970 to the year 3000. */
+struct parts { int all[9]; };
+FUNCTION(int, _gmtime64_s)(struct parts *to, const int64_t *from) {
+	enum { LAST_YEAR = 3000 - 1900 };
+	struct tm made;
+	if (to) *to = (struct parts){{-1, -1, -1, -1, -1, -1, -1, -1, -1}};
+	if (!to || !from || *from < 0 || !gmtime_r(from, &made) || made.tm_year > LAST_YEAR) return errno = BAD_ARGUMENT;
+	return *to = (struct parts){{made.tm_sec, made.tm_min, made.tm_hour, made.tm_mday, made.tm_mon, made.tm_year, made.tm_wday, made.tm_yday}}, 0;
+}
+FUNCTION(struct parts *, _gmtime64)(const int64_t *from) {
+	static struct parts made;
+	return windows__gmtime64_s(&made, from) ? 0 : &made;
+}
 /* Nobody else runs, so nothing changes while the program waits. */
 FUNCTION(void, Sleep)(uint32_t milliseconds) {}
 
@@ -226,7 +242,6 @@ FUNCTION(int, IsProcessorFeaturePresent)(uint32_t feature) {
 /*
  * Bytes and texts. Those with `_s` get the size of the memory, and give an error when it is too small.
  */
-enum { BAD_ARGUMENT = 22, TOO_SMALL = 34, STRUNCATE = 80 };
 #define TRUNCATE ((size_t)-1)
 
 FUNCTION(void *, memcpy)(void *to, const void *from, size_t size) { return simulated_memcpy(to, from, size); }

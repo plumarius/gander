@@ -238,7 +238,7 @@ FUNCTION(int64_t, _ftelli64)(void *from) {
 	struct stream *file = stream_of(from);
 	if (file->is_writing) flush(file);
 	int64_t now = windows__telli64(file->number), left = file->end - file->at;
-	if (now < 0 || !file->end) return now;
+	if (now < 0 || !left) return now;
 	if (!is_text(file)) return now >= left ? now - left : (intptr_t)gander_unknown();
 	// Each LF of the buffer has a CR before it in the file. If one had none, Windows computes another number, and the manual does not say which.
 	size_t all = 0, later = 0;

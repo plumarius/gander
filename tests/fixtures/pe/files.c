@@ -204,6 +204,16 @@ EXPORT int read_too_much(const char *path, char *to) {
 	return ReadFile(CreateFileA(path, READ, 1, 0, OLD_ONLY, 0, 0), to, 5000, &done, 0);
 }
 
+/* With FILE_FLAG_OVERLAPPED, only what reads and writes needs to wait. */
+EXPORT int open_for_later(const wide *path) {
+	char letter;
+	unsigned done;
+	void *file = CreateFileW(path, READ, 1, 0, OLD_ONLY, 0x40000000, 0);
+	const char *view = MapViewOfFile(CreateFileMappingW(file, 0, 2, 0, 0, 0), 4, 0, 0, 0);
+	printf("size %u, starts with %c\n", GetFileSize(file, 0), view[0]);
+	return ReadFile(file, &letter, 1, &done, 0);
+}
+
 /* A format with a size that it believes. */
 EXPORT int load_image(const wide *path) {
 	unsigned char head[4], *pixels = malloc(16);

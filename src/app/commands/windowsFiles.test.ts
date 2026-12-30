@@ -115,6 +115,8 @@ emulatorTest("a file can be memory, until something would change both", async ()
   expect(await system("after_view", "one")).toEqual([expect.stringMatching(/^it reads 0x\w+ .*free already$/)]);
   expect(await system("write_view", "one")).toEqual(["it calls the import MapViewOfFile"]);
   expect(await system("write_under_view", "one")).toEqual(["it calls the import WriteFile"]);
+  // With FILE_FLAG_OVERLAPPED too, until the program reads.
+  expect(await emulate(SYSTEM, "open_for_later", wide("a.txt"), "one")).toMatchObject({ stopped: "it calls the import ReadFile", output: "size 3, starts with o\n" });
 }, 180_000);
 
 // A FILETIME counts from 1601 in parts of 100 ns: this one is 2026-01-01, when the clock of the emulator starts.
@@ -231,6 +233,7 @@ emulatorTest("the numbers of the C library and the handles of the system are two
 emulatorTest("a program computes the address of its output, and cannot look inside a FILE", async () => {
   await Bun.write(join(folder, "input"), "hello\r\n");
   expect(await gander("emulate", LIBRARY, "standard", "--stdin", "input").then(linesOf)).toEqual(["output 2", "input hello"]);
+  expect(await library("other_ways", "one")).toEqual(["_open(path, 0): -1, errno 13", "at the end 1, then 0", "before 3, after 4", "_close(number): -1, errno 9"]);
   expect(await library("read_twice", "one")).toEqual(["2 bytes: on", "it only read these: 2"]);
   expect(await library("after_close", "one")).toEqual(["it calls the import fgetc"]);
   expect(await library("look_inside", "one")).toEqual([expect.stringMatching(/^it reads 0x\w+, and it cannot$/)]);
@@ -246,6 +249,13 @@ emulatorTest("each _stat has its own shape", async () => {
     "terminal 0x21b6, number 1",
     '_stat64("none.txt", about): -1, errno 2',
   ]);
+}, 180_000);
+
+emulatorTest("a library finds the date and turns the name of a file into other letters", async () => {
+  const around = (name: string) => gander("emulate", LIBRARY, "around", wide(name)).then(linesOf);
+  expect(await around("ab")).toEqual(["2026-1-1, day 4", "_gmtime64_s(parts, &never): 22, errno 22", "-1 0", "point ., size 3", "2 ab"]); // a Thursday, and EINVAL
+  expect(await around("abcd").then((lines) => lines.at(-1))).toBe("3 abc----"); // without room for the zero
+  expect(await around("\u00e9")).toEqual(["it calls the import wcstombs"]);
 }, 180_000);
 
 emulatorTest("a read stops at the first byte that has no room", async () => {

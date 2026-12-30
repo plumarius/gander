@@ -57,6 +57,10 @@ IMPORT int _fstat32(int number, void *to);
 IMPORT int _fstat32i64(int number, void *to);
 IMPORT int _stat64(const char *path, void *to);
 IMPORT int _wstat64i32(const wide *path, void *to);
+IMPORT int _gmtime64_s(int *to, const long long *from);
+IMPORT int *_gmtime64(const long long *from);
+IMPORT word wcstombs(char *to, const wide *from, word room);
+IMPORT char **localeconv(void);
 IMPORT int *_errno(void);
 IMPORT void *malloc(word size);
 IMPORT void free(void *at);
@@ -251,6 +255,40 @@ EXPORT int read_twice(const char *path) {
 	show(bytes, fread(bytes, 1, 2, file));
 	printf("it only read these: %d\n", _tell(_fileno(file)));
 	return fclose(file);
+}
+
+/* What libraries use next to a file: the date, and its name in other letters. */
+EXPORT int around(const wide *name) {
+	char bytes[8] = "-------";
+	int parts[9];
+	const long long now = 1767225600, never = -1;
+	_gmtime64_s(parts, &now);
+	printf("%d-%d-%d, day %d\n", parts[5] + 1900, parts[4] + 1, parts[3], _gmtime64(&now)[6]);
+	TELL(_gmtime64_s(parts, &never));
+	printf("%d %d\n", parts[0], !!_gmtime64(&never));
+	printf("point %s, size %llu\n", *localeconv(), wcstombs(0, L"abc", 0));
+	return printf("%llu %s\n", wcstombs(bytes, name, 3), bytes);
+}
+
+/* A file only for this program, and a stream on top of a number. */
+EXPORT int other_ways(const char *path) {
+	FILE *file = _fsopen(path, "rb", 0x10); // _SH_DENYRW
+	TELL(_open(path, 0));
+	while (fgetc(file) >= 0) {}
+	printf("at the end %d, ", !!feof(file));
+	clearerr(file);
+	printf("then %d\n", !!feof(file));
+	fclose(file);
+	int number = _open(path, 2 | BINARY);
+	file = _fdopen(number, "r+b");
+	fseek(file, 0, FROM_END);
+	fputs("!", file);
+	printf("before %d, ", _filelength(number));
+	fflush(file);
+	printf("after %d\n", _filelength(number));
+	fclose(file);
+	TELL(_close(number));
+	return 0;
 }
 
 EXPORT int load_image(const char *path) {
