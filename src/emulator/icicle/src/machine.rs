@@ -115,6 +115,7 @@ impl Machine {
 
     pub fn set_linux_from(&mut self, at: u64) {
         self.program.rules.linux_from = at;
+        self.program.world.files.use_windows_paths();
     }
 
     pub fn set_input(&mut self, input: Vec<u8>) {

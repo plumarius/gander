@@ -12,6 +12,7 @@ mod memory;
 mod opened;
 mod packet;
 mod path_calls;
+mod paths;
 mod program;
 mod refusal;
 mod registers;

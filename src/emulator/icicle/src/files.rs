@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, rc::Rc};
 use crate::{
     memory::{Fault, add_moved},
     opened::{Kind, Opened, READS_AND_WRITES},
+    paths::Paths,
     refusal::{BAD_ARGUMENT, BAD_DESCRIPTOR, NOT_FOUND, Refusal, Result, TOO_MANY_OPEN},
 };
 
@@ -45,7 +46,8 @@ struct Contents {
 
 #[derive(Clone)]
 struct All {
-    /// By their paths from `/`. gander knows nothing about any other path.
+    paths: Paths,
+    /// By their paths from the first folder. gander knows nothing about any other path.
     names: BTreeMap<Vec<u8>, Name>,
     /// Apart from the names, because a file without a name lives while it is open.
     contents: BTreeMap<u64, Contents>,
@@ -66,7 +68,8 @@ impl Default for Files {
     fn default() -> Self {
         let terminal = |kind| Opened { kind, position: 0, flags: READS_AND_WRITES };
         Self(Rc::new(All {
-            names: BTreeMap::from([(normal(TIME_ZONE), Name { text: TIME_ZONE.into(), file: None })]),
+            paths: Paths::Linux,
+            names: BTreeMap::from([(Paths::Linux.normal(TIME_ZONE), Name { text: TIME_ZONE.into(), file: None })]),
             contents: BTreeMap::new(),
             opened: BTreeMap::from([(0, terminal(Kind::Input)), (1, terminal(Kind::Output)), (2, terminal(Kind::Output))]),
             descriptors: (0..3).map(|number| (number, Some(Descriptor { opened: number, closes_on_exec: false }))).collect(),
@@ -77,9 +80,16 @@ impl Default for Files {
 }
 
 impl Files {
+    /// The program is for Windows, which finds a file in its own way. This is for before it has any file.
+    pub fn use_windows_paths(&mut self) {
+        let all = Rc::make_mut(&mut self.0);
+        all.paths = Paths::Windows;
+        all.names.clear();
+    }
+
     /// The file that a path has. Unknown: only the user knows if there is one.
     pub fn find(&self, path: &[u8]) -> Result<u64> {
-        self.0.names.get(&normal(path)).ok_or(Refusal::Unknown)?.file.ok_or(NOT_FOUND)
+        self.0.names.get(&self.0.paths.normal(path)).ok_or(Refusal::Unknown)?.file.ok_or(NOT_FOUND)
     }
 
     /// Puts a file of the user at a path.
@@ -96,22 +106,22 @@ impl Files {
         let all = Rc::make_mut(&mut self.0);
         all.last += 1;
         all.contents.insert(all.last, contents);
-        all.names.insert(normal(path), Name { text: path.into(), file: Some(all.last) });
+        all.names.insert(all.paths.normal(path), Name { text: path.into(), file: Some(all.last) });
         all.last
     }
 
     /// What is open there keeps its file.
     pub fn remove(&mut self, path: &[u8]) {
         let all = Rc::make_mut(&mut self.0);
-        all.names.insert(normal(path), Name { text: path.into(), file: None });
+        all.names.insert(all.paths.normal(path), Name { text: path.into(), file: None });
         all.forget_unused();
     }
 
     pub fn rename(&mut self, from: &[u8], to: &[u8]) -> Result<()> {
         let file = self.find(from)?;
-        if normal(from) != normal(to) {
+        if self.0.paths.normal(from) != self.0.paths.normal(to) {
             let all = Rc::make_mut(&mut self.0);
-            all.names.insert(normal(to), Name { text: to.into(), file: Some(file) });
+            all.names.insert(all.paths.normal(to), Name { text: to.into(), file: Some(file) });
             all.contents.get_mut(&file).expect("the name has a file").is_written = true;
             self.remove(from);
         }
@@ -265,17 +275,4 @@ impl All {
         opened.retain(|number, _| descriptors.values().flatten().any(|descriptor| descriptor.opened == *number));
         contents.retain(|file, _| names.values().any(|name| name.file == Some(*file)) || opened.values().any(|opened| opened.kind == Kind::File(*file)));
     }
-}
-
-/// The path from `/`, which is also the folder of the program, without its first `/`. So `./a.txt` and `/b//../a.txt` are the same.
-fn normal(path: &[u8]) -> Vec<u8> {
-    let mut parts: Vec<&[u8]> = vec![];
-    for part in path.split(|byte| *byte == b'/') {
-        match part {
-            b"" | b"." => {}
-            b".." => drop(parts.pop()),
-            _ => parts.push(part),
-        }
-    }
-    parts.join(&b'/')
 }
