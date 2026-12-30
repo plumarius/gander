@@ -291,6 +291,24 @@ EXPORT int other_ways(const char *path) {
 	return 0;
 }
 
+/* Errors that a program can miss. */
+EXPORT int go_on(const char *path) {
+	char line[32];
+	const word huge = 1ull << 33;
+	FILE *file = fopen(path, "r"), *screen = (FILE *)(__iob_func() + 48);
+	TELL(fprintf(file, "one %d", 1));
+	TELL(fread(line, huge, huge, file));
+	TELL(fwrite(line, huge, huge, file));
+	printf("the last line: %s\n", fgets(line, sizeof line, file));
+	fprintf(_fdopen(1, "a"), "added\n");
+	setvbuf(screen, 0, 0x40, 1024);
+	return printf("seen\n");
+}
+EXPORT int copy_all(void) {
+	while (_dup(1) >= 0) {}
+	return -1;
+}
+
 EXPORT int load_image(const char *path) {
 	unsigned char head[4], *pixels = malloc(16);
 	FILE *file = fopen(path, "rb");

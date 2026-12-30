@@ -27,7 +27,7 @@ export const emulateCommands: Record<string, RunCommand> = {
         await emulation.run(options.seconds ?? USUAL_SECONDS);
         const { changes, notes, ...report } = await describeEmulation(opened, entry.address, emulation);
         const { emulator } = emulation.target;
-        const written = (await emulator.writtenFiles()).map((file) => new Item({ ...file }, `${file.path} (${file.size} ${file.size === 1 ? "byte" : "bytes"})`));
+        const written = (await emulator.writtenFiles()).map((file) => new Item(file, `${file.path} (${file.size} ${file.size === 1 ? "byte" : "bytes"})`));
         const saved = await saveFiles(wanted, (path) => emulator.readFile(path));
         const note = [noteOf(start, emulation, name!), await noteOfFile(opened, emulation), ...notes, ...saved].filter((note) => note !== null);
         return {

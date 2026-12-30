@@ -5,7 +5,6 @@ typedef unsigned short wide;
 #define EXPORT __declspec(dllexport)
 struct place { word error, done; unsigned low, high; void *event; };
 IMPORT void *CreateFileW(const wide *path, unsigned access, unsigned share, void *security, unsigned how, unsigned flags, void *like);
-IMPORT void *CreateFileA(const char *path, unsigned access, unsigned share, void *security, unsigned how, unsigned flags, void *like);
 IMPORT int ReadFile(void *file, void *to, unsigned size, unsigned *done, struct place *place);
 IMPORT int WriteFile(void *file, const void *from, unsigned size, unsigned *done, struct place *place);
 IMPORT int CloseHandle(void *handle);
@@ -14,7 +13,6 @@ IMPORT void *GetCurrentProcess(void);
 IMPORT void *GetStdHandle(unsigned which);
 IMPORT unsigned GetFileType(void *file);
 IMPORT unsigned GetFileSize(void *file, unsigned *high);
-IMPORT int GetFileSizeEx(void *file, long long *size);
 IMPORT unsigned SetFilePointer(void *file, int distance, int *high, unsigned from);
 IMPORT int SetFilePointerEx(void *file, long long distance, long long *to, unsigned from);
 IMPORT int SetEndOfFile(void *file);
@@ -30,6 +28,7 @@ IMPORT int MoveFileExW(const wide *from, const wide *to, unsigned flags);
 IMPORT void *CreateFileMappingW(void *file, void *security, unsigned protection, unsigned high, unsigned low, const wide *name);
 IMPORT void *MapViewOfFile(void *mapping, unsigned access, unsigned high, unsigned low, word size);
 IMPORT int UnmapViewOfFile(const void *at);
+IMPORT int VirtualProtect(void *at, word size, unsigned access, unsigned *before);
 IMPORT word VirtualQuery(const void *at, void *to, word size);
 IMPORT unsigned GetFullPathNameW(const wide *path, unsigned room, wide *to, wide **name);
 IMPORT unsigned GetFullPathNameA(const char *path, unsigned room, char *to, char **name);
@@ -108,11 +107,11 @@ EXPORT int share(const wide *path) {
 	// Both have one position.
 	DuplicateHandle(GetCurrentProcess(), file, GetCurrentProcess(), &copy, 0, 0, 2);
 	SetFilePointer(file, 1, 0, 0);
+	struct place place = {.low = 0x40000000};
+	TELL(LockFileEx(file, 3, 0, 1, 0, &place));
 	CloseHandle(file);
 	ReadFile(copy, &letter, 1, &done, 0);
 	printf("copy reads %c\n", letter);
-	struct place place = {.low = 0x40000000};
-	TELL(LockFileEx(copy, 3, 0, 1, 0, &place));
 	TELL(UnlockFileEx(copy, 0, 2, 0, &place));
 	TELL(UnlockFileEx(copy, 0, 1, 0, &place));
 	return CloseHandle(copy);
@@ -130,8 +129,12 @@ EXPORT int map(const wide *path) {
 	printf("%.5s, type 0x%x, access %u\n", view, about.type, about.access);
 	TELL(UnmapViewOfFile(view));
 	TELL(UnmapViewOfFile(view));
+	SetLastError(183);
 	mapping = CreateFileMappingW(NOTHING, 0, 4, 0, 0x2000, 0);
+	printf("a new one, error %u. ", GetLastError());
 	char *memory = MapViewOfFile(mapping, 2, 0, 0, 0);
+	VirtualQuery(memory, &about, sizeof about);
+	printf("access %u, first %u\n", about.access, about.first);
 	memory[0x1fff] = 'z';
 	UnmapViewOfFile(memory);
 	memory = MapViewOfFile(mapping, 4, 0, 0, 0);
@@ -151,6 +154,22 @@ EXPORT int write_under_view(const wide *path) {
 	void *file = OPEN(path, READ | WRITE, 0, OLD_ONLY);
 	MapViewOfFile(CreateFileMappingW(file, 0, 2, 0, 0, 0), 4, 0, 0, 0);
 	return WriteFile(file, "x", 1, &done, 0);
+}
+
+static void *view_of(const wide *path) {
+	void *file = OPEN(path, READ, 7, OLD_ONLY), *view = MapViewOfFile(CreateFileMappingW(file, 0, 2, 0, 0, 0), 4, 0, 0, 0);
+	return CloseHandle(file), view;
+}
+EXPORT int delete_under_view(const wide *path) { return view_of(path) ? DeleteFileW(path) : -1; }
+EXPORT int protect_view(const wide *path) {
+	unsigned before;
+	return VirtualProtect(view_of(path), 1, 4, &before);
+}
+/* A handle that only asks about the file forbids nothing. */
+EXPORT int delete_asked(const wide *path) { return OPEN(path, 0, 0, OLD_ONLY) == NOTHING ? -1 : DeleteFileW(path); }
+EXPORT int replace_open(const wide *path) {
+	CloseHandle(OPEN(L"new.txt", WRITE, 0, NEW_ALWAYS));
+	return OPEN(path, READ, 1, OLD_ONLY) == NOTHING ? -1 : MoveFileExW(L"new.txt", path, 1);
 }
 
 EXPORT int describe(const wide *path) {
@@ -182,10 +201,10 @@ EXPORT int move(const wide *path) {
 }
 
 EXPORT int names(void) {
-	static const char *const paths[] = {"a.txt", "..\\data//./Foto.png", "c:\\x\\..\\y\\", "\\z", "C:q"};
+	static const char *const paths[] = {"a.txt", "..\\data//./Foto.png", "c:\\x\\..\\y\\", "\\z", "C:q", "x\\y\\..", "a\\.", ".."};
 	char text[64], *name;
 	wide letters[64], *last;
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 8; i++) {
 		unsigned size = GetFullPathNameA(paths[i], sizeof text, text, &name);
 		printf("%s: %u, %s, %s\n", paths[i], size, text, name);
 	}
@@ -196,12 +215,6 @@ EXPORT int names(void) {
 	printf("%u %s\n", GetCurrentDirectoryA(4, text), text);
 	printf("%u %ls\n", GetTempPathW(64, letters), letters);
 	return 0;
-}
-
-EXPORT int open_as(const char *path, unsigned how, unsigned flags) { return CreateFileA(path, READ, 1, 0, how, flags, 0) == NOTHING ? -(int)GetLastError() : 1; }
-EXPORT int read_too_much(const char *path, char *to) {
-	unsigned done;
-	return ReadFile(CreateFileA(path, READ, 1, 0, OLD_ONLY, 0, 0), to, 5000, &done, 0);
 }
 
 /* With FILE_FLAG_OVERLAPPED, only what reads and writes needs to wait. */

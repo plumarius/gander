@@ -60,16 +60,20 @@ static int tell_about(const char *path, int level, struct about *to) {
 FUNCTION(int, GetFileAttributesExA)(const char *path, int level, struct about *to) { return tell_about(gander_checked(path), level, to); }
 FUNCTION(int, GetFileAttributesExW)(const wide *path, int level, struct about *to) { char bytes[LONGEST_PATH]; return gander_as_bytes(bytes, path), tell_about(bytes, level, to); }
 
-/* An open file keeps its name, unless all that opened it let others delete it. What happens then depends on the version of Windows. */
+/* An open file keeps its name, unless all that opened it let others delete it, or only ask about it. What happens then depends on the version of Windows. */
 static int is_free(const char *path) {
 	struct stat about;
-	int has_open = 0;
+	int has_open = gander_is_mapped(0);
 	EACH_OPEN(file) has_open = 1;
 	if (!has_open) return 1; // without this, one more call would need to know if the file is there
 	if (__syscall(SYS_stat, path, &about)) return 1;
 	if (gander_is_mapped(about.st_ino)) gander_unknown();
-	EACH_OPEN(file) if (file->file == about.st_ino) return file->share & SHARES_DELETING ? gander_unknown(), 0 : (failed(IN_USE), 0);
-	return 1;
+	has_open = 0;
+	EACH_OPEN(file) if (file->file == about.st_ino) {
+		if (file->access && !(file->share & SHARES_DELETING)) return failed(IN_USE), 0;
+		has_open = 1;
+	}
+	return !has_open || (gander_unknown(), 0);
 }
 WITH_PATH(int, DeleteFile, delete, return is_free(path) && gander_told(__syscall(SYS_unlink, path)) >= 0;)
 
@@ -77,7 +81,8 @@ static int move(const char *from, const char *to, uint32_t flags) {
 	enum { REPLACES = 1, COPIES = 2, WAITS = 8 };
 	struct stat old, new;
 	if (flags & ~(REPLACES | COPIES | WAITS)) return gander_unknown(), 0;
-	if (!is_free(from) || flags & REPLACES && !is_free(to)) return 0;
+	if (!is_free(from)) return 0;
+	if (flags & REPLACES && !is_free(to)) return gander_unknown(), 0; // the manual does not say the error
 	// The same file can get its own name in other letters.
 	if (!(flags & REPLACES)) {
 		if (!gander_describe(from, &old)) return 0;
@@ -103,15 +108,17 @@ static void complete(char to[LONGEST_PATH], const char *path) {
 	char *start = to + 3, *end = start;
 	while (*part) {
 		size_t size = strcspn(part, "\\/");
+		int is_up = size == 2 && !strncmp(part, "..", 2), is_here = size == 1 && *part == '.';
 		if (is_device(part, size)) gander_unknown();
-		if (size == 2 && !strncmp(part, "..", 2)) {
+		if (is_up) {
 			if (end > start) end--;
 			while (end > start && end[-1] != '\\') end--;
-		} else if (size && !(size == 1 && *part == '.')) {
+		} else if (size && !is_here) {
 			if (strchr(". ", part[size - 1])) gander_unknown();
 			memcpy(end, part, size), end += size;
 			if (part[size]) *end++ = '\\';
 		}
+		if ((is_up || is_here) && !part[size] && end > start) end--; // no bar after the last folder
 		part += size + !!part[size];
 	}
 	*end = 0;

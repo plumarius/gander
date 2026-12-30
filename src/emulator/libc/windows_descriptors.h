@@ -30,4 +30,5 @@ FUNCTION(int, _isatty)(int number);
 
 /* What the program has as a FILE, where there is no memory. Some programs compute it: this is how far the next one is in msvcrt.dll. */
 #define STREAM(number) ((void *)(0x7f4100000000 + (number) * 48))
-void gander_put(void *file, const char *text, size_t size);
+/* 0: it is not all there. */
+int gander_put(void *file, const char *text, size_t size);

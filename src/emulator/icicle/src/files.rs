@@ -223,7 +223,7 @@ impl Files {
 
     /// Writes over what is there, and makes the file longer when it needs it.
     pub fn write(&mut self, file: u64, at: u64, bytes: &[u8]) -> Result<()> {
-        let end = at.saturating_add(bytes.len() as u64);
+        let end = at + bytes.len() as u64;
         if end > self.bytes(file).len() as u64 {
             self.resize(file, end)?;
         }

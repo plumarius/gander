@@ -179,9 +179,9 @@ impl Machine {
         &self.program.world.files
     }
 
-    /// The path of the system call that stopped the program, when only the user knows if there is such a file.
+    /// After a system call that stopped the program: its path, when only the user knows if there is such a file.
     pub fn unknown_path(&mut self) -> Option<Vec<u8>> {
-        if self.last_stop.reason == Reason::SystemCall { self.program.unknown_path() } else { None }
+        self.program.unknown_path()
     }
 
     /// The last call to a function that runs in the place of another one, and that did not return yet.

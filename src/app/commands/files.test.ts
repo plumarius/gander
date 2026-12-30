@@ -102,7 +102,7 @@ emulatorTest("a file that is not here is no bug, and there is only one input", a
   const program = join(FILES, "files");
   const { places, unfinished } = await gander("fuzz", program, "count_lines", "text", "--seconds", "0.5");
   expect({ places, unfinished }).toEqual({ places: null, unfinished: [expect.objectContaining({ stopped: expect.stringMatching(/^fopen calls open\(/) })] });
-  for (const args of [["text:a"], ["input", "--file", "a=input"], ["text:a", "--file", "a=input", "--file", "b=input"]]) {
+  for (const args of [["input", "--file", "a=input"], ["text:a", "--file", "a=input", "--file", "b=input"]]) {
     expect((await gander("fuzz", program, "count_lines", ...args)).error).toMatch(/one argument has to be input, or text.* Or one file, such as --file photo\.png=input/);
   }
 }, 180_000);

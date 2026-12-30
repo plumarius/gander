@@ -16,7 +16,8 @@ struct mapping {
 	char *memory;
 };
 static struct mapping mappings[64];
-static struct view { char *start; size_t size; struct mapping *of; } views[64];
+/* `access`: what the program can do with it, in the numbers of a mapping. */
+static struct view { char *start; size_t size; struct mapping *of; uint32_t access; } views[64];
 #define EACH(type, each, all) for (struct type *each = all; each < all + 64; each++)
 
 void gander_share(struct mapping *mapping) { mapping->users++; }
@@ -27,17 +28,18 @@ void gander_release(struct mapping *mapping) {
 }
 /* The view would show what changes in the file, and a file with a mapping cannot get smaller. */
 int gander_is_mapped(uint64_t file) {
-	EACH(mapping, each, mappings) if (each->users && each->file == file) return 1;
+	EACH(mapping, each, mappings) if (each->users && each->file && (!file || each->file == file)) return 1;
 	return 0;
 }
 static struct view *view_with(const void *at) {
 	EACH(view, each, views) if ((char *)at >= each->start && (char *)at < each->start + each->size) return each;
 	return 0;
 }
-char *gander_view_with(const void *at) {
+char *gander_view_with(const void *at, uint32_t *access) {
 	struct view *view = view_with(at);
-	if (view && view->of->protection == WRITE_COPY) gander_unknown(); // each page says if the program wrote to it
-	return view ? view->start : 0;
+	if (!view) return 0;
+	if (view->access == WRITE_COPY) gander_unknown(); // each page says if the program wrote to it
+	return *access = view->access, view->start;
 }
 
 /* What the file has to be for the mapping. 0: the program has the error. */
@@ -67,6 +69,7 @@ FUNCTION(void *, CreateFileMappingW)(void *handle, void *security, uint32_t prot
 		if (made.memory == MAP_FAILED) return failed(NO_PLACE);
 	} else if (!prepare(&made, gander_handle(handle, ON_DISK))) return 0;
 	*to = made;
+	LAST_ERROR = 0; // it was not there before
 	return gander_add_handle((struct handle){MAPPING, .mapping = to});
 }
 ALSO(CreateFileMappingA, CreateFileMappingW)
@@ -95,7 +98,7 @@ FUNCTION(void *, MapViewOfFileEx)(void *handle, uint32_t access, uint32_t high, 
 	else mprotect(start, size, writes ? PROT_READ | PROT_WRITE : PROT_READ);
 	if (start == MAP_FAILED) return failed(NO_PLACE);
 	gander_share(mapping);
-	*view = (struct view){start, size, mapping};
+	*view = (struct view){start, size, mapping, copies ? WRITE_COPY : writes ? READ_WRITE : READ_ONLY};
 	return start;
 }
 FUNCTION(void *, MapViewOfFile)(void *handle, uint32_t access, uint32_t high, uint32_t low, size_t size) { return windows_MapViewOfFileEx(handle, access, high, low, size, 0); }

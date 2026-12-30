@@ -20,7 +20,7 @@ void *gander_add_handle(struct handle made) {
 	static int last = 2;
 	for (int i = 0; i < MOST; i++) {
 		last = (last + 1) % MOST;
-		if (gander_handles[last].kind & ~CLOSED) continue;
+		if (gander_handles[last].kind) continue;
 		gander_handles[last] = made;
 		if (last >= gander_handle_count) gander_handle_count = last + 1;
 		return HANDLE(last);
@@ -43,7 +43,7 @@ FUNCTION(int, CloseHandle)(void *handle) {
 	if (!closed) return 0;
 	if (closed->kind == MAPPING) gander_release(closed->mapping);
 	else gander_forget_locks(closed), __syscall(SYS_close, closed->number);
-	return closed->kind = CLOSED, 1;
+	return closed->kind = 0, 1;
 }
 FUNCTION(int, DuplicateHandle)(void *from, void *handle, void *into, void **to, uint32_t access, int is_inherited, uint32_t options) {
 	enum { CLOSES = 1, SAME = 2 };

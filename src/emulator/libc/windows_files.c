@@ -9,6 +9,7 @@ static int forbids(uint32_t own_access, uint32_t share, uint32_t access) {
 	return own_access && (access & READS && !(share & SHARES_READING) || access & (WRITES | APPENDS) && !(share & SHARES_WRITING) || access & DELETES && !(share & SHARES_DELETING));
 }
 void *gander_open(const char *path, uint32_t access, uint32_t share, uint32_t how) {
+	static uint32_t openings;
 	int writes = access & (WRITES | APPENDS), flags = !writes ? O_RDONLY : access & READS ? O_RDWR : O_WRONLY, was_there = 0;
 	if (writes == APPENDS) flags |= O_APPEND;
 	if (how == NEW_ONLY) flags |= O_CREAT | O_EXCL;
@@ -27,7 +28,7 @@ void *gander_open(const char *path, uint32_t access, uint32_t share, uint32_t ho
 		return failed(IN_USE), NO_HANDLE;
 	}
 	if (how == NEW_ALWAYS || how == OLD_OR_NEW) LAST_ERROR = was_there ? WAS_THERE : 0;
-	return gander_add_handle((struct handle){ON_DISK, share, .access = access, .number = number, .file = about.st_ino});
+	return gander_add_handle((struct handle){ON_DISK, share, .access = access, .number = number, .file = about.st_ino, .opening = ++openings});
 }
 
 /* What a program asks for, with the numbers of Windows for many things at once. */
@@ -63,9 +64,10 @@ struct place { uint64_t error, done, offset; void *event; };
 enum { TO_THE_END = -1 };
 static struct handle *usable(const void *handle, uint32_t access, const struct place *place) {
 	struct handle *file = gander_handle(handle, TERMINAL | ON_DISK);
-	if (file && !(file->access & access)) return failed(DENIED);
-	if (place && (place->event || file && file->kind == TERMINAL) || file && file->is_later) return gander_unknown();
-	if (file) gander_will_use(file, access != READS);
+	if (!file) return 0;
+	if (!(file->access & access)) return failed(DENIED);
+	if (place && (place->event || file->kind == TERMINAL) || file->is_later) return gander_unknown();
+	gander_will_use(file, access != READS);
 	return file;
 }
 static void finish(const struct handle *file, struct place *place, uint64_t offset, uint64_t done) {
@@ -148,7 +150,7 @@ FUNCTION(int, SetEndOfFile)(void *handle) {
 /*
  * Locks of a part of a file. There is one process, so a lock only matters for the other handles of the same file. It stops where one would.
  */
-static struct lock { const struct handle *owner; uint64_t from, size; int is_shared; } locks[64];
+static struct lock { uint32_t opening; uint64_t file, from, size; int is_shared; } locks[64];
 #define EACH_LOCK(each) for (struct lock *each = locks; each < locks + 64; each++)
 void gander_will_change(uint64_t file) {
 	if (gander_is_mapped(file)) gander_unknown(); // the memory would change too
@@ -156,25 +158,28 @@ void gander_will_change(uint64_t file) {
 void gander_will_use(const struct handle *file, int is_writing) {
 	if (file->kind != ON_DISK) return;
 	if (is_writing) gander_will_change(file->file);
-	EACH_LOCK(lock) if (lock->owner && lock->owner->file == file->file && (is_writing ? lock->is_shared || lock->owner != file : !lock->is_shared && lock->owner != file)) gander_unknown();
+	EACH_LOCK(lock) if (lock->opening && lock->file == file->file && (is_writing ? lock->is_shared || lock->opening != file->opening : !lock->is_shared && lock->opening != file->opening)) gander_unknown();
 }
-void gander_forget_locks(const struct handle *file) { EACH_LOCK(lock) if (lock->owner == file) lock->owner = 0; }
+void gander_forget_locks(const struct handle *file) {
+	EACH_OPEN(other) if (other != file && other->opening == file->opening) return;
+	EACH_LOCK(lock) if (lock->opening == file->opening) lock->opening = 0;
+}
 FUNCTION(int, LockFileEx)(void *handle, uint32_t how, uint32_t reserved, uint32_t low, uint32_t high, struct place *place) {
 	enum { ALONE = 2 };
 	struct handle *file = gander_handle(handle, ON_DISK);
-	struct lock made = {file, place->offset, (uint64_t)high << 32 | low, !(how & ALONE)}, *empty = 0;
 	if (!file) return 0;
+	struct lock made = {file->opening, file->file, place->offset, (uint64_t)high << 32 | low, !(how & ALONE)}, *empty = 0;
 	if (place->event || !(file->access & (READS | WRITES))) return gander_unknown(), 0;
 	EACH_LOCK(lock) {
-		if (!lock->owner) empty = lock;
-		else if (lock->owner->file == file->file && lock->from < made.from + made.size && made.from < lock->from + lock->size && !(lock->is_shared && made.is_shared)) gander_unknown();
+		if (!lock->opening) empty = lock;
+		else if (lock->file == file->file && lock->from < made.from + made.size && made.from < lock->from + lock->size && !(lock->is_shared && made.is_shared)) gander_unknown();
 	}
 	return empty ? *empty = made, 1 : (gander_unknown(), 0);
 }
 FUNCTION(int, UnlockFileEx)(void *handle, uint32_t reserved, uint32_t low, uint32_t high, struct place *place) {
 	struct handle *file = gander_handle(handle, ON_DISK);
 	if (!file) return 0;
-	EACH_LOCK(lock) if (lock->owner == file && lock->from == place->offset && lock->size == ((uint64_t)high << 32 | low)) return lock->owner = 0, 1;
+	EACH_LOCK(lock) if (lock->opening == file->opening && lock->from == place->offset && lock->size == ((uint64_t)high << 32 | low)) return lock->opening = 0, 1;
 	return failed(NOT_LOCKED), 0;
 }
 FUNCTION(int, LockFile)(void *handle, uint32_t low, uint32_t high, uint32_t size, uint32_t more) {

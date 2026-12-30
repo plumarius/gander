@@ -57,7 +57,8 @@ FUNCTION(void *, VirtualAlloc)(void *at, size_t size, uint32_t how, uint32_t acc
 }
 FUNCTION(int, VirtualFree)(void *at, size_t size, uint32_t how) {
 	struct memory found;
-	if (gander_view_with(at)) return gander_unknown(), 0; // it has functions of its own
+	uint32_t view_access;
+	if (gander_view_with(at, &view_access)) return gander_unknown(), 0; // it has functions of its own
 	if (how != RELEASE && how != DECOMMIT || how == RELEASE && size) return failed(BAD_PARAMETER), 0;
 	if (!gander_memory_at(at, &found) || how == RELEASE && found.origin != at) return failed(BAD_ADDRESS), 0;
 	char *start = PAGE_OF(at), *end = size ? END_OF_PAGES((char *)at + size) : 0;
@@ -70,10 +71,12 @@ FUNCTION(int, VirtualFree)(void *at, size_t size, uint32_t how) {
 }
 FUNCTION(int, VirtualProtect)(void *at, size_t size, uint32_t access, uint32_t *before) {
 	struct memory found;
+	uint32_t view_access;
 	int bits = bits_of(access);
 	char *start = PAGE_OF(at), *end = END_OF_PAGES((char *)at + size);
 	if (bits < 0) return failed(BAD_PARAMETER), 0;
 	if (!before) return failed(NO_POINTER), 0;
+	if (gander_view_with(at, &view_access) && bits & ~bits_of(view_access)) return gander_unknown(), 0; // the manual does not say the error
 	if (!is_committed(start, end) || !gander_memory_at(start, &found) || mprotect(start, end - start, bits)) return failed(BAD_ADDRESS), 0;
 	return *before = access_of(found.bits), 1;
 }
@@ -82,14 +85,15 @@ struct region { void *start, *origin; uint32_t first_access; uint16_t part; size
 FUNCTION(size_t, VirtualQuery)(const void *at, struct region *to, size_t size) {
 	enum { OF_IMAGE = 0x1000000, OF_MAPPING = 0x40000, OF_PROGRAM = 0x20000 };
 	struct memory found;
+	uint32_t view_access;
 	if (size < sizeof *to) return failed(BAD_LENGTH), 0;
 	if ((uintptr_t)at >= END) return failed(BAD_PARAMETER), 0;
-	char *start = PAGE_OF(at), *image = gander_image_with(at), *view = gander_view_with(at);
+	char *start = PAGE_OF(at), *image = gander_image_with(at), *view = gander_view_with(at, &view_access);
 	int is_there = gander_memory_at(at, &found);
 	*to = (struct region){.start = start, .size = END_OF_PAGES(found.end) - start, .state = FREE, .access = NO_ACCESS};
 	if (is_there) {
 		to->origin = image ? image : view ? view : found.origin;
-		to->first_access = image ? COPY_OF_ALL : access_of(found.first_bits);
+		to->first_access = image ? COPY_OF_ALL : view ? view_access : access_of(found.first_bits);
 		to->state = found.bits == ONLY_ADDRESSES ? RESERVE : COMMIT;
 		to->access = found.bits == ONLY_ADDRESSES ? 0 : access_of(found.bits);
 		to->type = image ? OF_IMAGE : view ? OF_MAPPING : OF_PROGRAM;

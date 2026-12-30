@@ -17,12 +17,7 @@ export async function readGiven(text: string): Promise<{ path: string; bytes: Ui
   const [, path, file] = /^([^=\n]+)=(.+)$/s.exec(text) ?? [];
   if (path === undefined || file === undefined) return { problem: `${text} is not a name that the function opens and a file, such as notes.txt=./notes.txt` };
   const wrong = await whyNotGiven(file);
-  if (wrong !== null) return { problem: wrong };
-  try {
-    return { path, bytes: await Bun.file(file).bytes() };
-  } catch {
-    return { problem: `gander cannot read the file ${file}` };
-  }
+  return wrong === null ? { path, bytes: await Bun.file(file).bytes() } : { problem: wrong };
 }
 
 /** Only the user gives folders for the libraries. The other places are the files of the project. */

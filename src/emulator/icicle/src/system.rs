@@ -35,7 +35,7 @@ const MOST_RANDOM: u64 = 0x1_0000;
 /// None: gander does not know the answer.
 pub fn answer(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, arguments: [u64; 6]) -> std::result::Result<Option<u64>, Fault> {
     let given = rules.results.get(&number).copied();
-    if path_calls::has_path(number) {
+    if path_calls::place_of_path(number).is_some() {
         let result = path_calls::answer(world, cpu, number, arguments, given);
         return finish(world, cpu, result).map(|result| result.or(given));
     }

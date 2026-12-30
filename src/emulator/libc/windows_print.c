@@ -7,10 +7,10 @@
 #include <stdio.h>
 
 /* Where the text goes: a file, or memory. `size`: how long all of it is, also what has no room. */
-struct output { void *file; char *at; size_t room, size; };
+struct output { void *file; char *at; size_t room, size; int has_failed; };
 
 static void put(struct output *to, const char *text, size_t size) {
-	if (to->file) gander_put(to->file, text, size);
+	if (to->file) to->has_failed |= !gander_put(to->file, text, size);
 	else for (size_t i = 0; i < size && to->size + i < to->room; i++) to->at[to->size + i] = text[i];
 	to->size += size;
 }
@@ -161,7 +161,8 @@ static int print_to(char *at, size_t room, const char *format, const void *argum
 }
 static int print_file(void *file, const char *format, const void *arguments) {
 	struct output to = {.file = file};
-	return print(&to, format, arguments);
+	int size = print(&to, format, arguments);
+	return to.has_failed ? -1 : size;
 }
 #define TRUNCATE ((size_t)-1)
 /* With `_s`: the text has to fit, with its zero. `most`: how many letters the program wants. */

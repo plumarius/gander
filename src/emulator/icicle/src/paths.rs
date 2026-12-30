@@ -11,7 +11,7 @@ impl Paths {
     pub fn normal(self, path: &[u8]) -> Vec<u8> {
         match self {
             Self::Linux => without_dots(path),
-            Self::Windows => without_dots(&without_drive(path)),
+            Self::Windows => from_drive(path),
         }
     }
 }
@@ -29,12 +29,20 @@ fn without_dots(path: &[u8]) -> Vec<u8> {
     parts.join(&b'/')
 }
 
-/// `C:\Data\A.TXT`, `\\?\c:\data\a.txt` and `data/a.txt` are the same. The other drives and the other computers keep their names, which no file can have.
-fn without_drive(path: &[u8]) -> Vec<u8> {
+/// `C:\Data\A.TXT`, `\\?\c:\data\a.txt` and `data/a.txt` are the same. The other drives, and the folders of other computers, stay before the path, and `..` does not go out of them.
+fn from_drive(path: &[u8]) -> Vec<u8> {
     let path: Vec<u8> = path.iter().map(|byte| if *byte == b'\\' { b'/' } else { byte.to_ascii_lowercase() }).collect();
-    let path = path.strip_prefix(b"//?/").unwrap_or(&path);
-    if let Some(rest) = path.strip_prefix(b"unc/").or_else(|| path.strip_prefix(b"//")) {
-        return [b"unc:/", rest].concat();
-    }
-    path.strip_prefix(b"c:").unwrap_or(path).to_vec()
+    let whole = path.strip_prefix(b"//?/");
+    let path = whole.unwrap_or(&path);
+    let shared = if whole.is_some() { path.strip_prefix(b"unc/") } else { path.strip_prefix(b"//") };
+    let (root, rest) = if let Some(shared) = shared {
+        // The names of the computer and of its folder.
+        let end = shared.iter().enumerate().filter(|(_, byte)| **byte == b'/').nth(1).map_or(shared.len(), |(at, _)| at);
+        ([b"unc:/", &shared[..end]].concat(), &shared[end..])
+    } else if let [drive, b':', rest @ ..] = path {
+        (if *drive == b'c' { vec![] } else { vec![*drive, b':'] }, rest)
+    } else {
+        (vec![], path)
+    };
+    if root.is_empty() { without_dots(rest) } else { [root, without_dots(rest)].join(&b'/') }
 }

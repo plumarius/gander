@@ -30,13 +30,8 @@ const PROGRAM_PATH: &[u8] = b"/program";
 const OWN_FILE: &[u8] = b"/proc/self/exe";
 const RUN: u64 = 1;
 
-/// Whether a system call finds a file by its path. Then a result of the user is only for the files that gander does not know.
-pub fn has_path(number: u64) -> bool {
-    place_of_path(number).is_some()
-}
-
-/// Which argument is the path.
-fn place_of_path(number: u64) -> Option<usize> {
+/// Which argument of a system call is the path of a file. Then a result of the user is only for the files that gander does not know.
+pub fn place_of_path(number: u64) -> Option<usize> {
     match number {
         2 | 4 | 6 | 21 | 82 | 85 | 87 | 89 => Some(0),
         257 | 262 | 263 | 267 | 269 => Some(1),

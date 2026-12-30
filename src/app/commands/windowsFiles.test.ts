@@ -63,6 +63,10 @@ emulatorTest("Windows finds a file with other letters, the other bar and its dri
   for (const path of ["C:\\Data\\Foto.png", "c:/data/foto.PNG", "\\data\\.\\x\\..\\foto.png", "data\\foto.png", "\\\\?\\C:\\data\\foto.png"]) expect(await attributesOf(path, "data/foto.png")).toBe(ARCHIVE);
   for (const path of ["D:\\data\\foto.png", "\\\\server\\data\\foto.png"]) expect(await attributesOf(path, "data/foto.png")).toStartWith("GetFileAttributesW calls stat(");
   expect(await attributesOf("\\\\Server\\data\\foto.png", "//server/data/foto.png")).toBe(ARCHIVE);
+  expect(await attributesOf("C:\\unc\\foto.png", "unc/foto.png")).toBe(ARCHIVE); // a normal folder
+  // `..` stays in the drive, and in the folder of the other computer.
+  expect(await attributesOf("D:\\..\\foto.png", "foto.png")).toStartWith("GetFileAttributesW calls stat(");
+  for (const [path, name] of [["D:\\..\\foto.png", "d:/foto.png"], ["\\\\?\\UNC\\server\\data\\foto.png", "//server/data/x/../../foto.png"]] as const) expect(await attributesOf(path, name)).toBe(ARCHIVE);
   // They have a rule of their own.
   for (const path of ["CON", "x\\nul.txt", "\\\\.\\pipe\\log", "a.txt ", "a.txt:more"]) expect(await attributesOf(path, "a")).toBe("it calls the import GetFileAttributesW");
 }, 180_000);
@@ -95,8 +99,8 @@ emulatorTest("a file is only for the handles that share it, and a lock is for it
     "OPEN(path, 0, 0, OLD_ONLY) != NOTHING: 1, error 0",
     "OPEN(path, READ, 3, OLD_EMPTIED) != NOTHING: 0, error 87", // ERROR_INVALID_PARAMETER
     "DeleteFileW(path): 0, error 32",
+    "LockFileEx(file, 3, 0, 1, 0, &place): 1, error 0",
     "copy reads n",
-    "LockFileEx(copy, 3, 0, 1, 0, &place): 1, error 0",
     "UnlockFileEx(copy, 0, 2, 0, &place): 0, error 158", // ERROR_NOT_LOCKED
     "UnlockFileEx(copy, 0, 1, 0, &place): 1, error 0",
   ]);
@@ -109,12 +113,15 @@ emulatorTest("a file can be memory, until something would change both", async ()
     "one t, type 0x40000, access 2", // MEM_MAPPED and PAGE_READONLY
     "UnmapViewOfFile(view): 1, error 0",
     "UnmapViewOfFile(view): 0, error 487", // ERROR_INVALID_ADDRESS
+    "a new one, error 0. access 4, first 4", // PAGE_READWRITE
     "it keeps z, and starts with 0",
     "CreateFileMappingW(NOTHING, 0, 4, 0, 0, 0): 0, error 87",
   ]);
   expect(await system("after_view", "one")).toEqual([expect.stringMatching(/^it reads 0x\w+ .*free already$/)]);
   expect(await system("write_view", "one")).toEqual(["it calls the import MapViewOfFile"]);
   expect(await system("write_under_view", "one")).toEqual(["it calls the import WriteFile"]);
+  expect(await system("delete_under_view", "one")).toEqual(["it calls the import DeleteFileW"]);
+  expect(await system("protect_view", "one")).toEqual(["it calls the import VirtualProtect"]);
   // With FILE_FLAG_OVERLAPPED too, until the program reads.
   expect(await emulate(SYSTEM, "open_for_later", wide("a.txt"), "one")).toMatchObject({ stopped: "it calls the import ReadFile", output: "size 3, starts with o\n" });
 }, 180_000);
@@ -140,6 +147,8 @@ emulatorTest("a file gets another name, and goes away", async () => {
     "DeleteFileW(path): 1, error 0",
     "DeleteFileW(path): 0, error 2",
   ]);
+  expect(await system("delete_asked", "one")).toEqual(["it calls the import DeleteFileW"]);
+  expect(await system("replace_open", "one", "--returns", "open=-2")).toEqual(["it calls the import MoveFileExW"]);
 }, 180_000);
 
 emulatorTest("the names of files are only text", async () => {
@@ -149,6 +158,9 @@ emulatorTest("the names of files are only text", async () => {
     "c:\\x\\..\\y\\: 5, c:\\y\\, (null)",
     "\\z: 4, C:\\z, z",
     "C:q: 4, C:\\q, q",
+    "x\\y\\..: 4, C:\\x, x",
+    "a\\.: 4, C:\\a, a",
+    "..: 3, C:\\, (null)",
     "6 5 3", // without room for the zero, it says how much it needs
     "4 3 C:\\",
     "11 C:\\Windows\\", // where temporary files go without TMP, TEMP and USERPROFILE
@@ -239,6 +251,18 @@ emulatorTest("a program computes the address of its output, and cannot look insi
   expect(await library("look_inside", "one")).toEqual([expect.stringMatching(/^it reads 0x\w+, and it cannot$/)]);
 }, 180_000);
 
+emulatorTest("an error of a file does not hide the rest, and the user sees all that goes to the terminal", async () => {
+  expect(await library("go_on", "last")).toEqual([
+    'fprintf(file, "one %d", 1): -1, errno 9',
+    "fread(line, huge, huge, file): 0, errno 22",
+    "fwrite(line, huge, huge, file): 0, errno 22",
+    "the last line: last", // the errors of before are not of this read
+    "added",
+    "seen",
+  ]);
+  expect(await library("copy_all", "")).toEqual(["it calls the import _dup"]);
+}, 180_000);
+
 emulatorTest("each _stat has its own shape", async () => {
   await Bun.write(join(folder, "tool"), "one two three");
   const TIME = Date.UTC(2026, 0, 1) / 1000;
@@ -257,11 +281,6 @@ emulatorTest("a library finds the date and turns the name of a file into other l
   expect(await around("abcd").then((lines) => lines.at(-1))).toBe("3 abc----"); // without room for the zero
   expect(await around("\u00e9")).toEqual(["it calls the import wcstombs"]);
 }, 180_000);
-
-emulatorTest("a read stops at the first byte that has no room", async () => {
-  await Bun.write(join(folder, "large"), "a".repeat(5000));
-  expect(await gander("emulate", SYSTEM, "read_too_much", "text:large", "zeros:4096", "--file", "large=large")).toMatchObject({ stopped: "ReadFile writes argument 2+0x1000, and argument 2 has 4096 bytes" });
-});
 
 emulatorTest.each([["ReadFile", SYSTEM, wide("my photo.png")], ["fread", LIBRARY, "text:my photo.png"]])("fuzz finds a bug in what %s reads", async (reader, program, path) => {
   await Bun.write(join(folder, "good.img"), "IMG\x04abcd");

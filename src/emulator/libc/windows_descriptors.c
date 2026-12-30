@@ -10,7 +10,8 @@ static int default_mode = TEXT;
 
 int gander_error(void) {
 	static const struct { uint8_t windows, number; } errors[] = {
-		{NO_FILE, ENOENT}, {DENIED, EACCES}, {IN_USE, EACCES}, {BAD_HANDLE, EBADF}, {NO_PLACE, ENOMEM}, {IS_THERE, EEXIST}, {WAS_THERE, EEXIST}, {BAD_PARAMETER, EINVAL}, {BEFORE_START, EINVAL},
+		{NO_FILE, ENOENT}, {DENIED, EACCES}, {IN_USE, EACCES}, {BAD_HANDLE, EBADF}, {NO_PLACE, ENOMEM}, {IS_THERE, EEXIST}, {BEFORE_START, EINVAL},
+		{WAS_THERE, EACCES}, // `rename`, and the manual says that it is not `EEXIST`
 	};
 	for (int i = 0; i < sizeof errors / sizeof *errors; i++) if (errors[i].windows == LAST_ERROR) return errno = errors[i].number, -1;
 	return gander_unknown(), -1;
@@ -85,7 +86,7 @@ FUNCTION(int, _write)(int number, const void *from, uint32_t size) {
 	if (!file) return -1;
 	if (!size) return 0;
 	if (!from || size > INT_MAX) return refused(EINVAL);
-	if (file->appends) windows_SetFilePointerEx(file->handle, 0, 0, SEEK_END);
+	if (file->appends && !is_terminal(file)) windows_SetFilePointerEx(file->handle, 0, 0, SEEK_END);
 	if (!file->is_text || is_terminal(file)) return windows_WriteFile(file->handle, from, size, &put, 0) ? put : LAST_ERROR == DENIED ? refused(EBADF) : gander_error();
 	for (uint32_t done = 0; done < size;) {
 		char part[1024], made[2 * sizeof part];
@@ -159,7 +160,8 @@ FUNCTION(int, _dup2)(int number, int to) {
 }
 FUNCTION(int, _dup)(int number) {
 	int to = 0;
-	while (to < MOST - 1 && descriptors[to].handle) to++;
+	while (to < MOST && descriptors[to].handle) to++;
+	if (to == MOST) return gander_unknown(), -1; // Windows has room for more
 	return windows__dup2(number, to) ? -1 : to;
 }
 /* The handle is of the descriptor from now on. */
@@ -205,7 +207,5 @@ FUNCTION(int, _waccess_s)(const wide *path, int mode) { return windows__waccess(
 FUNCTION(int, remove)(const char *path) { return windows_DeleteFileA(path) ? 0 : gander_error(); }
 FUNCTION(int, _wremove)(const wide *path) { return windows_DeleteFileW(path) ? 0 : gander_error(); }
 ALSO(_unlink, remove) ALSO(_wunlink, _wremove)
-/* The manual says that a file with the new name is this error, and not `EEXIST`. */
-static int renamed(int is_done) { return is_done ? 0 : LAST_ERROR == WAS_THERE ? refused(EACCES) : gander_error(); }
-FUNCTION(int, rename)(const char *from, const char *to) { return renamed(windows_MoveFileA(from, to)); }
-FUNCTION(int, _wrename)(const wide *from, const wide *to) { return renamed(windows_MoveFileW(from, to)); }
+FUNCTION(int, rename)(const char *from, const char *to) { return windows_MoveFileA(from, to) ? 0 : gander_error(); }
+FUNCTION(int, _wrename)(const wide *from, const wide *to) { return windows_MoveFileW(from, to) ? 0 : gander_error(); }

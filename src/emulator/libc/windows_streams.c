@@ -6,9 +6,8 @@
 #include <stdio.h>
 
 enum { MOST = 512, ROOM = 4096, ONE_AT_ONCE = 1 };
-enum state { UNUSED, SHUT, OPEN };
 struct stream {
-	uint8_t state, can_read, can_write, is_at_end, has_failed, did_read;
+	uint8_t is_open, can_read, can_write, is_at_end, has_failed, did_read;
 	/* The program put a letter back that was not there, so gander does not know the position of a text. */
 	uint8_t was_changed;
 	/* What is in the buffer: what the program wrote, or what it did not read yet, from `at` to `end`. */
@@ -20,12 +19,12 @@ struct stream {
 	int64_t start;
 };
 static struct stream streams[MOST] = {
-	{OPEN, .can_read = 1, .number = 0, .room = ROOM}, {OPEN, .can_write = 1, .number = 1, .room = ONE_AT_ONCE}, {OPEN, .can_write = 1, .number = 2, .room = ONE_AT_ONCE},
+	{1, .can_read = 1, .number = 0, .room = ROOM}, {1, .can_write = 1, .number = 1, .room = ONE_AT_ONCE}, {1, .can_write = 1, .number = 2, .room = ONE_AT_ONCE},
 };
 /* This is the only place that knows what an address is. */
 static struct stream *stream_of(void *file) {
 	size_t at = (char *)file - (char *)STREAM(0), size = (char *)STREAM(1) - (char *)STREAM(0);
-	return at % size || at / size >= MOST || streams[at / size].state != OPEN ? gander_unknown() : &streams[at / size];
+	return at % size || at / size >= MOST || !streams[at / size].is_open ? gander_unknown() : &streams[at / size];
 }
 
 static int flush(struct stream *file) {
@@ -84,7 +83,7 @@ static size_t put(struct stream *file, const char *from, size_t size) {
 	}
 	return size;
 }
-void gander_put(void *file, const char *text, size_t size) { put(stream_of(file), text, size); }
+int gander_put(void *file, const char *text, size_t size) { return put(stream_of(file), text, size) == size; }
 
 /*
  * To open and close them.
@@ -102,10 +101,13 @@ static int flags_of(const char *mode) {
 	}
 	return (flags & TEXT) && (flags & BINARY) ? -1 : flags;
 }
+/* The user sees at once what goes to the terminal, also when the program ends before it empties its buffer. */
+static size_t room_of(const struct stream *file, size_t wanted) { return file->can_write && windows__isatty(file->number) ? ONE_AT_ONCE : wanted; }
 static void *add(int number, int flags) {
-	for (int i = 0; i < MOST; i++) if (streams[i].state != OPEN) {
+	for (int i = 0; i < MOST; i++) if (!streams[i].is_open) {
 		int access = flags & (ONLY_WRITES | BOTH);
-		streams[i] = (struct stream){OPEN, access != ONLY_WRITES, access != ONLY_READS, .number = number, .room = windows__isatty(number) && access != ONLY_READS ? ONE_AT_ONCE : ROOM};
+		streams[i] = (struct stream){1, access != ONLY_WRITES, access != ONLY_READS, .number = number};
+		streams[i].room = room_of(&streams[i], ROOM);
 		return STREAM(i);
 	}
 	return errno = EMFILE, (void *)0;
@@ -116,7 +118,8 @@ static void *open_stream(const char *path, const char *mode, int sharing) {
 	if (flags < 0) return errno = EINVAL, (void *)0;
 	int number = gander_open_descriptor(gander_checked(path), flags, sharing, CAN_WRITE);
 	void *made = number < 0 ? 0 : add(number, flags);
-	return !made && number >= 0 ? windows__close(number), errno = EMFILE, (void *)0 : made;
+	if (!made && number >= 0) windows__close(number);
+	return made;
 }
 /* A path and a mode in UTF-16. */
 #define WIDE(path, mode) \
@@ -131,7 +134,7 @@ static int shut(struct stream *file) {
 	int result = flush(file);
 	if (file->owns_buffer) free(file->buffer);
 	if (windows__close(file->number)) result = EOF;
-	return *file = (struct stream){SHUT}, result;
+	return *file = (struct stream){0}, result;
 }
 FUNCTION(void *, fopen)(const char *path, const char *mode) { return open_stream(path, mode, SHARED); }
 FUNCTION(void *, _wfopen)(const wide *path, const wide *mode) { return open_wide(path, mode, SHARED); }
@@ -157,7 +160,7 @@ FUNCTION(void *, freopen)(const char *path, const char *mode, void *file) {
 	void *made = open_stream(path, mode, SHARED);
 	if (!made) return 0;
 	struct stream *new = stream_of(made), opened = *new;
-	*new = (struct stream){SHUT}, *old = opened;
+	*new = (struct stream){0}, *old = opened;
 	if (opened.number != number) windows__dup2(opened.number, number), windows__close(opened.number), old->number = number;
 	return file;
 }
@@ -174,8 +177,10 @@ ALSO(_unlock_file, _lock_file)
 /*
  * To read and write.
  */
-FUNCTION(size_t, fread)(void *to, size_t size, size_t count, void *file) { return size && count ? get(stream_of(file), to, size * count) / size : 0; }
-FUNCTION(size_t, fwrite)(const void *from, size_t size, size_t count, void *file) { return size && count ? put(stream_of(file), from, size * count) / size : 0; }
+/* 0: also when it is more than there can be, which is an error. */
+static size_t bytes_of(size_t size, size_t count) { size_t all; return __builtin_mul_overflow(size, count, &all) ? errno = EINVAL, 0 : all; }
+FUNCTION(size_t, fread)(void *to, size_t size, size_t count, void *file) { size_t all = bytes_of(size, count); return all ? get(stream_of(file), to, all) / size : 0; }
+FUNCTION(size_t, fwrite)(const void *from, size_t size, size_t count, void *file) { size_t all = bytes_of(size, count); return all ? put(stream_of(file), from, all) / size : 0; }
 FUNCTION(int, fgetc)(void *file) { uint8_t letter; return get(stream_of(file), (char *)&letter, 1) ? letter : EOF; }
 FUNCTION(int, getchar)(void) { return windows_fgetc(STREAM(0)); }
 FUNCTION(int, fputc)(int letter, void *file) { return put(stream_of(file), &(char){letter}, 1) ? (uint8_t)letter : EOF; }
@@ -190,7 +195,7 @@ FUNCTION(char *, fgets)(char *to, int size, void *from) {
 	while (done < size - 1) {
 		// The first letter fills the buffer, and then the rest of the line is there.
 		if (!get(file, to + done, 1)) {
-			if (!done || file->has_failed) return 0;
+			if (!done || !file->is_at_end) return 0;
 			break;
 		}
 		if (to[done++] == '\n') break;
@@ -205,7 +210,7 @@ FUNCTION(char *, fgets)(char *to, int size, void *from) {
 FUNCTION(int, ungetc)(int letter, void *from) {
 	struct stream *file = stream_of(from);
 	if (letter == EOF || !file->can_read) return EOF;
-	if (!start(file, 0)) return EOF;
+	start(file, 0);
 	need_buffer(file);
 	if (!file->did_read || !file->at && file->end) return gander_unknown(), EOF; // before the first letter, or the second time
 	if (!file->at) file->at = file->end = file->was_changed = 1;
@@ -236,7 +241,7 @@ ALSO(putwc, fputwc) ALSO(getwc, fgetwc)
  */
 FUNCTION(int64_t, _ftelli64)(void *from) {
 	struct stream *file = stream_of(from);
-	if (file->is_writing) flush(file);
+	flush(file);
 	int64_t now = windows__telli64(file->number), left = file->end - file->at;
 	if (now < 0 || !left) return now;
 	if (!is_text(file)) return now >= left ? now - left : (intptr_t)gander_unknown();
@@ -267,7 +272,7 @@ FUNCTION(void, clearerr)(void *file) { stream_of(file)->is_at_end = stream_of(fi
 FUNCTION(int, fflush)(void *file) {
 	if (file) return flush(stream_of(file));
 	int result = 0;
-	for (int i = 0; i < MOST; i++) if (streams[i].state == OPEN && flush(&streams[i])) result = EOF;
+	for (int i = 0; i < MOST; i++) if (streams[i].is_open && flush(&streams[i])) result = EOF;
 	return result;
 }
 FUNCTION(int, setvbuf)(void *from, char *buffer, int mode, size_t size) {
@@ -276,7 +281,7 @@ FUNCTION(int, setvbuf)(void *from, char *buffer, int mode, size_t size) {
 	if (mode != NONE && (mode != FULL && mode != LINES || size < 2 || size > INT_MAX)) return errno = EINVAL, -1;
 	if (file->at || file->end) return gander_unknown(), -1; // it is only for before the first letter
 	if (file->owns_buffer) free(file->buffer);
-	file->owns_buffer = 0, file->buffer = mode == NONE ? 0 : buffer, file->room = mode == NONE ? ONE_AT_ONCE : size;
+	file->owns_buffer = 0, file->buffer = mode == NONE ? 0 : buffer, file->room = mode == NONE ? ONE_AT_ONCE : room_of(file, size);
 	return 0;
 }
 FUNCTION(void, setbuf)(void *file, char *buffer) { windows_setvbuf(file, buffer, buffer ? 0 : 4, 512); }

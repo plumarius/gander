@@ -40,8 +40,7 @@ test.skipIf(!isBuilt)("going back also takes back what the program did with its 
   emulation.target.close();
 });
 
-test("a program for Windows gets to its files through the calls of Linux, and no other call of Linux has a result there", async () => {
+test("no call of Linux that has nothing to do with files has a result in a program for Windows", async () => {
   const windows = await read(join(FILES, "../pe/memory.dll"));
-  expect(parseResult(windows, "open=-2")).toEqual({ name: "open", value: -2n });
   expect(parseResult(windows, "getpid=2")).toMatchObject({ problem: expect.stringContaining("there is no function or system call getpid") });
 });

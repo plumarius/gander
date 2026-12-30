@@ -43,14 +43,15 @@ They are three layers, each one on the one before, as in Windows: the HANDLEs of
 
 - **The names follow the rule of Windows.** `C:\Foto.png`, `foto.png` and `.\FOTO.PNG` are the same file: the current folder is `C:\`, both bars are the same, and so are `A` and `a`. Only the letters of ASCII change,
   because the real table is a part of each disk. `paths.rs` has this rule and the one of Linux, and the C code gives the name as the program wrote it, so the answer says it that way too. A name that
-  Windows changes or gives another meaning stops the function, such as `NUL`, `a.txt.` or `a.txt:b`.
+  Windows changes or gives another meaning stops the function, such as `NUL`, `a.txt.` or `a.txt:b`. `..` stays in the drive, so `D:\..\a.txt` is `D:\a.txt`, and never a file of `C:`.
 - **A HANDLE is not a number of the C library.** A program that uses one as the other gets the error that Windows gives, and not the file of another.
 - **A `FILE` has an address where there is no memory.** `stdout` is `__iob_func` and 48 bytes, which programs compute themselves. A program that looks inside of a `FILE` stops at that instruction,
   because the C library of Windows changed what is there between versions. The streams are not those of musl: `ftell`, `ungetc` and the buffer have other rules in a text of Windows.
 - **A text has `\r\n` in the file and `\n` in the program**, and Ctrl-Z ends it. Real programs forget `"rb"`, and then they read other bytes. `ftell` stops where the manual does not say the number, such as in a file with `\n` alone.
   What goes to the terminal has no `\r`, because the user reads it here.
 - **`CreateFile` can say that another handle has the file.** The share mode is one of the most common reasons for an error in Windows, so gander checks it.
-- **A file can be memory** (`CreateFileMapping`), as a copy. When something would have to change both, the function stops at that write.
+- **A file can be memory** (`CreateFileMapping`), as a copy. When something would have to change both, the function stops at that write. It also stops when it deletes or replaces such a file,
+  or asks for more access to the memory than it has, because the manual does not say what happens.
 - **`FILE_FLAG_OVERLAPPED` stops at the first read or write**, and not at `CreateFile`: HarfBuzz opens all its files with it, and then only maps them.
 - `CREATE_ALWAYS` over a file that was there works, but `GetLastError` then gives 0 and not 183 (ERROR_ALREADY_EXISTS), because the system call does not say if there was a file.
 - The dates are the first second of 2026, and the disk always has the same number.

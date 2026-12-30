@@ -10,7 +10,7 @@
 
 /* More errors of the system. */
 enum {
-	NO_FILE = 2, MANY_OPEN = 4, DENIED = 5, IN_USE = 32, AT_END = 38, IS_THERE = 80, NO_SPACE = 112, BEFORE_START = 131, NOT_LOCKED = 158, WAS_THERE = 183, IS_EMPTY = 1006, NOT_ALIGNED = 1132,
+	NO_FILE = 2, DENIED = 5, IN_USE = 32, AT_END = 38, IS_THERE = 80, BEFORE_START = 131, NOT_LOCKED = 158, WAS_THERE = 183, IS_EMPTY = 1006, NOT_ALIGNED = 1132,
 };
 
 /* What a program can do with a file that it opened. The first three are also what the others can do, with other numbers. */
@@ -19,8 +19,9 @@ enum { SHARES_READING = 1, SHARES_WRITING = 2, SHARES_DELETING = 4 };
 enum { NEW_ONLY = 1, NEW_ALWAYS, OLD_ONLY, OLD_OR_NEW, OLD_EMPTIED };
 #define NO_HANDLE ((void *)-1)
 
-enum { CLOSED = 1, TERMINAL = 2, ON_DISK = 4, MAPPING = 8 };
+enum { TERMINAL = 1, ON_DISK = 2, MAPPING = 4 };
 struct handle {
+	/* 0: closed. */
 	uint8_t kind, share;
 	/* It reads and writes while the program goes on. */
 	uint8_t is_later;
@@ -29,6 +30,8 @@ struct handle {
 	int number;
 	/* The same number for all the handles of a file. */
 	uint64_t file;
+	/* The same number for a handle and its copies. */
+	uint32_t opening;
 	struct mapping *mapping;
 };
 /* Numbers that no real address has. The first ones are the input, the output and the errors. */
@@ -49,6 +52,7 @@ void *gander_open(const char *path, uint32_t access, uint32_t share, uint32_t ho
 /* Before the file changes. It stops the program where another part of the program would see the change, or forbids it. */
 void gander_will_change(uint64_t file);
 void gander_will_use(const struct handle *file, int is_writing);
+/* Before the handle is closed. The locks live as long as one of its copies. */
 void gander_forget_locks(const struct handle *file);
 
 /* A path of the program as UTF-8. It stops the program for the paths with a rule of their own, such as the ones of devices. */
@@ -61,6 +65,7 @@ int gander_describe(const char *path, struct stat *to);
 /* One handle more, or one less. */
 void gander_share(struct mapping *mapping);
 void gander_release(struct mapping *mapping);
+/* 0: whether any file is. */
 int gander_is_mapped(uint64_t file);
 
 /* The functions of the system that the C library uses. */
