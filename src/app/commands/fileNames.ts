@@ -1,7 +1,7 @@
 import type { FileNames, OpenImage } from "../../engine/index.ts";
 import { findAddress } from "./findAddress.ts";
 
-/** What `--if` and `--read` can say about the open file. */
+/** What `--at`, `--if` and `--read` can say about the open file. */
 export const fileNames = (opened: OpenImage): FileNames => ({
   find: (name) => findAddress(opened, name),
   sizeAt: (at) => {

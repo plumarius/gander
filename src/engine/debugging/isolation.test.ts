@@ -6,6 +6,7 @@ import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
+import { StopPoints } from "./stopPoints.ts";
 import { openProgram } from "./testProgram.ts";
 
 const ISOLATED = join(import.meta.dir, "../../../tests/fixtures/debugger/isolated");
@@ -17,7 +18,7 @@ test.skipIf(!(await hasImage()))("a program reaches nothing of this computer, in
   using server = Bun.listen({ hostname: "0.0.0.0", port: 0, socket: { data() {} } });
   process.env.GANDER_SECRET = "a password";
   const program = await qemuProgram((await openProgram(ISOLATED)).image, ISOLATED, [], { words: String(server.port) });
-  const stops = await runProgram(await openProgram(ISOLATED), ISOLATED, program, async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
+  const stops = await runProgram(await openProgram(ISOLATED), ISOLATED, program, async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   expect(stops.at(-1)!.output).toEqual([
     "writes in /tmp 1, in its folder 0, in /usr 0",
@@ -30,7 +31,7 @@ test.skipIf(!(await hasImage()))("a program reaches nothing of this computer, in
 /** `isRoot` is as `--root`. */
 async function limits(isRoot: boolean, words: string) {
   const program = await qemuProgram((await openProgram(LIMITS)).image, LIMITS, [], { words, isRoot });
-  const stops = await runProgram(await openProgram(LIMITS), LIMITS, program, async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
+  const stops = await runProgram(await openProgram(LIMITS), LIMITS, program, async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   return stops.at(-1)!.output;
 }

@@ -7,6 +7,7 @@ import { LOUD } from "../../debugger/testServer.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
+import { StopPoints } from "./stopPoints.ts";
 import { openProgram } from "./testProgram.ts";
 import { cutNotes } from "./written.ts";
 
@@ -18,7 +19,7 @@ const ALL = Uint8Array.from({ length: 20000 }, (_, at) => at);
 
 async function run(words: string, onOutput: ((bytes: Uint8Array) => void) | null) {
   const open = await openProgram(LOUD);
-  const stops = await runProgram(open, LOUD, await qemuProgram(open.image, LOUD, [], { words, onOutput }), async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 2 }, () => {});
+  const stops = await runProgram(open, LOUD, await qemuProgram(open.image, LOUD, [], { words, onOutput }), async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds: 2 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   const { stopped, notes } = stops.at(-1)!;
   return { stopped, notes };

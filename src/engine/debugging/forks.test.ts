@@ -11,8 +11,7 @@ import { LibraryStore } from "./libraryStore.ts";
 import { type MemoryQuestion, parseMemoryQuestion } from "./readMemory.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
-import { systemCallNumber } from "./systemCalls.ts";
-import { NO_FILE, openProgram } from "./testProgram.ts";
+import { NO_FILE, openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -21,10 +20,9 @@ afterAll(() => rm(folder, { recursive: true }));
 const hasQemu = await hasImage();
 
 /** Each stop, with the number of its process from the first one that is there. */
-async function run(words: string, stops: number, seconds: number, program = FORKS, inLibrary: string | null = null, systemCalls: readonly number[] = [], condition: Condition | null = null) {
+async function run(words: string, stops: number, seconds: number, program = FORKS, at = "work", condition: Condition | null = null) {
   const open = await openProgram(program);
-  const places = systemCalls.length > 0 ? [] : inLibrary === null ? [{ text: "work", address: afterPrologue(open, open.names.find("work")[0]!) }] : [{ text: inLibrary, address: null }];
-  const found = await runProgram(open, program, await qemuProgram(open.image, program, [], { words }), async () => null, new LibraryStore(folder), { places, systemCalls, condition, reads: [parseMemoryQuestion("rip:2i", NO_FILE) as MemoryQuestion], stops, seconds }, () => {});
+  const found = await runProgram(open, program, await qemuProgram(open.image, program, [], { words }), async () => null, new LibraryStore(folder), { stopAt: stopAt(open, program, at), condition, reads: [parseMemoryQuestion("rip:2i", NO_FILE) as MemoryQuestion], stops, seconds }, () => {});
   if ("problem" in found) throw new Error(found.problem);
   const numbers = [...new Set(found.map(({ process }) => process))];
   return found.map(({ process, stopped, variables, threads, notes, memory }) => ({ code: (memory[0]?.code ?? []).map(({ instruction }) => instruction), process: numbers.indexOf(process), stopped, variables: variables.filter((text) => text.startsWith("number")), threads: threads.length, notes }));
@@ -84,8 +82,7 @@ test.skipIf(!hasQemu)("the places to stop wait until the program is there again 
 
 test.skipIf(!hasQemu)("a process keeps the places to stop when the one that made it starts another program at once", async () => {
   const open = await openProgram(LEAVES);
-  const [work, counter] = ["work", "counter"].map((name) => open.names.find(name)[0]!);
-  const limits = { places: [{ text: "work", address: work! }], writes: [{ name: "counter", at: { path: LEAVES, address: counter! }, size: 8 }], badUses: new Set(["write"] as const), condition: null, reads: [], stops: 9, seconds: 20 };
+  const limits = { stopAt: stopAt(open, LEAVES, "work", "write:counter:8", "bad-write"), condition: null, reads: [], stops: 9, seconds: 20 };
   const stops = await runProgram(open, LEAVES, await qemuProgram(open.image, LEAVES, [], { words: "1" }), async () => null, new LibraryStore(folder), limits, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   expect(stops.map(({ stopped }) => stopped.replace(/ at 0x\w+/, ""))).toEqual(["it got to work", "it writes counter", "it writes 1 byte, right after the 24 bytes that malloc gave", "it ended with 7"]);
@@ -126,9 +123,8 @@ test.skipIf(!hasQemu)("a process that ends while another thread of it stops does
 }, 180_000);
 
 test.skipIf(!hasQemu)("run stops before a system call in all the processes, also after exec, and only when the condition is true", async () => {
-  const call = (name: string) => [systemCallNumber(name)!];
   const isFive = parseCondition("rdx==5", NO_FILE) as Condition;
-  const [forks, exec, none] = await Promise.all([run("c", 9, 20, FORKS, null, call("write"), isFive), run("e", 9, 20, STARTER, null, call("write"), isFive), run("e", 9, 20, STARTER, null, call("connect"))]);
+  const [forks, exec, none] = await Promise.all([run("c", 9, 20, FORKS, "syscall:write", isFive), run("e", 9, 20, STARTER, "syscall:write", isFive), run("e", 9, 20, STARTER, "syscall:connect")]);
   const writes = (stops: typeof forks) => stops.filter(({ stopped }) => stopped === "it calls write of the system").length;
   expect([writes(forks), new Set(forks.map(({ process }) => process)).size]).toEqual([3, 3]);
   expect(writes(exec)).toBe(2);

@@ -13,9 +13,10 @@ import type { MemoryAnswer, MemoryQuestion } from "./readMemory.ts";
 import { canaryNote, globalNote } from "./overflowNotes.ts";
 import { badReturnNote, crashNote, peerNote, startedNotes } from "./runNotes.ts";
 import { MEMORY_SIGNALS } from "./signals.ts";
+import type { StopPoints } from "./stopPoints.ts";
 import type { InSystem } from "./waits.ts";
 import { systemCallName } from "./systemCalls.ts";
-import type { WatchQuestion, Write } from "./watches.ts";
+import type { Write } from "./watches.ts";
 import { cutNotes, linesOf } from "./written.ts";
 
 /** `address` null: gander does not have its file. */
@@ -53,15 +54,9 @@ export interface ProgramStop {
 }
 
 export interface RunLimits {
-  /** Where to stop, and what the user called it. `address` null: a function of a library, such as `malloc` or `libc:malloc`. `isImport`: the address is only the code that jumps to the library. Without any, only a signal or the end stops it. */
-  places: readonly { text: string; address: Address | null; isImport?: boolean }[];
-  /** The system calls where to stop, by their numbers. */
-  systemCalls?: readonly number[];
-  /** The memory where a write stops it. */
-  writes?: readonly WatchQuestion[];
-  /** Also stop when something writes or reads outside of the blocks of `malloc`. */
-  badUses?: ReadonlySet<HeapUse>;
-  /** Which stops at `places`, `writes`, `badUses` and `systemCalls` to give. null: all of them. */
+  /** Without any, only a signal or the end stops it. */
+  stopAt: StopPoints;
+  /** Which stops at `stopAt` to give. null: all of them. */
   condition: Condition | null;
   /** What to read at each stop. */
   reads: readonly MemoryQuestion[];
@@ -104,33 +99,36 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   const missing = new Map<string, string>();
   let isCrashed = false;
   const places = new Map<string, string>();
+  const badUses = new Set(limits.stopAt.of("badUse").map(({ how }) => how));
   /** One text can have more than one place, such as the stubs of `wcslen` in a static program, and one of them is enough. */
   const gotTo = (at: Location) => {
     for (const [key, text] of places) if (text === places.get(keyOf(at))) missing.delete(key);
   };
   try {
-    for (const { text, address, isImport = false } of limits.places) {
+    const { stopAt } = limits;
+    for (const { text, at: inProgram, isInLibrary } of stopAt.of("place")) {
       const [, library, name] = /^([^:]+):([^:].*)$/.exec(text) ?? [];
-      const inLibrary = address === null || isImport ? await run.findFunction(name ?? text, library ?? null) : null;
+      const found = isInLibrary ? await run.findFunction(name ?? text, library ?? null) : null;
       // In the library, it also stops for the calls of other libraries. Without one place there, the calls of the program are what is left.
-      const at = address !== null && (inLibrary === null || "problem" in inLibrary) ? { path, address } : inLibrary!;
-      if ("problem" in at) return at;
-      missing.set(keyOf(at), `get to ${text}`);
-      places.set(keyOf(at), text);
-      await run.setBreakpoint(at, true);
+      if (found !== null && "problem" in found && inProgram.length === 0) return found;
+      for (const at of found === null || "problem" in found ? inProgram : [found]) {
+        missing.set(keyOf(at), `get to ${text}`);
+        places.set(keyOf(at), text);
+        await run.setBreakpoint(at, true);
+      }
     }
-    const { systemCalls = [], writes = [], badUses = new Set() } = limits;
-    for (const wanted of writes) {
-      if (!(await run.memoryStops.add(wanted))) return { problem: `this server cannot stop when something writes ${wanted.size} bytes at ${wanted.name}` };
-      missing.set(writeKey(wanted.name), `write to ${wanted.name}`);
+    for (const { text, at, size } of stopAt.of("write")) {
+      if (!(await run.memoryStops.add({ name: text, at, size }))) return { problem: `this server cannot stop when something writes ${size} bytes at ${text}` };
+      missing.set(writeKey(text), `write to ${text}`);
     }
     if (badUses.size > 0) {
       const watched = await run.memoryStops.addHeap(badUses);
       if (watched !== true) return watched;
       for (const use of badUses) missing.set(badKey(use), `${use} next to a block of malloc, or in one that is free`);
     }
-    if (!(await run.stopAt(systemCalls, limits.condition))) return { problem: "this server cannot stop at system calls" };
-    for (const call of systemCalls) missing.set(callKey(call), `get to syscall:${systemCallName(call)}`);
+    const calls = stopAt.of("call");
+    if (!(await run.stopAt(calls.map(({ number }) => number), limits.condition))) return { problem: "this server cannot stop at system calls" };
+    for (const { text, number } of calls) missing.set(callKey(number), `get to ${text}`);
     const first = started.view.at && places.get(keyOf(started.view.at));
     if (first && await run.isWantedHere()) {
       gotTo(started.view.at!);
@@ -190,7 +188,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   if (skipped > 0) last.notes.push(`--if left out ${skipped} stops at the places of --at${unread > 0 ? `. In ${unread} of them, the process does not have the memory that it reads` : ""}`);
   if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
   else if (skipped === 0) for (const text of new Set(missing.values())) last.notes.push(`it did not ${text}`);
-  if (skipped === 0 && isCrashed && limits.badUses?.size && [...limits.badUses].every((use) => missing.has(badKey(use)))) last.notes.push(crashNote(limits.badUses));
+  if (skipped === 0 && isCrashed && badUses.size > 0 && [...badUses].every((use) => missing.has(badKey(use)))) last.notes.push(crashNote(badUses));
   last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));
 }
@@ -209,9 +207,8 @@ async function nextStop(open: OpenImage, run: DebugSession, findFile: FindFile, 
   const stop = await describe(run, named, limits);
   if (view.ended) return { view, stop };
   const { kind } = run.reason;
-  const { places, systemCalls = [], writes = [], badUses = new Set() } = limits;
   // The registers of a place mean nothing where the time stopped the program.
-  if (kind === "interrupted" && (places.length + systemCalls.length + writes.length > 0 || badUses.size > 0)) {
+  if (kind === "interrupted" && limits.stopAt.all.length > 0) {
     stop.stopped += ", and not by --at";
     stop.memory = stop.memory.filter(({ problem }) => problem === null);
   }

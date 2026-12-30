@@ -8,6 +8,7 @@ import type { Recorded, RecordedFile } from "../../debugger/index.ts";
 import { LibraryStore } from "../debugging/libraryStore.ts";
 import { qemuProgram } from "../debugging/qemuServer.ts";
 import { runProgram } from "../debugging/runProgram.ts";
+import { StopPoints } from "../debugging/stopPoints.ts";
 import { openProgram } from "../debugging/testProgram.ts";
 import { findRan, Ran } from "./ran.ts";
 import { findRecorded, readRecording, writeRecording } from "./recordingFile.ts";
@@ -42,7 +43,7 @@ async function record(program: string, words: string, seconds = 40) {
   const open = await openProgram(program);
   let recorded: Recorded = { files: [], calls: [], lostCalls: 0 };
   const server = await qemuProgram(open.image, program, [], { words, record: (all) => { recorded = all; } });
-  const stops = await runProgram(open, program, server, async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds }, () => {});
+  const stops = await runProgram(open, program, server, async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   const ran = new Ran(open.image.mappings, (await findRecorded(recorded, await Bun.file(program).bytes()))!.blocks);
   const times = Object.fromEntries(findRan(open, [ran]).map(({ function: { address }, blocks }) => [open.names.ofFunction(address), blocks[0]!.times[0]]));
@@ -69,7 +70,7 @@ test.skipIf(!hasQemu)("a file comes out of the container also when gander ends t
   const open = await openProgram(FORKS);
   let files: ReadonlyMap<string, Uint8Array> = new Map();
   const server = await qemuProgram(open.image, FORKS, [], { words: "w", results: { paths: ["/none", "/tmp", "/etc/debian_version"], give: (left) => { files = left; } } });
-  await runProgram(open, FORKS, server, async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 1 }, () => {});
+  await runProgram(open, FORKS, server, async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds: 1 }, () => {});
   expect([...files.keys()]).toEqual(["/etc/debian_version"]);
   expect(Buffer.from(files.get("/etc/debian_version")!).toString()).toMatch(/^[\w./]+\n$/);
 }, 180_000);

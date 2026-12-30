@@ -5,12 +5,11 @@ import { join } from "node:path";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { CONDITIONS } from "../../debugger/testServer.ts";
 import { type Condition, parseCondition } from "./condition.ts";
-import type { FileNames } from "./expression.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { type MemoryQuestion, parseMemoryQuestion } from "./readMemory.ts";
 import { qemuProgram } from "./qemuServer.ts";
-import { type ProgramStop, type RunLimits, runProgram } from "./runProgram.ts";
-import { openProgram } from "./testProgram.ts";
+import { type ProgramStop, runProgram } from "./runProgram.ts";
+import { namesOf, openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -18,18 +17,14 @@ afterAll(() => rm(folder, { recursive: true }));
 // This needs the real QEMU, which `gander run` builds the first time.
 const hasQemu = await hasImage();
 const open = await openProgram(CONDITIONS);
-const FILE: FileNames = {
-  find: (name) => open.names.find(name)[0] ?? { problem: `there is nothing at ${name}` },
-  sizeAt: () => null,
-  has: (at) => open.memory.read(at, 1).length === 1,
-};
+const FILE = namesOf(open);
 
-interface Question extends Pick<RunLimits, "writes" | "systemCalls"> { words: string; at?: readonly string[]; condition: string; stops?: number; seconds?: number }
+interface Question { words: string; at?: readonly string[]; condition: string; stops?: number; seconds?: number }
 /** `checked`: how many stops gander looked at. */
 interface Answer { stops: ProgramStop[]; notes: string[]; checked: number }
 
 /** `who`: "gander" checks the condition when QEMU does not get it. */
-async function run(who: "QEMU" | "gander", { words, at = ["hot"], condition: text, stops = 60, seconds = 60, ...others }: Question): Promise<Answer> {
+async function run(who: "QEMU" | "gander", { words, at = ["hot"], condition: text, stops = 60, seconds = 60 }: Question): Promise<Answer> {
   const parsed = parseCondition(text, FILE);
   if ("problem" in parsed) throw new Error(parsed.problem);
   let checked = 0;
@@ -37,9 +32,8 @@ async function run(who: "QEMU" | "gander", { words, at = ["hot"], condition: tex
     evaluate(moment) { checked++; return parsed.evaluate(moment); },
     encode: (toProcess) => (who === "QEMU" ? parsed.encode(toProcess) : null),
   };
-  const places = at.map((text) => ({ text, address: text.includes(":") ? null : open.names.find(text)[0]! }));
   const reads = [parseMemoryQuestion("rsp+hit*0:8", FILE), parseMemoryQuestion("0x400000+hit:1", FILE)] as MemoryQuestion[];
-  const found = await runProgram(open, CONDITIONS, await qemuProgram(open.image, CONDITIONS, [], { words }), async () => null, new LibraryStore(folder), { places, condition, reads, stops, seconds, ...others }, () => {});
+  const found = await runProgram(open, CONDITIONS, await qemuProgram(open.image, CONDITIONS, [], { words }), async () => null, new LibraryStore(folder), { stopAt: stopAt(open, CONDITIONS, ...at), condition, reads, stops, seconds }, () => {});
   if ("problem" in found) throw new Error(found.problem);
   return { stops: found, notes: found.at(-1)!.notes, checked };
 }
@@ -116,10 +110,9 @@ test.skipIf(!hasQemu)("one arrival counts once, also when the instruction repeat
 }, 180_000);
 
 test.skipIf(!hasQemu)("writes and calls of the system count together with the places, and only gander sees them", async () => {
-  const [writes, systemCalls] = [[{ name: "total", at: open.names.find("total")[0]!, size: 8 }], [9]]; // `mmap`
-  const both = await runBoth({ words: "m", writes, condition: "hit==50 || hit==51" });
+  const both = await runBoth({ words: "m", at: ["hot", "write:total:8"], condition: "hit==50 || hit==51" });
   expect([both.stops.length, leftOut(both)]).toEqual([3, 110]);
-  const all = await runBoth({ words: "m", writes, systemCalls, condition: "hit&7==3" });
+  const all = await runBoth({ words: "m", at: ["hot", "write:total:8", "syscall:mmap"], condition: "hit&7==3" });
   expect(all.stops.length).toBeGreaterThan(10);
 }, 180_000);
 
