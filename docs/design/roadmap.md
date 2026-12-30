@@ -91,7 +91,6 @@ because QEMU does not look at its connection then. Missing:
 - QEMU 8.2 has a bug: it ends when gander asks for the regions of memory. The image of gander has 10.0, which answers.
 - Say on the screen that the image is being built. Only the command says it.
 - A call that waits, such as `pause`, comes back with `EINTR` when gander stops the program. Linux starts it again, so the program does not see a debugger.
-- What `sendmsg`, `recvmsg` and `readv` move, in `gander syscalls`. They only show addresses, and `read` and `write` show the data.
 - `--set` for `run`, to change a register or memory at a stop, as `emulate` has it for a variable.
 - Code that the program unpacks in memory is not in a recording.
 - Mark the code that ran on the screen, from a recording.
