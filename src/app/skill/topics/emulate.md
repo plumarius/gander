@@ -21,10 +21,11 @@ the one of gander. `file` says that the function is in a library, and then the n
 library. Something of another file has its name before it, as in `libbar.so:count = 0x4` or `a.out:config`. `fuzz` takes the same functions.
 
 A function of a program for Windows (PE) runs too, with its arguments where Windows puts them, and its DLLs next to it or in `--libraries`: `store.dll:open_it`.
-The functions of the C library of Windows run, with those of memory, locks and time of the system, such as `HeapAlloc`. At another one, such as `CreateFileW`,
+The functions of the C library of Windows run, with those of the system for memory, libraries, threads, texts and time, such as `VirtualProtect` and `GetProcAddress`. At another one, such as `CreateFileW`,
 the function stops: give its result with `--returns CreateFileW=-1`. The start of a DLL runs before the function, with its constructors of C++ and its
-`DllMain`. When it fails, all that it did is taken back, and `constructors` says why, such as `sub_180001140 (the start of the DLL) did not finish: it calls the import GetModuleHandleW`.
-Then a global variable that it fills has its first value, most often zeros: give the result of that function with `--returns GetModuleHandleW=0`, which also applies to the start, or the value of the variable with `--set`.
+`DllMain`. When it fails, all that it did is taken back, and `constructors` says why, such as `sub_180001140 (the start of the DLL) did not finish: it calls the import RegOpenKeyExW`.
+Then a global variable that it fills has its first value, most often zeros: give the result of that function with `--returns RegOpenKeyExW=2`, which also applies to the start, or the value of the variable with `--set`.
+A function that the program finds with `GetProcAddress` stops it only when it calls it, with its name, and `--returns` works for it too.
 The entry of an .exe does not run, so the variables that its constructors fill always need `--set`. A `throw` stops at the import `_CxxThrowException` or `RaiseException`. For a text of UTF-16, use `bytes:680069000000`, which is "hi".
 
 An argument is a number, `text:...`, `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`

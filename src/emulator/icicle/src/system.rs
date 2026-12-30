@@ -43,6 +43,8 @@ const SECOND: u64 = 1_000_000_000;
 const PRIVATE_AND_EMPTY: u64 = 0x22;
 const AT_AN_ADDRESS: u64 = 0x10_0010;
 const PAGE: u64 = 0x1000;
+/// Windows gives memory at multiples of this, and some programs find the start of a block so. For Linux, any page is good.
+const BLOCK: u64 = 0x1_0000;
 const SET_THREAD: u64 = 0x1002;
 const NO_LIMIT: u64 = u64::MAX;
 const STACK_LIMIT: (u64, u64) = (3, 0x80_0000);
@@ -124,7 +126,7 @@ fn know(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, 
         186 => Some(THREAD_ID),                             // gettid
         202 if b & FUTEX_KINDS == FUTEX_WAKE => Some(0),    // futex. No other thread waits
         9 if d & PRIVATE_AND_EMPTY == PRIVATE_AND_EMPTY && d & AT_AN_ADDRESS == 0 && b != 0 => Some(match b.checked_next_multiple_of(PAGE) {
-            Some(size) => match world.heap.allocate(cpu, size, PAGE) {
+            Some(size) => match world.heap.allocate(cpu, size, BLOCK) {
                 0 => NO_MEMORY,
                 at => {
                     world.areas.add(at, size, permissions_of(c));

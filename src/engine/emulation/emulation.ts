@@ -16,6 +16,7 @@ import { HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, STACK_TOP } fro
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
 import { placesOf } from "./linker.ts";
+import { findUnknown } from "./unknownFunction.ts";
 import { loadLibc } from "./ownLibc.ts";
 import { placeFiles } from "./placeFiles.ts";
 import type { Setting } from "./setting.ts";
@@ -43,8 +44,7 @@ export interface EmulationOptions {
 /** A function of our libc that runs in the place of an import. `registers`: those that the program had when it called it, and `steps`, how many instructions it ran before. */
 interface LibcCall { import: Import; registers: RegisterValues; stack: bigint; steps: number }
 
-/** The longest time that a timer takes, 24 days. */
-const MAX_TIMER = 2 ** 31 - 1;
+const MAX_TIMER = 2 ** 31 - 1; // milliseconds, which are 24 days
 /** The size of the instruction `syscall`. */
 const SYSTEM_CALL_SIZE = 2n;
 const DATA = { read: true, write: true, execute: false };
@@ -97,7 +97,7 @@ export class Emulation {
       return { problem };
     };
     const libc = await loadLibc(files[0]!.open.image);
-    const imports = await loadProgram(files, target, libc);
+    const imports = await loadProgram(files, target, libc, results.keys());
     if (!imports) return fail("the parts of the file cannot be in memory together");
 
     const { emulator } = target;
@@ -280,7 +280,7 @@ export class Emulation {
     this.stop = this.describe(reason);
     if (this.stop.kind === "returned" || this.stop.kind === "step" || this.stop.kind === "breakpoint") return;
     const by = (await this.runningCall())?.import ?? (await this.simulatedHere());
-    if (by) this.stop = { ...this.stop, by: by.sourceName } as EmulationStop;
+    this.stop = (await findUnknown(this, by)) ?? (by ? ({ ...this.stop, by: by.sourceName } as EmulationStop) : this.stop);
   }
 
   /** The function that the emulator does itself and that could not finish. */

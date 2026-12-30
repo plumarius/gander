@@ -3,30 +3,14 @@
  * They take their arguments as Windows gives them, and most of them then call musl. They are made from what the manuals of Microsoft say.
  * What needs a real system, such as files and windows, is not here: the program stops at the call.
  */
-#define _GNU_SOURCE
+#include "windows.h"
 #include <ctype.h>
 #include <errno.h>
 #include <malloc.h>
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <strings.h>
-#include <sys/mman.h>
 #include <time.h>
-
-#define FUNCTION(type, name) __attribute__((ms_abi)) type windows_##name
-/* The program can use it with another name too. */
-#define ALSO(other, name) extern __typeof(windows_##name) windows_##other __attribute__((alias("windows_" #name)));
-/* The emulator does these itself, as for a program of Linux, so they stop at the exact byte that is wrong. */
-#define SIMULATED(name) extern __typeof(name) simulated_##name __asm__("gander_" #name);
-SIMULATED(memcpy) SIMULATED(memset) SIMULATED(memcmp) SIMULATED(memchr) SIMULATED(strlen) SIMULATED(strnlen) SIMULATED(strcmp) SIMULATED(strncmp)
-SIMULATED(strcpy) SIMULATED(strncpy) SIMULATED(strcat) SIMULATED(strncat) SIMULATED(strchr) SIMULATED(strrchr) SIMULATED(strdup)
-
-/* A letter of UTF-16, and `long`, which has 4 bytes. */
-typedef uint16_t wide;
-typedef int32_t small;
 
 /*
  * Memory. Nothing made the heaps, and all of them are the one of the emulator.
@@ -59,6 +43,8 @@ FUNCTION(size_t, _msize_dbg)(void *at, int kind) { return malloc_usable_size(at)
 ALSO(_malloc_base, malloc) ALSO(_calloc_base, calloc) ALSO(_realloc_base, realloc) ALSO(_free_base, free) ALSO(_aligned_free, free)
 
 FUNCTION(void *, GetProcessHeap)(void) { return HEAP; }
+FUNCTION(void *, HeapCreate)(uint32_t flags, size_t first, size_t most) { return HEAP; }
+FUNCTION(int, HeapSetInformation)(void *heap, int what, void *from, size_t size) { return 1; }
 FUNCTION(void *, HeapAlloc)(void *heap, uint32_t flags, size_t size) { return flags & HEAP_ZERO ? calloc(1, size) : malloc(size); }
 FUNCTION(void *, HeapReAlloc)(void *heap, uint32_t flags, void *old, size_t size) {
 	if (flags & HEAP_IN_PLACE) return size > malloc_usable_size(old) ? 0 : old;
@@ -72,114 +58,13 @@ ALSO(GlobalAlloc, LocalAlloc) ALSO(GlobalFree, LocalFree) ALSO(RtlAllocateHeap, 
 FUNCTION(void *, CoTaskMemAlloc)(size_t size) { return malloc(size); }
 FUNCTION(void, CoTaskMemFree)(void *at) { free(at); }
 
-/* What the program can do with some pages, in the numbers of Windows and in the ones of mmap. */
-enum { PAGE = 0x1000, GUARD = 0x100, NO_ACCESS = 1 };
-static const struct { uint8_t windows, bits; } accesses[] = {
-	{NO_ACCESS, PROT_NONE}, {2, PROT_READ}, {4, PROT_READ | PROT_WRITE}, {0x10, PROT_EXEC}, {0x20, PROT_READ | PROT_EXEC}, {0x40, PROT_READ | PROT_WRITE | PROT_EXEC},
-	{8, PROT_READ | PROT_WRITE}, {0x80, PROT_READ | PROT_WRITE | PROT_EXEC}, // each process gets its own copy
-};
-enum { COPY_OF_ALL = 0x80, ACCESSES = sizeof accesses / sizeof *accesses };
-/* -1: Windows has no such number. */
-static int bits_of(uint32_t access) {
-	for (int i = 0; i < ACCESSES; i++) if (accesses[i].windows == (access & 0xff)) return access & GUARD ? PROT_NONE : accesses[i].bits;
-	return -1;
-}
-static uint32_t access_of(uint64_t bits) {
-	for (int i = 0; i < ACCESSES; i++) if (accesses[i].bits == bits) return accesses[i].windows;
-	return NO_ACCESS;
-}
-
-/* The emulator knows what memory there is. `origin`: where the memory starts that the program got at once. 0: there is nothing, until `end`. */
-struct memory { char *origin, *start, *end; uint64_t bits, first_bits; };
-extern int gander_memory_at(const void *at, struct memory *to);
-#define PAGE_OF(at) ((char *)((uintptr_t)(at) & -PAGE))
-#define END_OF_PAGES(at) PAGE_OF((char *)(at) + PAGE - 1)
-
-enum { COMMIT = 0x1000, RESERVE = 0x2000, FREE = 0x10000, DECOMMIT = 0x4000, RELEASE = 0x8000, BAD_ADDRESS = 487, BAD_PARAMETER = 87, NO_PLACE = 8, NO_POINTER = 998 };
-static void *failed(uint32_t error);
-
-/* All these pages are of the same memory. */
-static int is_one(char *start, char *end, struct memory *found) {
-	struct memory last;
-	return gander_memory_at(start, found) && gander_memory_at(end - 1, &last) && start < end && last.origin == found->origin;
-}
-
-FUNCTION(void *, VirtualAlloc)(void *at, size_t size, uint32_t how, uint32_t access) {
-	int bits = bits_of(access);
-	if (bits < 0 || !size || !(how & (COMMIT | RESERVE))) return failed(BAD_PARAMETER);
-	if (at && !(how & RESERVE)) {
-		struct memory found;
-		char *start = PAGE_OF(at), *end = END_OF_PAGES((char *)at + size);
-		return is_one(start, end, &found) && !mprotect(start, end - start, bits) ? start : failed(BAD_ADDRESS);
-	}
-	if (at) return failed(BAD_ADDRESS); // there is no place to choose
-	void *made = mmap(0, size, how & COMMIT ? bits : PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-	return made == MAP_FAILED ? failed(NO_PLACE) : made;
-}
-FUNCTION(int, VirtualFree)(void *at, size_t size, uint32_t how) {
-	struct memory found;
-	if (how != RELEASE && how != DECOMMIT || how == RELEASE && size) return failed(BAD_PARAMETER), 0;
-	if (!gander_memory_at(at, &found) || how == RELEASE && found.origin != at) return failed(BAD_ADDRESS), 0;
-	char *start = PAGE_OF(at), *end = size ? END_OF_PAGES((char *)at + size) : 0;
-	if (!end) for (struct memory next = found; end = next.end, gander_memory_at(end, &next) && next.origin == found.origin;) {}
-	if (how == RELEASE) return munmap(start, end - start), 1;
-	if (!is_one(start, end, &found)) return failed(BAD_ADDRESS), 0;
-	mprotect(start, end - start, PROT_READ | PROT_WRITE); // the program finds zeros when it asks for them again
-	simulated_memset(start, 0, end - start);
-	return mprotect(start, end - start, PROT_NONE), 1;
-}
-FUNCTION(int, VirtualProtect)(void *at, size_t size, uint32_t access, uint32_t *before) {
-	struct memory found;
-	int bits = bits_of(access);
-	char *start = PAGE_OF(at), *end = END_OF_PAGES((char *)at + size);
-	if (bits < 0) return failed(BAD_PARAMETER), 0;
-	if (!before) return failed(NO_POINTER), 0;
-	if (!gander_memory_at(start, &found) || mprotect(start, end - start, bits)) return failed(BAD_ADDRESS), 0;
-	return *before = access_of(found.bits), 1;
-}
-
-static char *image_with(const void *at);
-struct region { void *start, *origin; uint32_t first_access; uint16_t part; size_t size; uint32_t state, access, type; };
-FUNCTION(size_t, VirtualQuery)(const void *at, struct region *to, size_t size) {
-	enum { OF_IMAGE = 0x1000000, OF_PROGRAM = 0x20000 };
-	struct memory found;
-	if (size < sizeof *to) return failed(24), 0;
-	if ((uintptr_t)at >> 47) return failed(BAD_PARAMETER), 0;
-	char *start = PAGE_OF(at), *image = image_with(at);
-	int is_there = gander_memory_at(at, &found);
-	*to = (struct region){.start = start, .size = END_OF_PAGES(found.end) - start, .state = FREE, .access = NO_ACCESS};
-	if (is_there) {
-		to->origin = image ? image : found.origin;
-		to->first_access = image ? COPY_OF_ALL : access_of(found.first_bits);
-		to->state = found.bits ? COMMIT : RESERVE;
-		to->access = found.bits ? access_of(found.bits) : 0;
-		to->type = image ? OF_IMAGE : OF_PROGRAM;
-	}
-	return sizeof *to;
-}
-FUNCTION(int, FlushInstructionCache)(void *process, const void *at, size_t size) { return 1; }
-
-/* The files of the program that are in the memory. */
-struct file { size_t moved; char *start; const char *name; };
-extern struct { struct file *all; size_t count; } gander_files;
-static uint32_t image_size(char *image) { return *(uint32_t *)(image + *(uint32_t *)(image + 60) + 80); }
-static char *image_with(const void *at) {
-	for (size_t i = 0; i < gander_files.count; i++) {
-		char *start = gander_files.all[i].start;
-		if ((char *)at >= start && (char *)at < start + image_size(start)) return start;
-	}
-	return 0;
-}
-
 /*
  * The state of the thread. There is only one, so a lock is always free.
  */
-#define LAST_ERROR (*(uint32_t __seg_gs *)0x68)
 #define DEBUGGED ((*(uint8_t * __seg_gs *)0x60)[2])
 
 FUNCTION(uint32_t, GetLastError)(void) { return LAST_ERROR; }
 FUNCTION(void, SetLastError)(uint32_t error) { LAST_ERROR = error; }
-static void *failed(uint32_t error) { return LAST_ERROR = error, (void *)0; }
 FUNCTION(int *, _errno)(void) { return &errno; }
 FUNCTION(uint32_t, GetCurrentProcessId)(void) { return *(uint32_t __seg_gs *)0x40; }
 FUNCTION(uint32_t, GetCurrentThreadId)(void) { return *(uint32_t __seg_gs *)0x48; }
@@ -194,10 +79,31 @@ FUNCTION(int, TryEnterCriticalSection)(void *lock) { return 1; }
 FUNCTION(int, InitializeCriticalSectionAndSpinCount)(void *lock, uint32_t count) { return 1; }
 FUNCTION(int, InitializeCriticalSectionEx)(void *lock, uint32_t count, uint32_t flags) { return 1; }
 FUNCTION(void, InitializeSRWLock)(void **lock) { *lock = 0; }
+ALSO(InitializeConditionVariable, InitializeSRWLock)
 ALSO(LeaveCriticalSection, EnterCriticalSection) ALSO(InitializeCriticalSection, EnterCriticalSection) ALSO(DeleteCriticalSection, EnterCriticalSection)
 ALSO(AcquireSRWLockExclusive, EnterCriticalSection) ALSO(ReleaseSRWLockExclusive, EnterCriticalSection)
 ALSO(AcquireSRWLockShared, EnterCriticalSection) ALSO(ReleaseSRWLockShared, EnterCriticalSection)
 ALSO(WakeConditionVariable, EnterCriticalSection) ALSO(WakeAllConditionVariable, EnterCriticalSection)
+
+/* Runs the function only the first time. When it gives 0, the next call tries again. */
+typedef int __attribute__((ms_abi)) first_time(void **once, void *argument, void **result);
+FUNCTION(int, InitOnceExecuteOnce)(void **once, first_time *function, void *argument, void **result) {
+	enum { DONE = 2 }; // the program can keep an address, whose two lowest bits are free
+	void *made = 0;
+	if (!*once) {
+		if (!function(once, argument, &made)) return 0;
+		*once = (void *)((uintptr_t)made | DONE);
+	}
+	if (result) *result = (void *)((uintptr_t)*once & ~3);
+	return 1;
+}
+
+/* Nobody listens to the events of the program. */
+FUNCTION(uint32_t, EventRegister)(const void *who, void *when_someone_listens, void *context, uint64_t *handle) { return *handle = 1, 0; }
+FUNCTION(uint32_t, EventUnregister)(uint64_t handle) { return 0; }
+ALSO(EventWrite, EventUnregister) ALSO(EventWriteTransfer, EventUnregister) ALSO(EventSetInformation, EventUnregister)
+ALSO(EtwEventRegister, EventRegister) ALSO(EtwEventUnregister, EventUnregister) ALSO(EtwEventWrite, EventUnregister) ALSO(EtwEventWriteTransfer, EventUnregister)
+ALSO(EtwEventSetInformation, EventUnregister)
 
 /* The program never ends here, so what it wants to do then does not run. */
 FUNCTION(int, atexit)(void *function) { return 0; }
@@ -221,9 +127,46 @@ FUNCTION(int, _initterm_e)(checked_starter **at, checked_starter **end) {
 }
 ALSO(_initialize_onexit_table, atexit) ALSO(_configure_narrow_argv, atexit) ALSO(_initialize_narrow_environment, atexit) ALSO(__dllonexit, _onexit)
 ALSO(_lock, EnterCriticalSection) ALSO(_unlock, EnterCriticalSection)
+ALSO(_lock_locales, EnterCriticalSection) ALSO(_unlock_locales, EnterCriticalSection)
 FUNCTION(int, DisableThreadLibraryCalls)(void *library) { return 1; }
 FUNCTION(int, RtlAddFunctionTable)(void *table, uint32_t count, uint64_t base) { return 1; }
 FUNCTION(void, InitializeSListHead)(uint64_t *head) { head[0] = head[1] = 0; }
+
+/*
+ * The variables of the thread that a program asks for while it runs. The code can read the first ones without a call, in the TEB.
+ */
+enum { TLS_COUNT = 64, FLS_COUNT = 128 };
+#define TLS ((void **)(*(char * __seg_gs *)0x30 + 0x1480))
+typedef void __attribute__((ms_abi)) at_end(void *);
+static struct { char is_used; void *value; at_end *end; } fibers[FLS_COUNT];
+static char tls_used[TLS_COUNT];
+
+FUNCTION(uint32_t, TlsAlloc)(void) {
+	for (uint32_t i = 0; i < TLS_COUNT; i++) if (!tls_used[i]) return tls_used[i] = 1, TLS[i] = 0, i;
+	return failed(NO_PLACE), -1;
+}
+FUNCTION(void *, TlsGetValue)(uint32_t i) { return i < TLS_COUNT ? LAST_ERROR = 0, TLS[i] : failed(BAD_PARAMETER); }
+FUNCTION(int, TlsSetValue)(uint32_t i, void *value) { return i < TLS_COUNT ? TLS[i] = value, 1 : (failed(BAD_PARAMETER), 0); }
+FUNCTION(int, TlsFree)(uint32_t i) { return i < TLS_COUNT && tls_used[i] ? tls_used[i] = 0, 1 : (failed(BAD_PARAMETER), 0); }
+FUNCTION(uint32_t, FlsAlloc)(at_end *end) {
+	for (uint32_t i = 1; i < FLS_COUNT; i++) if (!fibers[i].is_used) return fibers[i].is_used = 1, fibers[i].value = 0, fibers[i].end = end, i;
+	return failed(NO_PLACE), -1;
+}
+FUNCTION(void *, FlsGetValue)(uint32_t i) { return i < FLS_COUNT && fibers[i].is_used ? LAST_ERROR = 0, fibers[i].value : failed(BAD_PARAMETER); }
+/* This one leaves the last error as it is. */
+FUNCTION(void *, FlsGetValue2)(uint32_t i) { return i < FLS_COUNT && fibers[i].is_used ? fibers[i].value : 0; }
+FUNCTION(int, FlsSetValue)(uint32_t i, void *value) { return i < FLS_COUNT && fibers[i].is_used ? fibers[i].value = value, 1 : (failed(BAD_PARAMETER), 0); }
+FUNCTION(int, FlsFree)(uint32_t i) {
+	if (i >= FLS_COUNT || !fibers[i].is_used) return failed(BAD_PARAMETER), 0;
+	if (fibers[i].end && fibers[i].value) fibers[i].end(fibers[i].value);
+	return fibers[i].is_used = 0, 1;
+}
+
+/* The environment is empty, as for a program of Linux. */
+FUNCTION(uint32_t, GetEnvironmentVariableA)(const void *name, void *to, uint32_t size) { return failed(NO_VARIABLE), 0; }
+ALSO(GetEnvironmentVariableW, GetEnvironmentVariableA)
+FUNCTION(void *, getenv)(const void *name) { return 0; }
+ALSO(_wgetenv, getenv)
 
 /*
  * The clock, which is the one of the emulator, and the computer.
@@ -254,6 +197,16 @@ FUNCTION(void, GetSystemInfo)(struct computer *to) {
 	*to = (struct computer){.processor = 9, .page = 0x1000, .first = 0x10000, .last = 0x7ffffffeffff, .mask = 1, .count = 1, .type = 8664, .block = 0x10000, .level = 6};
 }
 ALSO(GetNativeSystemInfo, GetSystemInfo)
+/* A program whose manifest does not name a newer Windows hears that it is Windows 8. */
+struct version { uint32_t size, major, minor, build, platform; };
+static int tell_version(struct version *to, size_t shortest) {
+	if (to->size < shortest) return failed(NO_ROOM), 0;
+	uint32_t size = to->size;
+	simulated_memset(to, 0, size);
+	return *to = (struct version){size, 6, 2, 9200, 2}, 1;
+}
+FUNCTION(int, GetVersionExA)(struct version *to) { return tell_version(to, 148); }
+FUNCTION(int, GetVersionExW)(struct version *to) { return tell_version(to, 276); }
 
 /* The features that one bit of `cpuid` tells, by their number in Windows. The system also has to know AVX, and this one does not. */
 enum { IN_EBX, IN_ECX, IN_EDX, ALWAYS_THERE };
@@ -445,17 +398,27 @@ FUNCTION(int, rand)(void) {
 	random_state = random_state * 214013 + 2531011;
 	return random_state >> 16 & 0x7fff;
 }
-/* The one of Windows gives other numbers each time. Here they are the same in each run, and `srand` does not change them. */
-FUNCTION(int, rand_s)(unsigned *to) {
+/* Those of Windows give other numbers each time. Here they are the same in each run, and `srand` does not change them. */
+static unsigned next_number(void) {
 	static unsigned state = 1;
-	return to ? (*to = state = state * 1664525 + 1013904223), 0 : BAD_ARGUMENT;
+	return state = state * 1664525 + 1013904223;
 }
+FUNCTION(int, rand_s)(unsigned *to) { return to ? (*to = next_number()), 0 : BAD_ARGUMENT; }
+/* The other name is the one of RtlGenRandom in its library. */
+FUNCTION(int, ProcessPrng)(uint8_t *to, size_t size) {
+	while (size--) *to++ = next_number() >> 24;
+	return 1;
+}
+FUNCTION(int, SystemFunction036)(void *to, uint32_t size) { return windows_ProcessPrng(to, size); }
+FUNCTION(int, BCryptGenRandom)(void *provider, void *to, uint32_t size, uint32_t flags) { return windows_ProcessPrng(to, size), 0; }
 
 #define OF_NUMBER(name) FUNCTION(double, name)(double x) { return name(x); } FUNCTION(float, name##f)(float x) { return name##f(x); }
 #define OF_NUMBERS(name) FUNCTION(double, name)(double x, double y) { return name(x, y); } FUNCTION(float, name##f)(float x, float y) { return name##f(x, y); }
 OF_NUMBER(sqrt) OF_NUMBER(floor) OF_NUMBER(ceil) OF_NUMBER(fabs) OF_NUMBER(round) OF_NUMBER(trunc) OF_NUMBER(exp) OF_NUMBER(log) OF_NUMBER(log2) OF_NUMBER(log10)
 OF_NUMBER(sin) OF_NUMBER(cos) OF_NUMBER(tan) OF_NUMBER(asin) OF_NUMBER(acos) OF_NUMBER(atan) OF_NUMBER(sinh) OF_NUMBER(cosh) OF_NUMBER(tanh)
-OF_NUMBERS(pow) OF_NUMBERS(fmod) OF_NUMBERS(atan2)
+OF_NUMBERS(pow) OF_NUMBERS(fmod) OF_NUMBERS(atan2) OF_NUMBERS(nextafter)
+FUNCTION(double, ldexp)(double x, int power) { return ldexp(x, power); }
+FUNCTION(long long, llround)(double x) { return llround(x); }
 
 typedef int __attribute__((ms_abi)) comparison(const void *, const void *);
 static int with_comparison(const void *a, const void *b, void *function) { return ((comparison *)function)(a, b); }

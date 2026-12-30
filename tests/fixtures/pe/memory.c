@@ -41,7 +41,7 @@ EXPORT int describe(void) {
   return (all.start == made + PAGE && all.origin == made && all.size == 2 * PAGE && all.state == COMMIT && all.access == DATA && all.type == 0x20000)
     | (first.size == PAGE && first.access == DATA) << 1 | (second.size == PAGE && second.access == READ && second.first_access == DATA) << 2
     | (code.origin == &__ImageBase && code.type == 0x1000000 && code.access == RUN) << 3 | (before == READ && again.size == 3 * PAGE) << 4
-    | (about(0).state == FREE) << 5;
+    | (about(0).state == FREE) << 5 | ((word)made % 0x10000 == 0 && (word)VirtualAlloc(0, PAGE, COMMIT, DATA) % 0x10000 == 0) << 6;
 }
 EXPORT int reserve(void) {
   char *made = VirtualAlloc(0, 2 * PAGE, RESERVE, DATA);

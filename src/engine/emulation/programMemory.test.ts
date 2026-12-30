@@ -47,7 +47,7 @@ emulatorTest("a program for Windows changes its constants after it asks for that
 });
 
 emulatorTest("VirtualQuery says what each part of the memory is", async () => {
-  expect(await emulate(windows, "describe")).toBe(0b111111);
+  expect(await emulate(windows, "describe")).toBe(0b1111111);
 });
 
 emulatorTest("memory of VirtualAlloc can be used only while the program has it", async () => {

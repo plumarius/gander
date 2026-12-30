@@ -21,6 +21,14 @@ export const argumentIndex = (at: bigint): number | null => (at >= ARGUMENTS && 
 export const IMPORTS = 0x7f00_0000_0000n;
 export const IMPORT_SPACING = 0x1_0000n;
 
+/** Where a library is that the program uses and that is not here. Nothing is there. */
+export const libraryNotHere = (index: number): bigint => 0x7f20_0000_0000n + BigInt(index) * 0x1000_0000n;
+/** Our libc gives these addresses for the functions that the program looks for while it runs and that nobody has. */
+const ASKED = 0x7f40_0000_0000n;
+const ASKED_SPACING = 0x10n;
+/** Which one an address is of. null: it is of none. */
+export const askedIndex = (at: bigint): number | null => (at >= ASKED && at < HEAP ? Number((at - ASKED) / ASKED_SPACING) : null);
+
 /** The memory that malloc gives. */
 export const HEAP = address(0x7f80_0000_0000n);
 
@@ -66,4 +74,4 @@ export const RETURN = address(0x7fff_ffff_0000n);
 
 export const importAddress = (index: number): Address => address(IMPORTS + BigInt(index) * IMPORT_SPACING);
 /** The index of the import that has an address. null: it is not of an import. */
-export const importIndex = (at: Address): number | null => (at >= IMPORTS && at < HEAP ? Number((at - IMPORTS) / IMPORT_SPACING) : null);
+export const importIndex = (at: Address): number | null => (at >= IMPORTS && at < libraryNotHere(0) ? Number((at - IMPORTS) / IMPORT_SPACING) : null);

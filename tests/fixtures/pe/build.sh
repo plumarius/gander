@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll, system.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -69,5 +69,9 @@ cd "$from"
 printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetLastError\n VirtualAlloc\n VirtualFree\n VirtualProtect\n VirtualQuery\n' > "$made/system.def"
 llvm-dlltool -m i386:x86-64 -d "$made/system.def" -l "$made/system.lib"
 clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c memory.c -o "$made/memory.obj"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n FlsAlloc\n FlsFree\n FlsGetValue\n FlsSetValue\n GetCPInfo\n GetEnvironmentVariableW\n GetLastError\n GetModuleFileNameA\n GetModuleFileNameW\n GetModuleHandleA\n GetModuleHandleExW\n GetModuleHandleW\n GetProcAddress\n GetStdHandle\n GetStringTypeW\n InitOnceExecuteOnce\n LCMapStringW\n LoadLibraryA\n LoadLibraryExW\n MultiByteToWideChar\n TlsAlloc\n TlsFree\n TlsGetValue\n TlsSetValue\n WideCharToMultiByte\n WriteFile\n' > "$made/system2.def"
+llvm-dlltool -m i386:x86-64 -d "$made/system2.def" -l "$made/system2.lib"
+clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c system.c -o "$made/ofsystem.obj"
+lld-link /dll /nodefaultlib /noentry /Brepro /out:system.dll /implib:"$made/ofsystem.lib" "$made/ofsystem.obj" "$made/system2.lib" "$made/log.lib"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:memory.dll /implib:"$made/memory.lib" "$made/memory.obj" "$made/system.lib"
 rm -r "$made"
