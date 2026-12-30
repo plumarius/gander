@@ -116,7 +116,7 @@ impl Fuzzer {
 
     /// The code that ran, as ranges of addresses. Icicle only translates what the program gets to.
     pub fn reached(&self, program: &Program) -> Vec<Range<u64>> {
-        program.vm.code.blocks.iter().filter(|block| self.setup.code[0].contains(&block.start)).map(|block| block.start..block.end).collect()
+        program.ran().filter(|block| self.setup.code[0].contains(&block.start)).collect()
     }
 
     /// Goes on for some time, or until someone interrupts it.

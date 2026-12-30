@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use icicle_vm::cpu::Cpu;
 
-use crate::{memory::{self, Fault}, registers, world::{Rules, World}};
+use crate::{areas::permissions_of, memory::{self, Fault}, registers, world::{Rules, World}};
 
 /// The errors that Linux gives, as negative numbers.
 const NOT_FOUND: i64 = -2;
@@ -39,8 +39,7 @@ const FUTEX_WAKE: u64 = 1;
 const START_OF_TIME: u64 = 1_767_225_600;
 const SECOND: u64 = 1_000_000_000;
 
-/// Memory that a program asks for: with code, only for itself and not from a file, and at an address that it chooses.
-const EXECUTABLE: u64 = 4;
+/// Memory that a program asks for: only for itself and not from a file, and at an address that it chooses.
 const PRIVATE_AND_EMPTY: u64 = 0x22;
 const AT_AN_ADDRESS: u64 = 0x10_0010;
 const PAGE: u64 = 0x1000;
@@ -124,17 +123,26 @@ fn know(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, 
         }
         186 => Some(THREAD_ID),                             // gettid
         202 if b & FUTEX_KINDS == FUTEX_WAKE => Some(0),    // futex. No other thread waits
-        9 if c & EXECUTABLE == 0 && d & PRIVATE_AND_EMPTY == PRIVATE_AND_EMPTY && d & AT_AN_ADDRESS == 0 && b != 0 => Some(match b.checked_next_multiple_of(PAGE) {
+        9 if d & PRIVATE_AND_EMPTY == PRIVATE_AND_EMPTY && d & AT_AN_ADDRESS == 0 && b != 0 => Some(match b.checked_next_multiple_of(PAGE) {
             Some(size) => match world.heap.allocate(cpu, size, PAGE) {
                 0 => NO_MEMORY,
-                at => at as i64,
+                at => {
+                    world.areas.add(at, size, permissions_of(c));
+                    world.protect(cpu, at, at + size, permissions_of(c));
+                    at as i64
+                }
             },
             None => NO_MEMORY,
         }), // mmap
-        10 if c & EXECUTABLE == 0 => Some(0), // mprotect. The program can still do what it could before
+        10 => Some(match a.checked_add(b).and_then(|end| end.checked_next_multiple_of(PAGE)) {
+            _ if !a.is_multiple_of(PAGE) => BAD_ARGUMENT,
+            Some(end) if end == a || world.protect(cpu, a, end, permissions_of(c)) => 0,
+            _ => NO_MEMORY,
+        }), // mprotect
         11 => {
             // A part of a block stays.
             if world.heap.size_of(a).is_ok_and(|size| b.checked_next_multiple_of(PAGE) == Some(size)) {
+                world.areas.remove(a);
                 world.heap.free(cpu, a)?;
             }
             Some(0) // munmap

@@ -267,6 +267,7 @@ impl Machine {
                 let is_new = cpu.mem.map_memory_len(start, end - start, Mapping { perm: perm::MAP | perm::INIT, value: 0 });
                 if is_new {
                     memory::allow(cpu, *at, *size, *permissions);
+                    self.program.world.areas.add(*at, *size, *permissions);
                 }
                 is_new
             }

@@ -1,7 +1,7 @@
 //! What some functions of libc do. gander does them itself because then the program stops at the exact byte that is wrong.
-use icicle_vm::cpu::Cpu;
+use icicle_vm::cpu::{Cpu, mem::perm};
 
-use crate::{heap::ALIGNMENT, memory::{self, Fault}, world::World};
+use crate::{areas::bits_of, heap::ALIGNMENT, memory::{self, Fault}, world::World};
 
 type Result = std::result::Result<u64, Fault>;
 /// The arguments are those of the first registers.
@@ -13,7 +13,7 @@ const NO_LIMIT: u64 = u64::MAX;
 /// How much of each side a fuzzer sees.
 const LONGEST_COMPARED: u64 = 64;
 
-const SIMULATIONS: [(&str, Simulation); 35] = [
+const SIMULATIONS: [(&str, Simulation); 36] = [
     ("memcpy", copy),
     ("memmove", copy),
     ("mempcpy", |world, cpu, args| Ok(copy(world, cpu, args)? + args[2])),
@@ -78,6 +78,7 @@ const SIMULATIONS: [(&str, Simulation); 35] = [
         let start = if image == 1 { world.thread_start } else { image };
         Ok(start.wrapping_add(memory::read_word(cpu, at + 8)?))
     }),
+    ("memory_at", tell_memory),
     ("malloc_usable_size", |world, _, [at, ..]| if at == 0 { Ok(0) } else { world.heap.size_of(at) }),
 ];
 /// The ones that also get the size of the memory, after the other arguments, and stop the program when it is too small.
@@ -105,6 +106,20 @@ impl Function {
     }
 }
 
+/// `struct memory` of our libc: what the program has at an address. It gets the bits of `mmap`. 0: there is nothing, and the end is where the next memory starts.
+fn tell_memory(world: &mut World, cpu: &mut Cpu, [at, to, _]: [u64; 3]) -> Result {
+    let page = at & !(memory::PAGE - 1);
+    let area = world.areas.at(at);
+    let is_heap = area.is_none() && world.heap.has(at);
+    let told = match area {
+        Some(area) => [area.origin, area.start, area.end, bits_of(area.permissions), bits_of(area.first_permissions)],
+        None if is_heap => [page, page, page + memory::PAGE, bits_of(perm::READ | perm::WRITE), bits_of(perm::READ | perm::WRITE)],
+        None => [0, page, world.areas.next_after(at).unwrap_or(u64::MAX), 0, 0],
+    };
+    let bytes: Vec<u8> = told.iter().flat_map(|word| word.to_le_bytes()).collect();
+    memory::write(cpu, to, &bytes)?;
+    Ok(u64::from(area.is_some() || is_heap))
+}
 
 fn copy(_: &mut World, cpu: &mut Cpu, [to, from, size]: [u64; 3]) -> Result {
     if to > from && to - from < size {

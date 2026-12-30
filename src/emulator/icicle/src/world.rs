@@ -1,7 +1,9 @@
 //! What is outside of the program: the functions of other libraries, and the system.
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
 
-use crate::{heap::Heap, libc::Function};
+use icicle_vm::cpu::{Cpu, mem::perm};
+
+use crate::{areas::Areas, heap::Heap, libc::Function, memory::{self, PAGE}};
 
 /// What happens at the first instruction of a function that does not run.
 #[derive(Clone, Copy)]
@@ -49,6 +51,11 @@ pub struct Call {
 #[derive(Clone, Default)]
 pub struct World {
     pub heap: Heap,
+    pub areas: Areas,
+    /// Which code the program has. Another number: there can be other instructions in `changing`.
+    pub code: Code,
+    /// The memory whose code changed at some time. This does not go back with the program.
+    pub changing: Vec<Range<u64>>,
     /// How much memory the program has from `brk`.
     pub break_size: u64,
     /// Where the thread variables of the program start.
@@ -64,11 +71,76 @@ pub struct World {
     pub compared: Vec<[Vec<u8>; 2]>,
 }
 
+/// No two are the same, also after the program goes back. The first one is what the client loads.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Code(u64);
+
+impl Code {
+    pub fn another() -> Self {
+        thread_local! {
+            static LAST: Cell<u64> = const { Cell::new(0) };
+        }
+        LAST.set(LAST.get() + 1);
+        Self(LAST.get())
+    }
+}
+
 impl World {
+    /// Changes what the program can do with the bytes that it has in some pages. false: it has none in one of them.
+    pub fn protect(&mut self, cpu: &mut Cpu, start: u64, end: u64, permissions: u8) -> bool {
+        let mut parts: Vec<_> = self.areas.within(start, end).iter().map(|area| area.start..area.end).collect();
+        if self.heap.has(start) && self.heap.has(end - 1) {
+            parts.extend(self.heap.used_within(start, end)); // the bytes between two blocks are of nobody
+        } else if !covers_pages(&parts, start, end) {
+            return false;
+        }
+        for part in parts {
+            if (cpu.mem.get_perm(part.start) | permissions) & perm::EXEC != 0 {
+                self.change_code(&part);
+            }
+            memory::allow(cpu, part.start, part.end - part.start, permissions);
+        }
+        self.areas.change(start, end, permissions);
+        true
+    }
+
+    /// Icicle does not let the program write where it has translated code. After this, it can. false: the program cannot write there anyway, or nothing is translated.
+    pub fn open_code(&mut self, cpu: &mut Cpu, at: u64, size: u64) -> bool {
+        let mut has_opened = false;
+        for area in self.areas.within(at & !(PAGE - 1), (at + size).next_multiple_of(PAGE)) {
+            let is_closed = area.permissions & perm::WRITE != 0 && memory::first_without(cpu, area.start, area.end - area.start, perm::WRITE).is_some();
+            if is_closed {
+                memory::allow(cpu, area.start, area.end - area.start, area.permissions);
+                self.change_code(&(area.start..area.end));
+                has_opened = true;
+            }
+        }
+        has_opened
+    }
+
+    fn change_code(&mut self, changed: &Range<u64>) {
+        self.code = Code::another();
+        if !self.changing.iter().any(|known| known.start <= changed.start && changed.end <= known.end) {
+            self.changing.push(changed.clone());
+        }
+    }
+
     pub fn add_call(&mut self, call: Call) {
         while self.calls.last().is_some_and(|last| last.stack <= call.stack) {
             self.calls.pop();
         }
         self.calls.push(Rc::new(call));
     }
+}
+
+/// The parts are in order, and each page from `start` to `end` has bytes of one of them.
+fn covers_pages(parts: &[Range<u64>], start: u64, end: u64) -> bool {
+    let mut covered = start;
+    for part in parts {
+        if part.start & !(PAGE - 1) > covered {
+            return false;
+        }
+        covered = part.end.next_multiple_of(PAGE);
+    }
+    covered >= end
 }

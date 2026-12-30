@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -65,4 +65,9 @@ start start start start.obj
 start start_refused refuse start.obj
 start start_unfinished need start.obj
 start start_user start startuser.obj
+cd "$from"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n GetLastError\n VirtualAlloc\n VirtualFree\n VirtualProtect\n VirtualQuery\n' > "$made/system.def"
+llvm-dlltool -m i386:x86-64 -d "$made/system.def" -l "$made/system.lib"
+clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c memory.c -o "$made/memory.obj"
+lld-link /dll /nodefaultlib /noentry /Brepro /out:memory.dll /implib:"$made/memory.lib" "$made/memory.obj" "$made/system.lib"
 rm -r "$made"

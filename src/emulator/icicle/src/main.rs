@@ -1,5 +1,6 @@
 //! An emulator that a client controls with the GDB Remote Serial Protocol, on stdin and stdout.
 //! It starts with no memory. The packets that GDB does not have start with `QGander`.
+mod areas;
 mod fuzz;
 mod heap;
 mod history;
@@ -12,6 +13,7 @@ mod registers;
 mod setup;
 mod stop;
 mod system;
+mod translated;
 mod world;
 mod x86;
 

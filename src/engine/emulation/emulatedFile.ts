@@ -42,8 +42,8 @@ export class EmulatedFile {
 
   /** Where the first bytes of the file are. null: they are not in the memory of the program. */
   get header(): Address | null {
-    const { mappings } = this.open.image;
-    return mappings.find(({ source, address }) => source?.offset === 0n && isElf(this.open.memory.read(address, MAGIC_SIZE)))?.address ?? null;
+    const { mappings, details } = this.open.image;
+    return mappings.find(({ source, address }) => source?.offset === 0n && (details.format === "pe" || isElf(this.open.memory.read(address, MAGIC_SIZE))))?.address ?? null;
   }
 
   /** The program made its thread itself, with a new copy of the variables. */

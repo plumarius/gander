@@ -109,7 +109,6 @@ emulatorTest("a function stops at what only Windows has, and never gets an answe
   expect((await emulate("open_thing", [], { results: new Map([["OpenThing", 4n]]) })).result).toBe("0x5");
   expect((await emulate("ask_system")).stopped).toBe("it calls the function 0x18 of the system");
   expect((await emulate("fail_fast")).stopped).toBe("it stops itself");
-  expect((await emulate("for_code")).stopped).toBe("VirtualAlloc calls mmap(0x0, 0x1000, 0x7) of the system");
 });
 
 emulatorTest("the libraries of the program are linked, by a number, with another case and through a third one", async () => {
