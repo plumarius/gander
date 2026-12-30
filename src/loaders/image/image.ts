@@ -23,6 +23,10 @@ export type FormatDetails = { format: "elf"; elf: ElfDetails } | { format: "pe";
 export const elfOf = ({ details }: Pick<Image, "details">): ElfDetails | null => (details.format === "elf" ? details.elf : null);
 export const peOf = ({ details }: Pick<Image, "details">): PeDetails | null => (details.format === "pe" ? details.pe : null);
 
+/** Nothing loads it, so it has all its libraries inside. */
+export const isStatic = ({ details, type, entry, libraries, ownName }: Pick<Image, "details" | "type" | "entry" | "libraries" | "ownName">): boolean =>
+  details.format === "elf" && type !== "object" && entry !== null && details.elf.interpreter === null && libraries.length === 0 && ownName === null;
+
 /** One loaded binary, in the same shape for every format. */
 export interface Image {
   platform: Platform;

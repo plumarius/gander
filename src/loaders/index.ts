@@ -23,7 +23,7 @@ export type { CallingConvention } from "./image/callingConvention.ts";
 export type { Choice } from "./image/choice.ts";
 export type { CodeExtent, GuardedCode } from "./image/codeExtent.ts";
 export type { FunctionHint, FunctionHintOrigin } from "./image/functionHint.ts";
-export { elfOf, type FormatDetails, type Image, peOf } from "./image/image.ts";
+export { elfOf, type FormatDetails, type Image, isStatic, peOf } from "./image/image.ts";
 export type { Import, ImportLibrary } from "./image/import.ts";
 export { findInFile, type Mapping, type Permissions } from "./image/mapping.ts";
 export { LINUX, type Platform } from "./image/platform.ts";

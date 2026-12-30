@@ -1,4 +1,4 @@
-import type { Image } from "../../loaders/index.ts";
+import { type Image, isStatic } from "../../loaders/index.ts";
 import { hex } from "../../shared/index.ts";
 import type { ImageCommand } from "./command.ts";
 
@@ -15,8 +15,7 @@ export const imageCommands: Record<string, ImageCommand> = {
       type,
       architecture: platform.processor,
       entry: entry === null ? null : hex(entry),
-      // Nothing loads it, so it has all its libraries inside.
-      static: details.format === "elf" && type !== "object" && entry !== null && details.elf.interpreter === null && libraries.length === 0 && ownName === null ? true : null,
+      static: isStatic({ details, type, entry, libraries, ownName }) ? true : null,
       interpreter: details.format === "elf" ? details.elf.interpreter : null,
       needed: libraries,
       soname: ownName,
