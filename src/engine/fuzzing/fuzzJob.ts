@@ -5,6 +5,7 @@ import type { EmulatedFile } from "../emulation/emulatedFile.ts";
 import { Emulation, type EmulationOptions } from "../emulation/emulation.ts";
 import { placeOf } from "../emulation/givenMemory.ts";
 import { RETURN } from "../emulation/layout.ts";
+import { failedText } from "../emulation/report.ts";
 import type { OpenImage } from "../openImage.ts";
 import { registerValue } from "../run/liveValues.ts";
 
@@ -40,8 +41,8 @@ export class FuzzJob {
     return new FuzzJob(emulation);
   }
 
-  get failedConstructors() {
-    return this.emulation.failedConstructors;
+  failedConstructors(open: OpenImage): string[] {
+    return failedText(open, this.emulation);
   }
 
   /** Gives it inputs to start from, or that another one found. */

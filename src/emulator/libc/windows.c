@@ -123,6 +123,26 @@ FUNCTION(int, _register_onexit_function)(void *table, void *function) { return 0
 ALSO(_crt_atexit, atexit)
 
 /*
+ * The start of a DLL, which prepares its variables before the program uses them. Nothing here needs the tables of what runs at the end, or the ones to
+ * walk the stack, so the program only hears that they are kept.
+ */
+typedef void __attribute__((ms_abi)) starter(void);
+typedef int __attribute__((ms_abi)) checked_starter(void);
+FUNCTION(void, _initterm)(starter **at, starter **end) {
+	for (; at < end; at++) if (*at) (*at)();
+}
+FUNCTION(int, _initterm_e)(checked_starter **at, checked_starter **end) {
+	int error = 0;
+	for (; !error && at < end; at++) if (*at) error = (*at)();
+	return error;
+}
+ALSO(_initialize_onexit_table, atexit) ALSO(_configure_narrow_argv, atexit) ALSO(_initialize_narrow_environment, atexit) ALSO(__dllonexit, _onexit)
+ALSO(_lock, EnterCriticalSection) ALSO(_unlock, EnterCriticalSection)
+FUNCTION(int, DisableThreadLibraryCalls)(void *library) { return 1; }
+FUNCTION(int, RtlAddFunctionTable)(void *table, uint32_t count, uint64_t base) { return 1; }
+FUNCTION(void, InitializeSListHead)(uint64_t *head) { head[0] = head[1] = 0; }
+
+/*
  * The clock, which is the one of the emulator, and the computer.
  */
 enum { TICKS = 10000000 }; // in a second
@@ -151,6 +171,21 @@ FUNCTION(void, GetSystemInfo)(struct computer *to) {
 	*to = (struct computer){.processor = 9, .page = 0x1000, .first = 0x10000, .last = 0x7ffffffeffff, .mask = 1, .count = 1, .type = 8664, .block = 0x10000, .level = 6};
 }
 ALSO(GetNativeSystemInfo, GetSystemInfo)
+
+/* The features that one bit of `cpuid` tells, by their number in Windows. The system also has to know AVX, and this one does not. */
+enum { IN_EBX, IN_ECX, IN_EDX, ALWAYS_THERE };
+static const struct { uint32_t leaf; uint8_t in, bit; } features[] = {
+	[2] = {1, IN_EDX, 8}, [3] = {1, IN_EDX, 23}, [6] = {1, IN_EDX, 25}, [7] = {0x80000001, IN_EDX, 31}, [8] = {1, IN_EDX, 4}, [9] = {1, ALWAYS_THERE},
+	[10] = {1, IN_EDX, 26}, [12] = {0x80000001, IN_EDX, 20}, [13] = {1, IN_ECX, 0}, [14] = {1, IN_ECX, 13}, [17] = {1, IN_ECX, 27}, [22] = {7, IN_EBX, 0},
+	[23] = {1, ALWAYS_THERE}, [28] = {1, IN_ECX, 30}, [32] = {0x80000001, IN_EDX, 27}, [33] = {7, IN_ECX, 22}, [36] = {1, IN_ECX, 9}, [37] = {1, IN_ECX, 19},
+	[38] = {1, IN_ECX, 20}, [42] = {7, IN_EBX, 9}, [60] = {7, IN_EBX, 8},
+};
+FUNCTION(int, IsProcessorFeaturePresent)(uint32_t feature) {
+	if (feature >= sizeof features / sizeof *features || !features[feature].leaf) return 0;
+	uint32_t said[4], leaf = features[feature].leaf;
+	__asm__("cpuid" : "+a"(leaf), "=b"(said[IN_EBX]), "=c"(said[IN_ECX]), "=d"(said[IN_EDX]) : "c"(0));
+	return features[feature].in == ALWAYS_THERE || said[features[feature].in] >> features[feature].bit & 1;
+}
 
 /*
  * Bytes and texts. Those with `_s` get the size of the memory, and give an error when it is too small.

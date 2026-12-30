@@ -70,9 +70,13 @@ export async function describeEmulation(open: OpenImage, start: Address, emulati
   };
 }
 
-/** A large C++ program has hundreds that stop for the same reason. */
-const failedText = (open: OpenImage, emulation: Emulation): string[] =>
-  [...Map.groupBy(emulation.failedConstructors, ({ why }) => why)].map(([why, all]) => `${all.slice(0, MAX_FAILED).map(({ at }) => meaningOf(open, emulation, at)).join(", ")}${all.length > MAX_FAILED ? ` and ${all.length - MAX_FAILED} more` : ""} did not finish: ${why}`);
+/** What should run before the function, and could not. A large C++ program has hundreds that stop for the same reason. */
+export function failedText(open: OpenImage, emulation: Emulation): string[] {
+  return [...Map.groupBy(emulation.failedConstructors, ({ why }) => why)].map(([why, all]) => {
+    const names = all.slice(0, MAX_FAILED).map(({ at, kind }) => `${meaningOf(open, emulation, at)}${kind === "dllStart" ? " (the start of the DLL)" : ""}`);
+    return `${names.join(", ")}${all.length > MAX_FAILED ? ` and ${all.length - MAX_FAILED} more` : ""} ${why}`;
+  });
+}
 
 /** All of it when it is text, and only the words that changed when it is not. */
 function changesOf(open: OpenImage, emulation: Emulation, name: string, before: Uint8Array, now: Uint8Array): Change[] {

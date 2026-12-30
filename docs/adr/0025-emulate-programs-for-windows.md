@@ -19,9 +19,19 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
   of `wcslen` has 2 bytes, and `strcpy_s` gives an error.
 - The program has a TEB and a PEB with what the code reads without a call: the limits of the stack, the thread variables, the numbers of the process, and where the image is. The rest is zeros,
   so code that looks for functions in the list of modules stops there.
-- The functions of the callbacks of thread variables run first, as in Windows. The entry does not: the start of the C library needs too much of the system. So the constructors of C++ do not run.
+- The callbacks of the thread variables run first, as in Windows, and then the entry of each DLL, after the ones of the DLLs that it needs. The entry runs the constructors of C++ and
+  `DllMain`. At first it did not run, because we thought that the start of the C library needs too much of the system. That is still so with a C library inside the DLL: 1 of 18 worked. With one outside
+  (`/MD`, and the `msvcrt.dll` of MinGW), most of the start is in functions that we can do, such as `_initterm`, and they are 12. The entry then gave 1 in 32 of 37 DLLs of other people. It did in only
+  2 of 53 DLLs of Windows itself: the others stop at a function of the system, most often `GetModuleHandleW`.
+- When the entry stops or gives 0, gander takes back all that it did, and `constructors` says why, such as `it calls the import GetModuleHandleW`. Zeros in all the variables are easier to understand than half
+  of a start. Windows ends the program there, but many functions work without the start. `--returns GetModuleHandleW=0` also applies to the start, so the user can take it further.
+- The entry of an .exe does not run. It goes to `main`, which does not come back to the function that the user wants. So the constructors of C++ of an .exe still do not run.
+- `IsProcessorFeaturePresent` asks `cpuid`, so a program gets the same answer from both. The two that no bit of `cpuid` says are PAE, which the manual gives to each x64 processor, and `__fastfail`, where
+  the emulator stops.
+- `RtlAddFunctionTable` keeps nothing and says that it worked, although exceptions do not work. That is honest enough: only code that walks the stack uses the table, and it still stops at its own import, such as
+  `RaiseException` for a `throw` or `RtlVirtualUnwind`. So no program goes on with a wrong result because of it.
 - `kernel32.dll`, `ntdll.dll`, `ucrtbase.dll` and the others of the system are never loaded, also when they are next to the program.
-  `vcruntime140.dll` and `msvcp140.dll` are, because their functions work without a start.
+  `vcruntime140.dll` and `msvcp140.dll` are, because their functions work without a start. The one of `msvcp140.dll` stops at `GetModuleHandleW`.
 - An import of a PE file names its library, and only that one can give it. An import that the program looks for at its first call has its address from the start.
 - `syscall` in the code of the program stops it. The numbers are not those of Linux, and each version of Windows has others.
 - Exceptions do not work yet: a `throw` stops at `_CxxThrowException` or `RaiseException`.

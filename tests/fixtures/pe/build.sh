@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, exports.dll, stack.dll and emulate.dll. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll with its PDB, exports.dll, stack.dll, emulate.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -44,4 +44,18 @@ echo 'int nothing;' > "$made/shim.c" && clang --target=x86_64-windows-msvc -c "$
 lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/shim.def" /out:links/shim.dll /implib:"$made/shim.lib" "$made/shim.obj"
 cd "$made"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:"$from/emulate.dll" /implib:emulate.lib emulate.obj crt.lib system.lib things.lib shim.lib
+# The same code with an entry that returns 1, one that returns 0, one that calls a function that nobody has, and one that needs the first DLL.
+cd "$from"
+printf 'LIBRARY ucrtbase.dll\nEXPORTS\n _initterm\n _initterm_e\n _initialize_onexit_table\n _configure_narrow_argv\n _initialize_narrow_environment\n' > "$made/crt.def"
+printf 'LIBRARY msvcrt.dll\nEXPORTS\n _lock\n _unlock\n __dllonexit\n' > "$made/old.def"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n DisableThreadLibraryCalls\n InitializeSListHead\n IsProcessorFeaturePresent\n RtlAddFunctionTable\n' > "$made/system.def"
+printf 'LIBRARY start.dll\nEXPORTS\n by_other == by_constructor\n' > "$made/other.def"
+for each in crt old system other; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each.lib"; done
+for each in '' user; do clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin ${each:+-DUSER} -c start.cpp -o "$made/start$each.obj"; done
+cd "$made"
+start() { lld-link /dll /nodefaultlib /entry:"$2" /Brepro /out:"$from/$1.dll" /implib:"$1.lib" "$3" crt.lib old.lib system.lib things.lib other.lib; }
+start start start start.obj
+start start_refused refuse start.obj
+start start_unfinished need start.obj
+start start_user start startuser.obj
 rm -r "$made"

@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { openDecoder } from "../../decoder/index.ts";
 import { startEmulator } from "../../emulator/index.ts";
 import { loadImage, readDebugInfo } from "../../loaders/index.ts";
+import { hex } from "../../shared/index.ts";
+import { fuzz } from "../fuzzing/fuzz.ts";
 import { analyzeImage, type OpenImage } from "../openImage.ts";
 import { loadFile } from "../storage/loadFile.ts";
-import { parseArgument } from "./argument.ts";
+import { parseArgument, parseFuzzArgument } from "./argument.ts";
 import { Emulation, type EmulationOptions } from "./emulation.ts";
 import { ProgramFiles } from "./programFiles.ts";
 import { describeEmulation } from "./report.ts";
@@ -36,12 +38,12 @@ async function emulate(name: string, texts: readonly string[] = [], options: Emu
   const emulation = await Emulation.start(file, start, given, options);
   if ("problem" in emulation) throw new Error(emulation.problem);
   await emulation.run(20);
-  const { stopped, result, output, changes } = await describeEmulation(file, start, emulation);
+  const { stopped, result, output, changes, constructors } = await describeEmulation(file, start, emulation);
   emulation.target.close();
-  return { stopped, result, output, changes: changes.map(({ what, value }) => `${what} = ${value}`) };
+  return { stopped, result, output, changes: changes.map(({ what, value }) => `${what} = ${value}`), constructors };
 }
 
-const RETURNED = { stopped: "it returned", output: null, changes: [] };
+const RETURNED = { stopped: "it returned", output: null, changes: [], constructors: [] };
 
 emulatorTest("arguments go where Windows puts them, also on the stack", async () => {
   expect(await emulate("sum", ["1", "2", "3", "4", "5", "6"])).toEqual({ ...RETURNED, result: "0x5b" });
@@ -123,4 +125,64 @@ emulatorTest("the libraries of the program are linked, by a number, with another
   if ("problem" in withShim) throw new Error(withShim.problem);
   expect((await emulate("use_shim", [], { files: withShim.files })).result).toBe("0x1"); // shim.dll leads to HeapAlloc, which is ours
   expect(files.find("STORE.dll:open_it")).toMatchObject({ path: join(FIXTURES, "links/store.dll") });
+});
+
+/** Three DLLs with the same code, built from start.cpp. Their constructor and their `DllMain` fill a variable each. */
+const [ready, refused, unfinished] = await Promise.all(["start.dll", "start_refused.dll", "start_unfinished.dll"].map((name) => read(join(FIXTURES, name)))) as [OpenImage, OpenImage, OpenImage];
+const REFUSED = [expect.stringMatching(/^sub_\w+ \(the start of the DLL\) returned 0, which tells Windows not to load the DLL$/)];
+const UNFINISHED = [expect.stringMatching(/^sub_\w+ \(the start of the DLL\) did not finish: it calls the import OpenThing$/)];
+
+emulatorTest("the constructors and the DllMain of a DLL run before its function", async () => {
+  expect(await emulate("by_constructor", [], {}, ready)).toEqual({ ...RETURNED, result: "0x2a" });
+  expect(await emulate("by_main", [], {}, ready)).toEqual({ ...RETURNED, result: hex(42n * 100n + 7n) });
+  expect((await emulate("list_head", [], {}, ready)).result).toBe("0x0"); // the file has other numbers there
+});
+
+emulatorTest("a DLL whose DllMain gives 0 is as if it never ran, and the answer says so", async () => {
+  expect(await emulate("by_constructor", [], {}, refused)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
+  expect(await emulate("by_main", [], {}, refused)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
+  expect(await emulate("list_head", [], {}, refused)).toEqual({ ...RETURNED, result: "0x3", constructors: REFUSED });
+});
+
+emulatorTest("a start that needs a function that is not here changes nothing, until the user gives its result", async () => {
+  expect(await emulate("by_constructor", [], {}, unfinished)).toEqual({ ...RETURNED, result: "0x0", constructors: UNFINISHED });
+  expect(await emulate("by_main", [], { results: new Map([["OpenThing", 1n]]) }, unfinished)).toEqual({ ...RETURNED, result: "0x106f" });
+  expect(await emulate("by_main", [], { results: new Map([["OpenThing", 0n]]) }, unfinished)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
+});
+
+emulatorTest("a DLL starts after the ones that it uses", async () => {
+  const path = join(FIXTURES, "start_user.dll");
+  const user = await read(path);
+  const files = await ProgramFiles.open(path, user, [], read);
+  if ("problem" in files) throw new Error(files.problem);
+  expect(await emulate("by_library", [], { files: files.files }, user)).toEqual({ ...RETURNED, result: "0x2b" });
+});
+
+emulatorTest("the start does not run before itself, when the user emulates it", async () => {
+  const { image } = ready;
+  const emulation = await Emulation.start(ready, image.entry!, [{ kind: "address", at: image.mappings[0]!.address }, { kind: "integer", value: 1n }, { kind: "integer", value: 0n }]);
+  if ("problem" in emulation) throw new Error(emulation.problem);
+  await emulation.run(20);
+  const { stopped, result, changes } = await describeEmulation(ready, image.entry!, emulation);
+  emulation.target.close();
+  expect({ stopped, result }).toEqual({ stopped: "it returned", result: "0x1" });
+  expect(changes.map(({ value }) => value)).toContain("0x106f00000007");
+});
+
+emulatorTest("the program hears of the features that cpuid says", async () => {
+  // Without 11, because the emulator does not make small numbers zero, and without 32 and 39, which are RDTSCP and AVX.
+  const known = [2, 3, 6, 8, 9, 10, 12, 13, 14, 23, 36, 37, 38];
+  expect((await emulate("features", [], {}, ready)).result).toBe(hex(known.reduce((all, i) => all | (1n << BigInt(i)), 0n)));
+});
+
+emulatorTest("the fuzzer sees what the start prepared, and also says when it failed", async () => {
+  const find = async (file: OpenImage) => {
+    for (const _ of file.functions.discover());
+    const given = ["input", "size"].map((text) => parseFuzzArgument(text, file.names) as Exclude<ReturnType<typeof parseFuzzArgument>, { problem: string }>);
+    const found = await fuzz(file, file.names.find("find_key")[0]!, given, { seconds: 0.5, jobs: 1, random: 1, seeds: [new TextEncoder().encode("*")] });
+    if ("problem" in found) throw new Error(found.problem);
+    return { stops: found.places.map(({ stopped }) => stopped), constructors: found.constructors };
+  };
+  expect(await find(ready)).toEqual({ stops: ["it writes 0x10, and it cannot"], constructors: [] });
+  expect(await find(unfinished)).toEqual({ stops: [], constructors: UNFINISHED });
 });
