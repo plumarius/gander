@@ -95,13 +95,10 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   let isUncounted = false;
   const silent = Promise.withResolvers<"silent">();
   const timers: Timer[] = [];
-  const missing = new Map<string, string>();
   let isCrashed = false;
   const { stopAt } = limits;
   try {
-    const calls = stopAt.of("call");
-    if (!(await run.stopAt(calls.map(({ number }) => number), limits.condition))) return { problem: "this server cannot stop at system calls" };
-    for (const { text, number } of calls) missing.set(callKey(number), `get to ${text}`);
+    run.wanted.condition = limits.condition;
     const first = started.view.at && stopAt.nameOf(started.view.at);
     if (first && await run.isWantedHere()) {
       stopAt.gotTo(run.reason, started.view.at);
@@ -121,7 +118,6 @@ export async function runProgram(open: OpenImage, path: string, server: string |
       stopAt.gotTo(process.reason, view && view.at, view && found.stop.written);
       if (found.view?.at && found.stop.written === null && process.reason.kind === "breakpoint") found.stop.stopped = `it got to ${stopAt.nameOf(found.view.at) ?? hex(found.view.at.address)}`;
       if (process.reason.kind === "signal" && MEMORY_SIGNALS.has(process.reason.signal)) isCrashed = true;
-      if (process.reason.kind === "entersSystem") missing.delete(callKey(process.reason.call));
       if (view === null || view.ended) {
         processes.ended(process);
         isUncounted ||= process.wanted.isUnknown;
@@ -158,7 +154,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   const { skipped, unread, all } = processes;
   if (skipped > 0) last.notes.push(`--if left out ${skipped} stops at the places of --at${unread > 0 ? `. In ${unread} of them, the process does not have the memory that it reads` : ""}`);
   if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
-  else if (skipped === 0) for (const text of [...stopAt.missed, ...missing.values()]) last.notes.push(`it did not ${text}`);
+  else if (skipped === 0) for (const text of stopAt.missed) last.notes.push(`it did not ${text}`);
   if (skipped === 0 && isCrashed && stopAt.missedUses.size > 0) last.notes.push(crashNote(stopAt.missedUses));
   last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));
@@ -198,8 +194,6 @@ async function nextStop(open: OpenImage, run: DebugSession, findFile: FindFile, 
   if (view.isBad || kind === "interrupted") stop.threads = await otherThreads(run, view);
   return { view, stop, where };
 }
-
-const callKey = (call: number) => `system call ${call}`;
 
 /** One line for each thread that did not stop, with its calls: a program that hangs can wait for another thread. */
 async function otherThreads(run: DebugSession, { threads }: RunView): Promise<string[]> {

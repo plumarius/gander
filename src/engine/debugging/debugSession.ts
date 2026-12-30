@@ -14,7 +14,6 @@ import { runValuePage } from "../run/runValues.ts";
 import { SharedRun, type ShareQuestions } from "../run/shareRun.ts";
 import type { ValuePage } from "../session/rows.ts";
 import type { ValueQuestion } from "../session/valuePage.ts";
-import type { Condition } from "./condition.ts";
 import { findHeapCode } from "./heapCode.ts";
 import { filesOf, findLibraryFunction, keepLibrary } from "./libraries.ts";
 import type { LibraryStore } from "./libraryStore.ts";
@@ -161,19 +160,13 @@ export class DebugSession implements Run {
     return findLibraryFunction(name, library, this.process.modules.list.slice(1), this.places.files, (name) => this.getLibrary(name), this.open.names);
   }
 
-  /** Also stops before these system calls. Those and the breakpoints only stop it when `condition` is true. false: the server cannot. */
-  async stopAt(systemCalls: readonly number[], condition: Condition | null): Promise<boolean> {
-    this.process.wanted.condition = condition;
-    return this.process.stopAtCalls(systemCalls);
-  }
-
   get reason(): StopReason {
     return this.process.stop.reason;
   }
 
   /** If the user wants the stop of a breakpoint where the process is now. The process goes on from it, so that does not stop it. */
   isWantedHere = (): Promise<boolean> => this.process.wanted.has({ kind: "breakpoint" }, () => this.process.registers());
-  get wanted(): Pick<WantedStops, "skipped" | "unread" | "isUnknown"> {
+  get wanted(): Pick<WantedStops, "condition" | "skipped" | "unread" | "isUnknown"> {
     return this.process.wanted;
   }
 

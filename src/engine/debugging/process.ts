@@ -29,8 +29,6 @@ export class Process {
   private readonly places = new Map<string | null, Address>();
   /** Where the threads were that another one interrupted in the middle of a step. They stop once more, there or after the instruction. */
   private readonly unfinished = new Map<string | null, Address>();
-  /** The numbers of the system calls where the user wants to stop. */
-  private systemCalls: readonly number[] = [];
   readonly wanted: WantedStops;
   readonly watches: Watches;
   /** `finishWrite` got to a stop that `run` did not give yet. */
@@ -73,7 +71,6 @@ export class Process {
     this.regionList = null;
     this.modules = new ProcessModules(this.target, [module]);
     if ((await this.place()).pc !== ready) await this.runTo(ready);
-    await this.stopAtCalls(this.systemCalls);
     if (this.stop.reason.kind === "breakpoint") this.isBecause(reason);
   }
 
@@ -88,7 +85,6 @@ export class Process {
     const made = new Process(target, new ProcessModules(target, modules), this.decoder, connected, false, target.start);
     made.wanted.condition = this.wanted.condition;
     await made.stopped(target.start);
-    await made.stopAtCalls(this.systemCalls);
     return made;
   }
 
@@ -104,12 +100,6 @@ export class Process {
   async setBreakpoint(at: Address, isOn: boolean): Promise<void> {
     this.breakpoints[isOn ? "add" : "delete"](at);
     await this.target.setBreakpoint(at, isOn);
-  }
-
-  /** false: the target cannot. */
-  async stopAtCalls(calls: readonly number[]): Promise<boolean> {
-    this.systemCalls = calls;
-    return calls.length === 0 || this.target.stopAtCalls(calls);
   }
 
   /** Runs until something stops the process that the user wants to know about. */

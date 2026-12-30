@@ -64,6 +64,8 @@ export class StopPoints {
       if (heap === null) problem ??= "gander does not find malloc in the program or in its libraries, so it does not know which memory is of a block";
       else if (!(await process.target.stopAtBadUses(heap, uses))) problem ??= `only the QEMU of gander knows the blocks of malloc, so ${[...uses].map((use) => `bad-${use}`).join(" and ")} does not go with --debug`;
     }
+    const calls = this.of("call").map(({ number }) => number);
+    if (calls.length > 0 && !(await process.target.stopAtCalls(calls))) problem ??= "this server cannot stop at system calls";
     return problem === null ? null : { problem };
   }
 
@@ -82,10 +84,15 @@ export class StopPoints {
 
   /** A process stopped. `at`: where it is. `written`: what it wrote to, when that stopped it. */
   gotTo(reason: StopReason, at: Location | null, written: Write | null = null): void {
-    const place = at && this.pointAt(at);
-    for (const point of this.all) {
-      if (point === place || (point.kind === "write" && point.text === written?.name) || (point.kind === "badUse" && reason.kind === "badUse" && reason.how === point.how)) this.reached.add(point);
-    }
+    const isReached = (point: StopPoint) => {
+      switch (point.kind) {
+        case "place": return at !== null && this.pointAt(at) === point;
+        case "write": return written?.name === point.text;
+        case "badUse": return reason.kind === "badUse" && reason.how === point.how;
+        case "call": return reason.kind === "entersSystem" && reason.call === point.number;
+      }
+    };
+    for (const point of this.all) if (isReached(point)) this.reached.add(point);
   }
 
   /** What the program did not do, such as `get to parse`. */
@@ -95,6 +102,7 @@ export class StopPoints {
       ...missed("place").filter((point) => point.at.some((at) => this.pointAt(at) === point)).map(({ text }) => `get to ${text}`),
       ...missed("write").map(({ text }) => `write to ${text}`),
       ...missed("badUse").map(({ how }) => `${how} next to a block of malloc, or in one that is free`),
+      ...missed("call").map(({ text }) => `get to ${text}`),
     ])];
   }
 
