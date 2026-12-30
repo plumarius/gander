@@ -36,20 +36,21 @@ export function splitArguments(text: string): string[] {
   return parts.map((each) => (each.startsWith("{") ? each : `${each.startsWith('"') ? "text:" : ""}${each.replaceAll('"', "")}`));
 }
 
-/** Reads `42`, `-1`, `0x10`, `1.5`, `text:hello`, `bytes:00ff`, `zeros:64`, `file:in.bin`, `textfile:in.txt`, `{u32:5 text:hello}` or the name of something in the image. */
+/** Reads `42`, `-1`, `0x10`, `1.5`, `text:hello`, `wide:hello` for a text of UTF-16, `bytes:00ff`, `zeros:64`, `file:in.bin`, `textfile:in.txt`, `{u32:5 text:hello}` or the name of something in the image. */
 export function parseArgument(text: string, names: Names): Argument | { problem: string } {
   if (/^-?(\d+|0x[0-9a-f]+)$/i.test(text)) return { kind: "integer", value: text.startsWith("-") ? -BigInt(text.slice(1)) : BigInt(text) };
   if (/^-?\d+\.\d+(e[+-]?\d+)?$/i.test(text)) return { kind: "float", value: Number(text) };
   if (text.startsWith("{")) return parseStruct(text, names);
-  const [, how, rest] = /^(text|bytes|zeros|file|textfile):(.*)$/s.exec(text) ?? [];
+  const [, how, rest] = /^(text|wide|bytes|zeros|file|textfile):(.*)$/s.exec(text) ?? [];
   if (how === "text") return { kind: "memory", bytes: new TextEncoder().encode(`${rest}\0`) };
+  if (how === "wide") return { kind: "memory", bytes: Uint8Array.from(Buffer.from(`${rest}\0`, "utf16le")) };
   if (how === "bytes" && /^([0-9a-f]{2})+$/i.test(rest!)) return { kind: "memory", bytes: Uint8Array.fromHex(rest!) };
   if (how === "zeros" && /^\d+$/.test(rest!) && Number(rest) > 0 && Number(rest) <= MAX_ZEROS) return { kind: "memory", bytes: new Uint8Array(Number(rest)) };
   if (how === "file" || how === "textfile") return readArgument(rest!, how === "textfile");
   const found = how === undefined ? names.find(text) : [];
   if (found.length === 1) return { kind: "address", at: found[0]! };
   if (text.startsWith("--")) return { problem: `${text} is an option, so it goes before the --` };
-  return { problem: `${text} is not an argument. It can be 42, 1.5, text:hello, bytes:00ff, zeros:64, file:in.bin, '{u32:5 text:hello}' or a name in the file` };
+  return { problem: `${text} is not an argument. It can be 42, 1.5, text:hello, wide:hello, bytes:00ff, zeros:64, file:in.bin, '{u32:5 text:hello}' or a name in the file` };
 }
 
 const POINTER = 8;

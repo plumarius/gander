@@ -22,7 +22,6 @@ async function gander(...args: string[]) {
   const [out, error] = await Promise.all([text(run.stdout), text(run.stderr)]);
   return out === "" ? { error } : JSON.parse(out).answer;
 }
-const wide = (path: string) => `bytes:${Buffer.from(`${path}\0`, "utf16le").toString("hex")}`;
 /** Runs a function that opens `a.txt` with these bytes. */
 async function emulate(program: string, name: string, path: string, bytes: string, ...options: string[]) {
   const file = `${Bun.hash(bytes)}.txt`;
@@ -30,7 +29,7 @@ async function emulate(program: string, name: string, path: string, bytes: strin
   return gander("emulate", program, name, path, "--file", `a.txt=${file}`, ...options);
 }
 const linesOf = ({ stopped, output }: { stopped: string; output?: string }) => stopped === "it returned" ? output!.trimEnd().split("\n") : [stopped];
-const system = async (name: string, bytes: string, ...options: string[]) => linesOf(await emulate(SYSTEM, name, wide("C:\\A.TXT"), bytes, ...options));
+const system = async (name: string, bytes: string, ...options: string[]) => linesOf(await emulate(SYSTEM, name, "wide:C:\\A.TXT", bytes, ...options));
 const library = async (name: string, bytes: string, ...options: string[]) => linesOf(await emulate(LIBRARY, name, "text:a.txt", bytes, ...options));
 const readBack = async (file: string) => Buffer.from(await Bun.file(join(folder, file)).bytes()).toString("latin1");
 const CRLF = "one\r\ntwo\r\nthree\r\n";
@@ -56,7 +55,7 @@ emulatorTest("a program for Windows opens, reads and measures a file with its sy
 emulatorTest("Windows finds a file with other letters, the other bar and its drive", async () => {
   await Bun.write(join(folder, "photo"), "photo");
   const attributesOf = async (path: string, name: string) => {
-    const { stopped, result } = await gander("emulate", SYSTEM, "attributes", wide(path), "--file", `${name}=photo`);
+    const { stopped, result } = await gander("emulate", SYSTEM, "attributes", `wide:${path}`, "--file", `${name}=photo`);
     return stopped === "it returned" ? Number(result) : stopped;
   };
   const ARCHIVE = 0x20;
@@ -73,10 +72,10 @@ emulatorTest("Windows finds a file with other letters, the other bar and its dri
 
 emulatorTest("a file that nobody gave stops the function, unless the user says that it is not there", async () => {
   const path = "C:\\data\\Foto.png";
-  const { stopped, note } = await gander("emulate", SYSTEM, "read_all", wide(path));
+  const { stopped, note } = await gander("emulate", SYSTEM, "read_all", `wide:${path}`);
   expect(stopped).toBe('CreateFileW calls open("C:\\\\data\\\\Foto.png", 0x0) of the system');
   expect(note).toEqual([expect.stringContaining(`Give it with --file '${path}'=<path>, or say that it is not there with --returns open=-2`)]);
-  expect(await gander("emulate", SYSTEM, "read_all", wide(path), "--returns", "open=-2").then(linesOf)).toEqual(["no file, error 2"]); // ERROR_FILE_NOT_FOUND
+  expect(await gander("emulate", SYSTEM, "read_all", `wide:${path}`, "--returns", "open=-2").then(linesOf)).toEqual(["no file, error 2"]); // ERROR_FILE_NOT_FOUND
   const ENOENT = 2;
   expect(Number(await gander("emulate", LIBRARY, "count_lines", "text:a.txt", "--returns", "open=-2").then(({ result }) => result)) | 0).toBe(-ENOENT);
 }, 180_000);
@@ -123,7 +122,7 @@ emulatorTest("a file can be memory, until something would change both", async ()
   expect(await system("delete_under_view", "one")).toEqual(["it calls the import DeleteFileW"]);
   expect(await system("protect_view", "one")).toEqual(["it calls the import VirtualProtect"]);
   // With FILE_FLAG_OVERLAPPED too, until the program reads.
-  expect(await emulate(SYSTEM, "open_for_later", wide("a.txt"), "one")).toMatchObject({ stopped: "it calls the import ReadFile", output: "size 3, starts with o\n" });
+  expect(await emulate(SYSTEM, "open_for_later", "wide:a.txt", "one")).toMatchObject({ stopped: "it calls the import ReadFile", output: "size 3, starts with o\n" });
 }, 180_000);
 
 // A FILETIME counts from 1601 in parts of 100 ns: this one is 2026-01-01, when the clock of the emulator starts.
@@ -168,7 +167,7 @@ emulatorTest("the names of files are only text", async () => {
 }, 180_000);
 
 emulatorTest("a text has one letter for the end of a line, and two in the file", async () => {
-  const path = wide("a.txt");
+  const path = "wide:a.txt";
   const modes = async (bytes: string) => linesOf(await emulate(LIBRARY, "read_modes", path, bytes));
   expect(await modes(CRLF)).toEqual([
     "size 17. 14 bytes: one<10>two<10>three<10>", "at the end 1, error 0",
@@ -266,7 +265,7 @@ emulatorTest("an error of a file does not hide the rest, and the user sees all t
 emulatorTest("each _stat has its own shape", async () => {
   await Bun.write(join(folder, "tool"), "one two three");
   const TIME = Date.UTC(2026, 0, 1) / 1000;
-  expect(await gander("emulate", LIBRARY, "describe", "text:tool.exe", wide("tool.exe"), "--file", "tool.exe=tool", "--returns", "stat=-2").then(linesOf)).toEqual([
+  expect(await gander("emulate", LIBRARY, "describe", "text:tool.exe", "wide:tool.exe", "--file", "tool.exe=tool", "--returns", "stat=-2").then(linesOf)).toEqual([
     `drive 2 and 2, mode 0x81ff, names 1, size 13, times ${TIME} ${TIME} ${TIME}`, // C is the third drive, and an .exe can run
     `size 13, times ${TIME} ${TIME} ${TIME}`,
     ...Array(4).fill(`mode 0x81b6, size 13, time ${TIME}`),
@@ -276,13 +275,13 @@ emulatorTest("each _stat has its own shape", async () => {
 }, 180_000);
 
 emulatorTest("a library finds the date and turns the name of a file into other letters", async () => {
-  const around = (name: string) => gander("emulate", LIBRARY, "around", wide(name)).then(linesOf);
+  const around = (name: string) => gander("emulate", LIBRARY, "around", `wide:${name}`).then(linesOf);
   expect(await around("ab")).toEqual(["2026-1-1, day 4", "_gmtime64_s(parts, &never): 22, errno 22", "-1 0", "point ., size 3", "2 ab"]); // a Thursday, and EINVAL
   expect(await around("abcd").then((lines) => lines.at(-1))).toBe("3 abc----"); // without room for the zero
   expect(await around("\u00e9")).toEqual(["it calls the import wcstombs"]);
 }, 180_000);
 
-emulatorTest.each([["ReadFile", SYSTEM, wide("my photo.png")], ["fread", LIBRARY, "text:my photo.png"]])("fuzz finds a bug in what %s reads", async (reader, program, path) => {
+emulatorTest.each([["ReadFile", SYSTEM, "wide:my photo.png"], ["fread", LIBRARY, "text:my photo.png"]])("fuzz finds a bug in what %s reads", async (reader, program, path) => {
   await Bun.write(join(folder, "good.img"), "IMG\x04abcd");
   const { places, again } = await gander("fuzz", program, "load_image", path, "--file", "My Photo.png=input", "--seed", "good.img", "--seconds", "2");
   expect(places).toEqual([expect.objectContaining({ where: expect.stringMatching(/^load_image\+/), stopped: expect.stringMatching(new RegExp(`^${reader} writes .* right after the 16 bytes that malloc gave$`)) })]);

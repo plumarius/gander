@@ -282,7 +282,7 @@ note          longer.txt has the 56 bytes of notes.txt
 
 At a file that nobody gave, it stops: `fopen calls open("notes.txt", 0x8000) of the system`. `--returns open=-2` says that no other file is there.
 
-An argument is a number, `text:bob`, `bytes:00ff`, `zeros:64`, `file:in.bin` or a name in the file. A negative number goes after `--`.
+An argument is a number, `text:bob`, `wide:bob` (UTF-16, for Windows), `bytes:00ff`, `zeros:64`, `file:in.bin` or a name in the file. A negative number goes after `--`.
 gander does what the functions of libc do, such as `malloc` and `strcpy`. An import that no file has stops the
 function, unless `--returns getpid=5` says what it gives back. An import that is optional does not exist. A function of Go
 since 1.17 also runs, with a goroutine that is all zeros, and gives all its results: `half: 3, odd: true`. Still missing: structs that

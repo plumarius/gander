@@ -28,14 +28,14 @@ the function stops: give its result with `--returns CreateProcessW=0`. The start
 `DllMain`. When it fails, all that it did is taken back, and `constructors` says why, such as `sub_180001140 (the start of the DLL) did not finish: it calls the import RegOpenKeyExW`.
 Then a global variable that it fills has its first value, most often zeros: give the result of that function with `--returns RegOpenKeyExW=2`, which also applies to the start, or the value of the variable with `--set`.
 A function that the program finds with `GetProcAddress` stops it only when it calls it, with its name, and `--returns` works for it too.
-The entry of an .exe does not run, so the variables that its constructors fill always need `--set`. A `throw` stops at the import `_CxxThrowException` or `RaiseException`. For a text of UTF-16, use `bytes:680069000000`, which is "hi".
+The entry of an .exe does not run, so the variables that its constructors fill always need `--set`. A `throw` stops at the import `_CxxThrowException` or `RaiseException`. `wide:hi` is a text of UTF-16, which the functions with a `W` at the end of their name take: `gander emulate a.dll load 'wide:C:\photo.png' --file photo.png=./photo.png`.
 
 A function that opens a file finds only those of `--file <name>=<path>`. The name is the one that the function opens, and `photo.png`, `./photo.png` and `/photo.png` are the same.
 What the function writes stays in the emulator: `files` in the answer says `out.png (120 bytes)`, and `--get <name>=<path>` copies it here. A file that it makes from zero,
 as `fopen(name, "w")`, needs nothing. In a program for Windows, `C:\Photo.png` and `photo.png` are the same too, and
 `--file photo.png=./photo.png` and `--returns open=-2` also work for `CreateFileW`, `_wopen` and `fopen`. Folders, sockets and memory that two programs share stop the function.
 
-An argument is a number, `text:...`, `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`
+An argument is a number, `text:...`, `wide:...` (UTF-16), `bytes:<hex>`, `zeros:<size>`, `file:<path>` (`textfile:` puts a zero after it) or a name in the file. A number is never an address: `.data+0x40` is one. Put `--`
 before negative numbers, and the options before the `--`.
 A struct is `'{...}'` with its members, each one where C puts it: `u8:`, `u16:`, `u32:` and `u64:` with a number, `skip:12` for 12 bytes of zeros,
 and any argument, which has 8 bytes. `text:`, `zeros:`, a name and another `{...}` give an address there, and `*(argument 1+0x8)` is the memory at the address in the member at 8. The function can use exactly the bytes of an argument or of what `malloc` gave: one byte before or after them
