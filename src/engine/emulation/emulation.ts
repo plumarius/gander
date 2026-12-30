@@ -12,7 +12,7 @@ import { EMPTY_REGISTERS, prepareCall, type SizePlace } from "./call.ts";
 import { type FailedConstructor, runConstructors } from "./constructors.ts";
 import type { EmulatedFile, ProgramFile } from "./emulatedFile.ts";
 import { placeHooks } from "./hooks.ts";
-import { HEAP, importIndex, isInLibc, RETURN, STACK_TOP } from "./layout.ts";
+import { HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, STACK_TOP } from "./layout.ts";
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
 import { placesOf } from "./linker.ts";
@@ -136,7 +136,7 @@ export class Emulation {
     // The address to return to is 8 bytes before a multiple of 16.
     const entries = [RETURN, ...stack];
     const top = address(STACK_TOP - BigInt(Math.ceil(entries.length / 2) * 16 + Math.ceil(resultSize / 16) * 16) - 8n);
-    await this.target.write(top, Buffer.concat(entries.map(integerBytes)));
+    await this.target.write(top, Buffer.concat(entries.map(integerBytes), Number(STACK + STACK_SIZE - top))); // the rest is zeros
     for (const [name, value] of [...EMPTY_REGISTERS, ...registers, ["rsp", integerBytes(top)], ["rip", integerBytes(start)]] as const) await this.target.setRegister(name, value);
   }
 

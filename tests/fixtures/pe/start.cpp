@@ -10,6 +10,7 @@ IMPORT int _initterm_e(checked_starter *at, checked_starter *end);
 IMPORT int _initialize_onexit_table(void **table);
 IMPORT int _configure_narrow_argv(int mode);
 IMPORT int _initialize_narrow_environment();
+extern "C" void *_AddressOfReturnAddress();
 IMPORT int rand_s(unsigned *to);
 IMPORT void _lock(int number);
 IMPORT void _unlock(int number);
@@ -18,6 +19,7 @@ IMPORT int DisableThreadLibraryCalls(void *library);
 IMPORT void InitializeSListHead(word *head);
 IMPORT int IsProcessorFeaturePresent(unsigned feature);
 IMPORT unsigned char RtlAddFunctionTable(const void *table, unsigned count, word base);
+IMPORT int QueryPerformanceCounter(word *ticks);
 IMPORT int OpenThing(const char *name);
 
 // The compiler puts the constructors of the variables between these two, and `start` the functions that can fail.
@@ -31,12 +33,18 @@ volatile int forty = 40;
 int checked, prepared;
 struct Table { int key; Table() : key(forty + 2) {} } table;
 alignas(16) word list[2] = {1, 2};
+word began;
 void at_exit() {}
 int check() { return checked = 7, 0; }
 
 /* What the start of a DLL of Microsoft and of MinGW does, and then what a DllMain does. Each function has to give what its manual says. */
 extern "C" int start(void *image, unsigned reason, void *reserved) {
   if (reason != 1 || *(unsigned short *)image != 0x5a4d) return 0;
+  // The code of Microsoft keeps its arguments in the 32 bytes above the return address.
+  word *kept = (word *)_AddressOfReturnAddress() + 1;
+  kept[0] = (word)image, kept[1] = reason;
+  for (volatile int i = 0; i < 2000; i++);
+  QueryPerformanceCounter(&began);
   void *exits[3];
   starter *begin = 0, *end = 0;
   checked_starter all[] = {0, check};
@@ -55,6 +63,11 @@ extern "C" word refuse(void *image, unsigned reason, void *reserved) { return st
 extern "C" int need(void *image, unsigned reason, void *reserved) { return start(image, reason, reserved) ? OpenThing("name") : 1; }
 
 EXPORT int by_constructor() { return table.key; }
+EXPORT word last_two(word a, word b, word c, word d, word e, word f) { return e | f; }
+EXPORT int is_later() {
+  word now;
+  return QueryPerformanceCounter(&now) && now >= began && began > 0;
+}
 EXPORT int by_main() { return prepared; }
 EXPORT word list_head() { return list[0] | list[1]; }
 /* A bit for each feature of the processor. */

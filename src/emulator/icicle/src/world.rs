@@ -28,6 +28,8 @@ pub struct Rules {
     pub linux_from: u64,
     /// What the program reads from its standard input. None: the user did not say it.
     pub input: Option<Vec<u8>>,
+    /// How many instructions ran before the start of the function, which the clock also counts.
+    pub steps_before: u64,
     /// Nobody looks at the registers of the calls, and they take long.
     pub is_fuzzing: bool,
 }

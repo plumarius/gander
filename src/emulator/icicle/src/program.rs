@@ -60,6 +60,14 @@ impl Program {
         is_possible
     }
 
+    /// Icicle translates the code again when it runs.
+    pub fn forget_translated(&mut self) {
+        self.vm.code.flush_code();
+        self.vm.jit.clear();
+        self.vm.cpu.block_id = u64::MAX;
+        self.vm.cpu.block_offset = 0;
+    }
+
     pub fn is_at_hook(&self) -> bool {
         self.rules.hooks.contains_key(&self.vm.cpu.read_pc())
     }

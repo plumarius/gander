@@ -100,10 +100,7 @@ impl Fuzzer {
         let coverage = Coverage::new(&mut program.vm, setup.code[0].clone());
         let comparisons = Comparisons::new(&mut program.vm);
         // What was translated before does not count anything.
-        program.vm.code.flush_code();
-        program.vm.jit.clear();
-        program.vm.cpu.block_id = u64::MAX;
-        program.vm.cpu.block_offset = 0;
+        program.forget_translated();
         program.rules.is_fuzzing = true;
         program.world.keeps_compared = true;
         Some(Self {

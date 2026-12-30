@@ -48,7 +48,7 @@ lld-link /dll /nodefaultlib /noentry /Brepro /out:"$from/emulate.dll" /implib:em
 cd "$from"
 printf 'LIBRARY ucrtbase.dll\nEXPORTS\n _initterm\n _initterm_e\n _initialize_onexit_table\n _configure_narrow_argv\n _initialize_narrow_environment\n rand_s\n' > "$made/crt.def"
 printf 'LIBRARY msvcrt.dll\nEXPORTS\n _lock\n _unlock\n __dllonexit\n' > "$made/old.def"
-printf 'LIBRARY KERNEL32.dll\nEXPORTS\n DisableThreadLibraryCalls\n InitializeSListHead\n IsProcessorFeaturePresent\n RtlAddFunctionTable\n' > "$made/system.def"
+printf 'LIBRARY KERNEL32.dll\nEXPORTS\n DisableThreadLibraryCalls\n InitializeSListHead\n IsProcessorFeaturePresent\n QueryPerformanceCounter\n RtlAddFunctionTable\n' > "$made/system.def"
 printf 'LIBRARY start.dll\nEXPORTS\n by_other == by_constructor\n' > "$made/other.def"
 for each in crt old system other; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each.lib"; done
 for each in '' user; do clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin ${each:+-DUSER} -c start.cpp -o "$made/start$each.obj"; done

@@ -138,8 +138,19 @@ emulatorTest("the constructors and the DllMain of a DLL run before its function"
   expect((await emulate("list_head", [], {}, ready)).result).toBe("0x0"); // the file has other numbers there
 });
 
-emulatorTest("an argument that the user did not give is zero, whatever the start left in its register", async () => {
+emulatorTest("an argument that the user did not give is zero, whatever the start left in its place", async () => {
   expect(await emulate("find_key", [], {}, ready)).toEqual({ ...RETURNED, result: "0x0" });
+  expect((await emulate("last_two", ["1", "2", "3", "4"], {}, ready)).result).toBe("0x0"); // on the stack
+});
+
+emulatorTest("the clock goes on after the start", async () => {
+  expect((await emulate("is_later", [], {}, ready)).result).toBe("0x1");
+});
+
+emulatorTest("the user can change the code after the start", async () => {
+  const at = ready.names.find("by_constructor")[0]!;
+  const settings = [{ kind: "bytes" as const, at, bytes: Uint8Array.fromHex("b809000000c3") }]; // mov eax, 9; ret
+  expect((await emulate("by_constructor", [], { settings }, ready)).result).toBe("0x9");
 });
 
 emulatorTest("rand_s gives other numbers each time, and the same ones in each run", async () => {

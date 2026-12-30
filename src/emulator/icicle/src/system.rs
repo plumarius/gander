@@ -117,7 +117,7 @@ fn know(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, 
             Some(0) // rt_sigprocmask
         }
         228 => {
-            let steps = cpu.icount();
+            let steps = rules.steps_before + cpu.icount();
             memory::write(cpu, b, &(START_OF_TIME + steps / SECOND).to_le_bytes())?;
             memory::write(cpu, b + 8, &(steps % SECOND).to_le_bytes())?;
             Some(0) // clock_gettime
