@@ -573,7 +573,7 @@ index bf5a5c63029c998cb0e64cd73076ceb7b02953a6..43332b38a1a3d63b14eb5b5b20a775e2
  bool gdb_handle_set_thread_user(uint32_t pid, uint32_t tid); /* user */
  bool gdb_handle_detach_user(uint32_t pid); /* user */
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index d6272636be6194fc773696a1c67e4fff3b47604a..b5a2ef6781bb42cc2783c4c3e7b17663ccf42d85 100644
+index c720384bb81ab9bd69a4b9c87a07445ec1fee799..948762874eb8d15e966fec3ecb6554fe69bba59e 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
 @@ -23,6 +23,7 @@
@@ -601,7 +601,7 @@ index d6272636be6194fc773696a1c67e4fff3b47604a..b5a2ef6781bb42cc2783c4c3e7b17663
      watch_writes_remove_all();
  }
  
-@@ -1182,3 +1184,28 @@ void gdb_signalled(CPUArchState *env, int sig)
+@@ -1184,3 +1186,28 @@ void gdb_signalled(CPUArchState *env, int sig)
          leave_last_turn();
      }
  }

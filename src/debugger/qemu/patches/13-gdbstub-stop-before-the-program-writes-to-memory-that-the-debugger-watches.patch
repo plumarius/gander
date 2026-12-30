@@ -293,7 +293,7 @@ index 0000000000000000000000000000000000000000..17fcf3cc8b208418834796bb38bbe78f
 +    return found;
 +}
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index 99ee926d68d779790cec92d88df51bc35be01977..13474e2fcd6d99efde1edc37c7248f30d41c4468 100644
+index 93166eec6dc8567da1226951985d3802f00aee2a..bb7d60bec883cf5d9f4a2be89399e2c894d7fdfc 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
 @@ -23,6 +23,7 @@

@@ -27,7 +27,7 @@ export interface Wants {
 
 /**
  * Makes a connection for each process of a program from the one that `relay.c` has. The answer is the one of the first process,
- * and its `onFork` gets the others.
+ * and the `onFork` of each one gets those that it made.
  */
 export function splitProcesses(all: Connected, { record = null, take = null, onWait = null, onMet = null, onHeard = null }: Wants = {}): Connected {
   const lines: Line[] = [];
@@ -83,7 +83,8 @@ export function splitProcesses(all: Connected, { record = null, take = null, onW
       rest = rest.subarray(HEADER + size);
       if (kind === "o" && id > 0) {
         const line = (lines[id] = lineOf(id, () => {}));
-        if (first.connected.onFork) first.connected.onFork(line.connected);
+        const { onFork } = lines[Number(Buffer.from(data).toString())]!.connected;
+        if (onFork) onFork(line.connected);
         else line.connected.channel.send(encodePacket("D"));
       } else if (kind === "d") {
         lines[id]?.receive(data);

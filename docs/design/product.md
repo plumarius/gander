@@ -365,7 +365,8 @@ One that takes long to answer still has all of `--seconds`.
 
 A program can make other processes, as most servers do. `gander run` stops in all of them, and `process` says in which one. A
 debugger has to choose between the program and its child (`follow-fork-mode` of gdb), and QEMU has the same limit. In the image, each
-process has a connection of its own, and `relay.c` puts them in one.
+process has a connection of its own, and `relay.c` puts them in one. A new process gets the places to stop of the one that made it,
+as with gdbserver.
 
 A process can also start another program with `exec`. QEMU gives that to the system, which runs it without the debugger. Here
 QEMU starts itself again with the new program and the same connection, and tells it as gdbserver does (`exec:`).

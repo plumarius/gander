@@ -46,6 +46,8 @@ static void *fork_here(void *first) {
 int main(int count, char **words) {
   pthread_t threads[4];
   pid_t child;
+  int ends[2];
+  char byte;
   switch (words[1][0]) {
     case 'a': // it started again
       work(9);
@@ -77,6 +79,22 @@ int main(int count, char **words) {
         _exit(0);
       }
       waitpid(child, NULL, 0);
+      return 0;
+    case 'g': // a child of a child, after the first process became another program
+      if (pipe(ends) < 0) return 1;
+      if (fork() != 0) {
+        dup2(ends[1], 1);
+        execl("/bin/sh", "sh", "-c", "echo", (char *)0);
+        return 1;
+      }
+      read(ends[0], &byte, 1); // the shell wrote it
+      child = fork();
+      if (child == 0) {
+        work(1);
+        _exit(0);
+      }
+      waitpid(child, NULL, 0);
+      work(2);
       return 0;
   }
   return 2;

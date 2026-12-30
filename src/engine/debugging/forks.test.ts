@@ -92,12 +92,18 @@ test.skipIf(!hasQemu)("a process keeps the places to stop when the one that made
   expect(stops.at(-1)!.notes).toEqual([expect.stringMatching(/^it started .*leaves$/)]);
 }, 180_000);
 
+/** What `work` of `family` got each time. */
+const numbers = async (kind: string) => (await run(kind, 40, 60, FAMILY)).flatMap(({ stopped, variables }) => (stopped === "it got to work" ? variables : [])).sort();
+
 test.skipIf(!hasQemu)("the places to stop are in all the processes of a program with threads, vfork and exec", async () => {
-  const numbers = async (kind: string) => (await run(kind, 40, 60, FAMILY)).flatMap(({ stopped, variables }) => (stopped === "it got to work" ? variables : [])).sort();
   const [vfork, inThread, besideThread, inThreads, thenThread] = await Promise.all(["v", "t", "o", "f", "c"].map(numbers));
   for (const twice of [vfork, inThread, besideThread]) expect(twice).toEqual(["number = 1", "number = 9"]);
   expect(inThreads).toEqual(Array.from({ length: 12 }, (_, number) => `number = ${number}`).sort());
   expect(thenThread).toEqual(["number = 1"]);
+}, 180_000);
+
+test.skipIf(!hasQemu)("a process has the places to stop of the one that made it, and not those of the first one", async () => {
+  expect(await numbers("g")).toEqual(["number = 1", "number = 2"]);
 }, 180_000);
 
 test.skipIf(!hasQemu)("exec keeps what a system keeps, and fails as in a system", async () => {

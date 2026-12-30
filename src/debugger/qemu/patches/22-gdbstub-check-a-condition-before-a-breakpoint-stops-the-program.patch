@@ -437,7 +437,7 @@ index 43332b38a1a3d63b14eb5b5b20a775e260d04f50..f08bc9ac2363d6bda1822b93168858f9
  bool gdb_handle_set_thread_user(uint32_t pid, uint32_t tid); /* user */
  bool gdb_handle_detach_user(uint32_t pid); /* user */
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index 82f43fe7594b29e6126408dae773f56aba50975b..b7698b2861baf72662a34829a9aae6e149e54fe3 100644
+index 45880a33655d9032796a5f52467571679255ea34..7848132fd173c6f050e5a05230922850768c3db5 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
 @@ -23,6 +23,7 @@
@@ -522,7 +522,7 @@ index 82f43fe7594b29e6126408dae773f56aba50975b..b7698b2861baf72662a34829a9aae6e1
      watch_heap_remove_all();
      watch_writes_remove_all();
  }
-@@ -1123,12 +1132,12 @@ bool gdb_move_descriptor(void)
+@@ -1125,12 +1134,12 @@ bool gdb_move_descriptor(void)
      return true;
  }
  
@@ -538,7 +538,7 @@ index 82f43fe7594b29e6126408dae773f56aba50975b..b7698b2861baf72662a34829a9aae6e1
          return wait_for_gdb(args, errp);
      }
      qemu_set_cloexec(fd);
-@@ -1213,3 +1222,35 @@ void gdb_handle_set_heap(GArray *params, void *user_ctx)
+@@ -1215,3 +1224,35 @@ void gdb_handle_set_heap(GArray *params, void *user_ctx)
      }
      gdb_put_packet("OK");
  }

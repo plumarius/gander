@@ -4,7 +4,7 @@ Another thread that stopped at that moment got the answer of the debugger, and t
 
 
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index 7d7d89e770bccdcaa104ea6451cfacc224367b64..99ee926d68d779790cec92d88df51bc35be01977 100644
+index 023f02486acd0f6811baa38e08e85a776d421c94..93166eec6dc8567da1226951985d3802f00aee2a 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
 @@ -182,7 +182,7 @@ void gdb_put_buffer(const uint8_t *buf, int len)
@@ -25,7 +25,7 @@ index 7d7d89e770bccdcaa104ea6451cfacc224367b64..99ee926d68d779790cec92d88df51bc3
  {
      char buf[4];
  
-@@ -1075,3 +1075,45 @@ bool gdbserver_start(const char *args, Error **errp)
+@@ -1077,3 +1077,45 @@ bool gdbserver_start(const char *args, Error **errp)
      gdb_handlesig(first_cpu, 5, reason->str, NULL, 0); /* SIGTRAP, as the system does */
      return true;
  }

@@ -14,8 +14,7 @@ export class Processes<Stop> {
 
   constructor(readonly first: DebugSession, private readonly run: (process: DebugSession) => Promise<Stop>) {
     this.alive.set(first, null);
-    this.all.push(first);
-    first.onFork((made) => this.add(made));
+    this.join(first);
   }
 
   /** The next stop of any of them. Those that are stopped go on first. null: all of them ended. */
@@ -70,11 +69,16 @@ export class Processes<Stop> {
     const made = await coming;
     this.coming--;
     if (made !== null) {
-      this.all.push(made);
+      this.join(made); // before it runs, because it can make others at once
       this.goOn(made);
       if (this.isInterrupted) made.interrupt();
     }
     this.wake?.();
+  }
+
+  private join(process: DebugSession): void {
+    this.all.push(process);
+    process.onFork((made) => this.add(made));
   }
 
   private goOn(process: DebugSession): void {

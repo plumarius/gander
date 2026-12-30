@@ -1,10 +1,10 @@
 gdbstub: give each new process a connection of its own
 
-After a fork, all processes but one went on without the debugger. With GANDER_PROCESSES, each new one connects to that socket and waits.
+After a fork, all processes but one went on without the debugger. With GANDER_PROCESSES, each new one gets a connection to that socket and waits. The one that forks opens it and the new one says a byte, so the other side gets the numbers of both from the system.
 
 
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index 014c77c41a584ac6f24262455fe1029f3b7d5d93..cfd1dd992eb2eb3a514589b53d2fb0ceded12e92 100644
+index 014c77c41a584ac6f24262455fe1029f3b7d5d93..3eaa028942f571770f48e34c936c6ef1e90ec5a9 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
 @@ -527,7 +527,7 @@ bool gdbserver_start(const char *args, Error **errp)
@@ -25,30 +25,23 @@ index 014c77c41a584ac6f24262455fe1029f3b7d5d93..cfd1dd992eb2eb3a514589b53d2fb0ce
  {
      char b;
      int fd;
-@@ -968,3 +968,71 @@ void gdb_handle_query_xfer_siginfo(GArray *params, void *user_ctx)
+@@ -968,3 +968,73 @@ void gdb_handle_query_xfer_siginfo(GArray *params, void *user_ctx)
      gdb_put_packet_binary(gdbserver_state.str_buf->str,
                            gdbserver_state.str_buf->len, true);
  }
 +
 +/*
 + * QEMU leaves all processes but one without the debugger after a fork.
-+ * Here each new process opens a connection of its own to the socket in GANDER_PROCESSES, and waits for the debugger.
++ * Here each new process gets a connection of its own to the socket in GANDER_PROCESSES, and waits for the debugger.
 + */
 +#include <sys/un.h>
 +
-+static int new_process[2] = { -1, -1 };
++static int new_process[2];
++static int connection = -1;
 +
 +static const char *processes_path(void)
 +{
 +    return gdbserver_state.init && gdbserver_user_state.fd >= 0 ? getenv("GANDER_PROCESSES") : NULL;
-+}
-+
-+void gdbserver_fork_start(void)
-+{
-+    leave_children_start();
-+    if (processes_path() && qemu_socketpair(AF_UNIX, SOCK_STREAM, 0, new_process) < 0) {
-+        new_process[0] = new_process[1] = -1;
-+    }
 +}
 +
 +static int connect_to(const char *path)
@@ -64,33 +57,42 @@ index 014c77c41a584ac6f24262455fe1029f3b7d5d93..cfd1dd992eb2eb3a514589b53d2fb0ce
 +    return fd;
 +}
 +
-+void gdbserver_fork_end(CPUState *cpu, pid_t pid)
++void gdbserver_fork_start(void)
 +{
 +    const char *path = processes_path();
++
++    leave_children_start();
++    /* This process connects for the new one, so the system says to the other side who made it. */
++    connection = path ? connect_to(path) : -1;
++    if (connection >= 0 && qemu_socketpair(AF_UNIX, SOCK_STREAM, 0, new_process) < 0) {
++        close(connection);
++        connection = -1;
++    }
++}
++
++void gdbserver_fork_end(CPUState *cpu, pid_t pid)
++{
++    int fd = connection;
 +    char done;
 +
-+    if (!path || new_process[0] < 0) {
++    if (fd < 0) {
 +        leave_children_end(cpu, pid);
 +        return;
 +    }
 +    if (pid != 0) {
++        close(fd);
 +        close(new_process[1]);
 +        /* The debugger must know the new process before this one can end. */
 +        while (pid > 0 && read(new_process[0], &done, 1) < 0 && errno == EINTR) {
 +        }
 +        close(new_process[0]);
-+        new_process[0] = -1;
 +        leave_children_end(cpu, pid);
 +        return;
 +    }
 +    disable_gdbstub(cpu);
-+    int fd = connect_to(path);
++    send(fd, "", 1, MSG_NOSIGNAL); /* with it, the system says the number of the new process */
 +    close(new_process[0]);
 +    close(new_process[1]);
-+    new_process[0] = -1;
-+    if (fd < 0) {
-+        return;
-+    }
 +    gdbserver_state.init = false;
 +    gdb_accept_init(fd);
 +    gdbserver_user_state.socket_path = NULL; /* it is of the first process */

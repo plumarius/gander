@@ -692,10 +692,10 @@ index 2742b6582848e735a221cb1b6b88c01b99aa5492..506e3506d69da6565c2f574b0a418c0e
  
  void watch_writes_check(CPUState *cpu, vaddr addr, vaddr len, uintptr_t ra)
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index b5a2ef6781bb42cc2783c4c3e7b17663ccf42d85..82f43fe7594b29e6126408dae773f56aba50975b 100644
+index 948762874eb8d15e966fec3ecb6554fe69bba59e..45880a33655d9032796a5f52467571679255ea34 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
-@@ -1186,8 +1186,10 @@ void gdb_signalled(CPUArchState *env, int sig)
+@@ -1188,8 +1188,10 @@ void gdb_signalled(CPUArchState *env, int sig)
  }
  
  /*
@@ -708,7 +708,7 @@ index b5a2ef6781bb42cc2783c4c3e7b17663ccf42d85..82f43fe7594b29e6126408dae773f56a
   */
  void gdb_handle_set_heap(GArray *params, void *user_ctx)
  {
-@@ -1200,8 +1202,10 @@ void gdb_handle_set_heap(GArray *params, void *user_ctx)
+@@ -1202,8 +1204,10 @@ void gdb_handle_set_heap(GArray *params, void *user_ctx)
  
          if (sscanf(*part, "c,%" SCNx64 ",%" SCNx64 "%n", &start, &end, &length) == 2 && !(*part)[length]) {
              watch_heap_add_code(start, end);

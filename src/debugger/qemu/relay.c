@@ -1,8 +1,8 @@
 /*
  * relay <folder> <program> [arguments]: runs QEMU, and carries what all its processes say to the debugger through one
  * pair of pipes. Each message starts with a letter, the number of the process, and the size of the data that follows:
- *   out: `o` a new process, with its number in the system   `d` data   `e` it ended the connection. For the first
- *        process, the data is the signal that ended it, or nothing
+ *   out: `o` a new process, with the number of the one that made it   `d` data   `e` it ended the connection. For the
+ *        first process, the data is the signal that ended it, or nothing
  *        `f`, `b` and `c` at the end, with GANDER_RECORD: a piece of each file where QEMU writes what the program did
  *        `g` at the end, for each path in the lines of GANDER_GET: an empty one when the program left that file, and
  *        then its pieces. The number is the one of the line
@@ -41,6 +41,10 @@ struct process { int fd; pid_t pid; int runs; };
 static struct process processes[MAX_PROCESSES];
 static int count;
 
+/* The connections that a process opened for a new one, before it made it. The new one says a byte when it is there. */
+static struct { int fd; pid_t parent; } coming[MAX_PROCESSES];
+static int coming_count;
+
 /* QEMU, and how it ended. The one that started it says it, or the system does when the program ended that one too. */
 static pid_t qemu;
 static int qemu_status, qemu_ended, news;
@@ -77,15 +81,52 @@ static void say(char kind, uint32_t id, const void *data, uint32_t size)
     write_all(1, data, size);
 }
 
-static void add(int fd, pid_t pid)
+static void add(int fd, pid_t pid, pid_t parent)
 {
     char text[16];
+    int maker = 0;
     if (count == MAX_PROCESSES) {
         close(fd); /* it goes on without the debugger */
         return;
     }
+    for (int id = 0; id < count; id++) if (processes[id].pid == parent) maker = id; /* the last one, because the system uses a number again */
     processes[count] = (struct process){ fd, pid, 0 };
-    say('o', count++, text, snprintf(text, sizeof(text), "%d", pid));
+    say('o', count++, text, snprintf(text, sizeof(text), "%d", maker));
+}
+
+static void take_connection(int listener)
+{
+    struct ucred who;
+    socklen_t size = sizeof(who);
+    int fd = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
+    if (fd < 0) return;
+    if (coming_count < MAX_PROCESSES && getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &who, &size) == 0) {
+        coming[coming_count].fd = fd;
+        coming[coming_count++].parent = who.pid;
+    } else {
+        close(fd);
+    }
+}
+
+/* The byte of a new process comes with its number. Without one, the system did not make it, or it ended before. */
+static void take_byte(int i)
+{
+    char byte;
+    union { char data[CMSG_SPACE(sizeof(struct ucred))]; struct cmsghdr head; } about;
+    struct iovec to = { &byte, 1 };
+    struct msghdr message = { .msg_iov = &to, .msg_iovlen = 1, .msg_control = &about, .msg_controllen = sizeof(about) };
+    int fd = coming[i].fd;
+    pid_t parent = coming[i].parent;
+    coming[i] = coming[--coming_count];
+    struct cmsghdr *head = recvmsg(fd, &message, 0) == 1 ? CMSG_FIRSTHDR(&message) : NULL;
+    if (head && head->cmsg_type == SCM_CREDENTIALS) add(fd, ((struct ucred *)CMSG_DATA(head))->pid, parent);
+    else close(fd);
+}
+
+static int has_processes(void)
+{
+    for (int id = 0; id < count; id++) if (processes[id].fd >= 0) return 1;
+    return coming_count > 0;
 }
 
 /* Reads one piece of what the debugger and QEMU say. After one of these packets the program runs, until QEMU says something. */
@@ -328,6 +369,7 @@ int main(int argc, char **argv)
     struct sockaddr_un children = { AF_UNIX, "\0gander" }, first = address_of(argv[1], "gdb");
     int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (argc < 3 || bind(listener, (struct sockaddr *)&children, offsetof(struct sockaddr_un, sun_path) + sizeof("@gander") - 1) < 0 || listen(listener, 128) < 0) return 1;
+    if (setsockopt(listener, SOL_SOCKET, SO_PASSCRED, &(int){ 1 }, sizeof(int)) < 0) return 1; /* also for its connections */
     setenv("GANDER_PROCESSES", "@gander", 1);
     if (getenv("GANDER_RECORD") && !make_record(argv[1])) return 1;
     char *wanted = getenv("GANDER_GET") ? strdup(getenv("GANDER_GET")) : NULL;
@@ -344,7 +386,7 @@ int main(int argc, char **argv)
     for (;;) {
         int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (connect(fd, (struct sockaddr *)&first, sizeof(first)) == 0) {
-            add(fd, qemu);
+            add(fd, qemu, 0);
             break;
         }
         close(fd);
@@ -355,27 +397,33 @@ int main(int argc, char **argv)
         }
         usleep(5000);
     }
-    for (int open = 1; open > 0 || screen >= 0;) {
-        static struct pollfd waiting[MAX_PROCESSES + 3];
+    while (has_processes() || screen >= 0) {
+        static struct pollfd waiting[2 * MAX_PROCESSES + 3];
         waiting[0] = (struct pollfd){ 0, POLLIN, 0 };
-        waiting[1] = (struct pollfd){ listener, POLLIN, 0 };
-        for (int id = 0; id < count; id++) waiting[id + 3] = (struct pollfd){ processes[id].fd, POLLIN, 0 };
-        waiting[2] = (struct pollfd){ screen, POLLIN, 0 };
+        waiting[1] = (struct pollfd){ screen, POLLIN, 0 };
+        for (int id = 0; id < count; id++) waiting[id + 2] = (struct pollfd){ processes[id].fd, POLLIN, 0 };
+        /* After the processes, because poll looks at them in this order: when it sees what one said after a fork, it also sees the new one. */
         int watched = count;
+        struct pollfd *arrivals = &waiting[watched + 2];
+        arrivals[0] = (struct pollfd){ listener, POLLIN, 0 };
+        for (int i = 0; i < coming_count; i++) arrivals[i + 1] = (struct pollfd){ coming[i].fd, POLLIN, 0 };
         if (answers) say_stopped(argv[1]);
-        int ready = poll(waiting, watched + 3, answers ? LOOK : -1);
+        int ready = poll(waiting, watched + 3 + coming_count, answers ? LOOK : -1);
         if (ready == 0) look(answers);
         if (ready <= 0) continue;
-        if (waiting[2].revents && !copy_screen(screen)) {
+        if (waiting[1].revents && !copy_screen(screen)) {
             close(screen);
             screen = -1;
         }
-        /* First the new ones, so none is missing when the last one that is known ends. */
-        if (waiting[1].revents) {
-            struct ucred who;
-            socklen_t size = sizeof(who);
-            int fd = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
-            if (fd >= 0 && getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &who, &size) == 0) add(fd, who.pid);
+        /* First the new ones, so none is missing when the one that made it ends or starts another program. */
+        if (arrivals[0].revents) {
+            take_connection(listener);
+            continue;
+        }
+        int new = 0;
+        while (new < coming_count && !arrivals[new + 1].revents) new++;
+        if (new < coming_count) {
+            take_byte(new);
             continue;
         }
         if (waiting[0].revents) {
@@ -387,12 +435,10 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        open = 0;
         for (int id = 0; id < watched; id++) {
             struct process *process = &processes[id];
             if (process->fd < 0) continue;
-            open++;
-            if (!waiting[id + 3].revents) continue;
+            if (!waiting[id + 2].revents) continue;
             ssize_t got = read(process->fd, data, sizeof(data));
             if (got > 0) {
                 follow(process, 0, data, got);
@@ -401,7 +447,6 @@ int main(int argc, char **argv)
             }
             close(process->fd);
             process->fd = -1;
-            open--;
             int size = 0;
             /* A process that starts another program leaves the debugger too, and it does not end. */
             for (int i = 0; id == 0 && !has_ended() && i < 40; i++) usleep(5000);

@@ -4,10 +4,10 @@ A daemon closes all its descriptors, and the one of the debugger was one of them
 
 
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index cfd1dd992eb2eb3a514589b53d2fb0ceded12e92..71a30dd930977139a2c73ba366dc44cd8821d2f3 100644
+index 3eaa028942f571770f48e34c936c6ef1e90ec5a9..b5dba487c8788f7530c980a606dc903f35f45d44 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
-@@ -1036,3 +1036,22 @@ void gdbserver_fork_end(CPUState *cpu, pid_t pid)
+@@ -1038,3 +1038,22 @@ void gdbserver_fork_end(CPUState *cpu, pid_t pid)
      talk_to_gdb(cpu, 0, NULL, NULL, 0); /* no other thread is here, and fork already stopped them all */
  }
  

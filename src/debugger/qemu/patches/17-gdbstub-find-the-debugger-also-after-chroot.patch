@@ -4,10 +4,10 @@ A new process looked for the socket of the debugger by its path, which a program
 
 
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index ee874ebfd78439d52daf465d74b83fb40080db34..d6272636be6194fc773696a1c67e4fff3b47604a 100644
+index a8e4a12772174808a097603b0e3cd5dc4e4e802f..c720384bb81ab9bd69a4b9c87a07445ec1fee799 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
-@@ -1056,8 +1056,12 @@ static int connect_to(const char *path)
+@@ -1049,8 +1049,12 @@ static int connect_to(const char *path)
      struct sockaddr_un to = { .sun_family = AF_UNIX };
      int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
  

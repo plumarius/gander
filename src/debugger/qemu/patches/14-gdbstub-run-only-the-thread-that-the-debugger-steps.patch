@@ -4,7 +4,7 @@ The other threads ran too, and one of them could stop first. The debugger asks f
 
 
 diff --git a/gdbstub/user.c b/gdbstub/user.c
-index 13474e2fcd6d99efde1edc37c7248f30d41c4468..ee874ebfd78439d52daf465d74b83fb40080db34 100644
+index bb7d60bec883cf5d9f4a2be89399e2c894d7fdfc..a8e4a12772174808a097603b0e3cd5dc4e4e802f 100644
 --- a/gdbstub/user.c
 +++ b/gdbstub/user.c
 @@ -30,13 +30,60 @@
