@@ -18,6 +18,21 @@ It is at an early stage. It opens x86-64 files: programs, libraries, objects and
 programs, libraries and drivers of Windows (PE), with the names of the PDB next to them. `emulate` and `fuzz` take both,
 and `run` only programs for Linux. It does not decompile, and [that is a decision](docs/adr/0001-no-decompiler.md).
 
+## When to use gander
+
+Use gander when you want one tool to read, debug, emulate and fuzz a program from the terminal. You and an agent use
+the same commands, and your names and types appear in all of them.
+
+Use another tool in these cases:
+
+- **You want to read C.** Ghidra, IDA and Binary Ninja have a decompiler, and gander shows assembly.
+- **The program is not for x86-64 Linux or Windows.** gander does not open programs for ARM or macOS.
+- **You want to debug a program on Windows.** gander reads, emulates and fuzzes it, but `run` and `--debug` are for Linux.
+
+We measured gander with an agent, Claude Opus 5.6, which solved the same kind of exercises with gander or with the usual
+tools, such as Ghidra and gdb. It solved [73 of 80 trials with gander and 53 of 55 with the usual tools](docs/design/benchmark.md#what-we-know-so-far).
+gander is not faster in general: it was slower in four of [the five new exercises of round 3](docs/design/benchmark.md#round-3-the-new-version-and-five-new-exercises).
+
 ## Install
 
 gander runs from its source, with [Bun](https://bun.sh):
