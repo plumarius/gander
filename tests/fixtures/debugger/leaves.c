@@ -1,5 +1,6 @@
 /* Starts itself again with `exec` right after `fork`, and its child goes on with the old program. */
 #include <stdlib.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 long counter;
@@ -11,7 +12,7 @@ __attribute__((noinline)) int work(int number) {
 
 int main(int count, char **words) {
   if (words[1][0] == '2') { // it started again
-    usleep(500000);
+    wait(NULL); // the child is still its child
     return 7;
   }
   if (fork() == 0) {
