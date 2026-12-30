@@ -31,7 +31,7 @@ file, it took 48 seconds each time.
 
 - Its version is a hash of the module that reads DWARF, of the ranges of code, and of the .dwo and .dwp files. Nobody has to change a number by hand.
 - A program with .dwo files has two: one without them, which says which files are missing, and `<SHA-256>.split.debug` with them.
-- Less than 32 MB of debug information has no file, because to read it takes less than half a second.
+- Less than 8 MB of debug information has no file, because to read it takes less than a third of a second.
 - When a compressed section is damaged, nothing is saved.
 
 ## Rules
