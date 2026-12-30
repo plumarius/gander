@@ -6,7 +6,7 @@ use crate::{
     file_calls::{self, AT_AN_ADDRESS, WITHOUT_FILE},
     memory::{Fault, PAGE},
     path_calls,
-    refusal::{BAD_ADDRESS, BAD_ARGUMENT, NO_MEMORY, NO_SUCH_CALL, NOT_FOUND, Refusal, Result},
+    refusal::{BAD_ADDRESS, BAD_ARGUMENT, NO_MEMORY, NO_SUCH_CALL, Refusal, Result},
     registers,
     world::{Rules, World},
 };
@@ -36,8 +36,7 @@ const MOST_RANDOM: u64 = 0x1_0000;
 pub fn answer(rules: &Rules, world: &mut World, cpu: &mut Cpu, number: u64, arguments: [u64; 6]) -> std::result::Result<Option<u64>, Fault> {
     let given = rules.results.get(&number).copied();
     if path_calls::has_path(number) {
-        let is_not_there = given.is_some_and(|result| Refusal::Error(result as i64) == NOT_FOUND);
-        let result = path_calls::answer(world, cpu, number, arguments, is_not_there);
+        let result = path_calls::answer(world, cpu, number, arguments, given);
         return finish(world, cpu, result).map(|result| result.or(given));
     }
     if given.is_some() {
@@ -53,7 +52,7 @@ fn finish(world: &World, cpu: &Cpu, result: Result<u64>) -> std::result::Result<
         Err(Refusal::Error(error)) => Ok(Some(error as u64)),
         Err(Refusal::Unknown) => Ok(None),
         // Linux only looks at whole pages, so it would use the bytes around a block, or of one that is free. That is a bug of the program.
-        Err(Refusal::Fault(Fault::Read(at) | Fault::Write(at))) if !world.is_between_blocks(cpu, at) => finish(world, cpu, Err(BAD_ADDRESS)),
+        Err(Refusal::Fault(Fault::Read(at) | Fault::Write(at))) if !world.is_next_to_memory(cpu, at) => finish(world, cpu, Err(BAD_ADDRESS)),
         Err(Refusal::Fault(fault)) => Err(fault),
     }
 }

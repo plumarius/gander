@@ -9,6 +9,7 @@ mod history;
 mod libc;
 mod machine;
 mod memory;
+mod opened;
 mod packet;
 mod path_calls;
 mod program;

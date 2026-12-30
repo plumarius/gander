@@ -5,8 +5,9 @@ use icicle_vm::cpu::Cpu;
 
 use crate::{
     areas::permissions_of,
-    files::{APPENDS, CLOSES_ON_EXEC, Kind},
+    files::{APPENDS, CLOSES_ON_EXEC},
     memory::{self, PAGE},
+    opened::Kind,
     refusal::{BAD_ADDRESS, BAD_ARGUMENT, BAD_DESCRIPTOR, CANNOT_SEEK, NO_ACCESS, NO_MEMORY, NOT_A_TERMINAL, Refusal, Result},
     system::START_OF_TIME,
     world::{Rules, World},
@@ -232,9 +233,8 @@ fn map(world: &mut World, cpu: &mut Cpu, [size, access, flags, number, from]: [u
         _ if size == 0 || !from.is_multiple_of(PAGE) => return Err(BAD_ARGUMENT),
         _ if !opened.can_read() => return Err(NO_ACCESS),
         PRIVATE => {}
-        SHARED if opened.can_write() => return Err(Refusal::Unknown),
-        SHARED if access & WRITE != 0 => return Err(NO_ACCESS),
-        SHARED => {}
+        SHARED if access & WRITE != 0 && !opened.can_write() => return Err(NO_ACCESS),
+        SHARED => world.files.share(file)?,
         _ => return Err(Refusal::Unknown),
     }
     let size = size.checked_next_multiple_of(PAGE).ok_or(NO_MEMORY)?;

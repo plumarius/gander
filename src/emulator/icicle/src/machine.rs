@@ -15,6 +15,7 @@ use crate::{
     heap::{Block, Heap},
     history::{Change, History},
     memory::{self, PAGE},
+    path_calls,
     program::Program,
     registers,
     stop::{Reason, Stop},
@@ -107,6 +108,9 @@ impl Machine {
 
     pub fn set_result(&mut self, system_call: u64, result: u64) {
         self.program.rules.results.insert(system_call, result);
+        if path_calls::opens(system_call) {
+            self.program.world.files.keep_for_user(result);
+        }
     }
 
     pub fn set_linux_from(&mut self, at: u64) {

@@ -3,8 +3,9 @@ use icicle_vm::cpu::Cpu;
 
 use crate::{
     file_calls,
-    files::{Files, Kind},
+    files::Files,
     memory,
+    opened::Kind,
     refusal::{BAD_ARGUMENT, EXISTS, NO_ACCESS, NOT_A_FOLDER, NOT_FOUND, Refusal, Result},
     world::World,
 };
@@ -50,13 +51,21 @@ pub fn unknown_path(files: &Files, cpu: &mut Cpu, number: u64, arguments: [u64; 
     (!wants_folder && files.find(&path) == Err(Refusal::Unknown)).then_some(path)
 }
 
-/// `is_not_there`: the user says that there are no other files.
-pub fn answer(world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, d, ..]: [u64; 6], is_not_there: bool) -> Result<u64> {
+/// What is there is not a normal file.
+const OF_SYSTEM: [&[u8]; 3] = [b"/dev/", b"/proc/", b"/sys/"];
+
+/// Whether a result of the system call is a descriptor.
+pub fn opens(number: u64) -> bool {
+    matches!(number, 2 | 85 | 257)
+}
+
+/// `given`: what the user says about the files that gander does not know.
+pub fn answer(world: &mut World, cpu: &mut Cpu, number: u64, [a, b, c, d, ..]: [u64; 6], given: Option<u64>) -> Result<u64> {
     let here = HERE as u64;
     match number {
-        2 => open(world, cpu, here, a, b, is_not_there),
-        257 => open(world, cpu, a, b, c, is_not_there), // openat
-        85 => open(world, cpu, here, a, CREAT, is_not_there),
+        2 => open(world, cpu, here, a, b, given),
+        257 => open(world, cpu, a, b, c, given), // openat
+        85 => open(world, cpu, here, a, CREAT, given),
         262 if d & OF_DESCRIPTOR != 0 && memory::read_byte(cpu, b)? == 0 => file_calls::describe(world, cpu, a, c), // newfstatat
         262 => describe(world, cpu, a, b, c),
         4 | 6 => describe(world, cpu, here, a, b), // stat and lstat
@@ -87,13 +96,14 @@ fn path_at(files: &Files, cpu: &mut Cpu, folder: u64, at: u64) -> Result<Vec<u8>
     Ok(path)
 }
 
-/// `is_not_there`: the user says that there are no other files.
-fn open(world: &mut World, cpu: &mut Cpu, folder: u64, path: u64, flags: u64, is_not_there: bool) -> Result<u64> {
+fn open(world: &mut World, cpu: &mut Cpu, folder: u64, path: u64, flags: u64, given: Option<u64>) -> Result<u64> {
     let path = path_at(&world.files, cpu, folder, path)?;
     let has = |flag| flags & flag != 0;
     if has(ONLY_PLACE) {
         return Err(Refusal::Unknown);
     }
+    world.files.free_descriptor(0)?;
+    let can_make = has(CREATES) && !has(ONLY_FOLDERS) && !path.ends_with(b"/") && !OF_SYSTEM.iter().any(|folder| path.starts_with(folder));
     let file = match world.files.find(&path) {
         Ok(_) if has(CREATES) && has(ONLY_NEW) => return Err(EXISTS),
         Ok(_) if has(ONLY_FOLDERS) => return Err(NOT_A_FOLDER),
@@ -104,8 +114,9 @@ fn open(world: &mut World, cpu: &mut Cpu, folder: u64, path: u64, flags: u64, is
             file
         }
         Err(NOT_FOUND) if has(CREATES) => world.files.make(&path),
+        Err(Refusal::Unknown) if can_make && given.is_some_and(|result| Refusal::Error(result as i64) == NOT_FOUND) => world.files.make(&path),
         // An old file with this path would be empty now, so it does not matter if there was one.
-        Err(Refusal::Unknown) if has(CREATES) && !has(ONLY_FOLDERS) && (is_not_there || has(EMPTIES) && !has(ONLY_NEW)) => world.files.make(&path),
+        Err(Refusal::Unknown) if can_make && given.is_none() && has(EMPTIES) && !has(ONLY_NEW) => world.files.make(&path),
         Err(refusal) => return Err(refusal),
     };
     world.files.open(file, flags)

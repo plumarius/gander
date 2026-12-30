@@ -188,4 +188,40 @@ int load_image(const char *path) {
 	return result;
 }
 
+/* What the first file has. The user can say which descriptor it gets. */
+int first_of_two(const char *first, const char *second) {
+	char byte = 0;
+	int one = open(first, O_RDONLY), two = open64(second, O_RDONLY);
+	read(one, &byte, 1);
+	return byte + 1000 * (one == two);
+}
+int read_page(const char *path, char *to) { return read(open(path, O_RDONLY), to, 8192); }
+int write_new(const char *path) {
+	FILE *file = fopen(path, "w");
+	return file ? fputs("text", file) + fclose(file) : -errno;
+}
+/* The memory is the file, so both change. */
+int change_shared(const char *path) {
+	int writes = open(path, O_RDWR), reads = open(path, O_RDONLY);
+	volatile char *bytes = mmap(0, 4096, PROT_READ, MAP_SHARED, reads, 0);
+	pwrite(writes, "X", 1, 0);
+	return bytes[0];
+}
+int change_later(const char *path) {
+	volatile char *bytes = mmap(0, 4096, PROT_READ, MAP_SHARED, open(path, O_RDONLY), 0);
+	pwrite(open(path, O_RDWR), "X", 1, 0);
+	return bytes[0];
+}
+/* `open` fails, so the file stays as it is. */
+int open_too_many(const char *path) {
+	struct stat about;
+	while (open(path, O_RDONLY) >= 0);
+	int error = errno, result = open(path, O_WRONLY | O_TRUNC);
+	stat(path, &about);
+	return error * 1000 + about.st_size + (result >= 0);
+}
+/* It has the name of a function of libc, and is another one. */
+__attribute__((noipa)) int creat(const char *path, mode_t mode) { return path[0] + mode; }
+int own_creat(void) { return creat("a", 1); }
+
 int main(void) { return report(); }

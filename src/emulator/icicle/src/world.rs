@@ -102,9 +102,9 @@ impl World {
         Ok(at)
     }
 
-    /// Whether nobody gave the program a byte, although it is in a page of its memory: around a block, or in one that is free.
-    pub fn is_between_blocks(&self, cpu: &Cpu, at: u64) -> bool {
-        cpu.mem.get_perm(at) & perm::MAP != 0 && self.areas.within(at, at + 1).is_empty()
+    /// Whether nobody gave the program a byte that is next to its memory: around a block, in one that is free, or right after an argument.
+    pub fn is_next_to_memory(&self, cpu: &Cpu, at: u64) -> bool {
+        self.areas.within(at, at.saturating_add(1)).is_empty() && (cpu.mem.get_perm(at) & perm::MAP != 0 || !self.areas.within(at.saturating_sub(1), at).is_empty())
     }
 
     /// Changes what the program can do with the bytes that it has in some pages. false: it has none in one of them.

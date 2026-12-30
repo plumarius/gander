@@ -38,7 +38,7 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
   };
   const replaced = new Map(files.flatMap((file) => {
     // A name that only one library sees is not the one that the user means.
-    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...functionsNamed(open, isStatic(open.image) ? [...results.keys()].filter((name) => !isPathCall(name)) : results.keys())] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
+    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...[...functionsNamed(open, results.keys())].filter(([at, { name }]) => !(isPathCall(name) && isStatic(open.image) && callsSystem(open, at)))] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
     return found.map(([at, entry]) => [file.toProgram(file.chosen.get(at) ?? at), entry] as const);
   }));
   const inFiles = [...replaced].map(async ([at, entry]) => (await add(at, entry, true)) || replaced.delete(at));
@@ -71,6 +71,18 @@ export function functionsNamed(open: OpenImage, names: Iterable<string>): Map<Ad
     }
   }
   return found;
+}
+
+const SYSTEM_CALL = Buffer.from([0x0f, 0x05]);
+
+/** The function asks the system itself, or in a function that it calls, as the ones of a libc do. */
+function callsSystem({ functions, memory }: OpenImage, at: Address): boolean {
+  const has = (start: Address) => {
+    const entry = functions.at(start);
+    return entry?.kind === "code" && entry.ranges.some((range) => Buffer.from(memory.read(range.address, range.size)).includes(SYSTEM_CALL));
+  };
+  const entry = functions.at(at);
+  return has(at) || (entry?.kind === "code" && entry.calls.some(({ to }) => to.kind === "function" && has(to.address)));
 }
 
 const asImport = (name: string): Import => ({ name, sourceName: name, kind: "function", optional: false, from: { kind: "any" }, slots: [] });

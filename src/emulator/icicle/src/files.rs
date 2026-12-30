@@ -3,17 +3,13 @@ use std::{collections::BTreeMap, rc::Rc};
 
 use crate::{
     memory::{Fault, add_moved},
+    opened::{Kind, Opened, READS_AND_WRITES},
     refusal::{BAD_ARGUMENT, BAD_DESCRIPTOR, NOT_FOUND, Refusal, Result, TOO_MANY_OPEN},
 };
 
 /// How many bytes the program can write, which is about how much memory it can have.
 const MOST_BYTES: u64 = 200 << 20;
 const MOST_DESCRIPTORS: u64 = 1024;
-/// How a file is open, as the program says it to `open`.
-const ACCESS: u64 = 3;
-const ONLY_READS: u64 = 0;
-const ONLY_WRITES: u64 = 1;
-const READS_AND_WRITES: u64 = 2;
 pub const APPENDS: u64 = 0x400;
 pub const CLOSES_ON_EXEC: u64 = 0x8_0000;
 /// Linux adds it in each program of 64 bits.
@@ -24,32 +20,6 @@ const KEPT: u64 = !(0x40 | 0x80 | 0x100 | 0x200 | CLOSES_ON_EXEC);
 const CHANGEABLE: u64 = APPENDS | 0x800 | 0x2000 | 0x4000 | 0x4_0000;
 /// Without it, the time zone is UTC. libc always looks for it, and no caller can see that it is not there.
 const TIME_ZONE: &[u8] = b"/etc/localtime";
-
-/// What a descriptor is of. The input and the output are a terminal.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
-    Input,
-    Output,
-    File(u64),
-}
-
-/// What `open` makes. All the descriptors that `dup` makes from the first one have it, so they have one position.
-#[derive(Clone, Copy)]
-pub struct Opened {
-    pub kind: Kind,
-    pub position: u64,
-    pub flags: u64,
-}
-
-impl Opened {
-    pub fn can_read(&self) -> bool {
-        self.flags & ACCESS != ONLY_WRITES
-    }
-
-    pub fn can_write(&self) -> bool {
-        self.flags & ACCESS != ONLY_READS
-    }
-}
 
 #[derive(Clone, Copy)]
 struct Descriptor {
@@ -69,6 +39,8 @@ struct Name {
 struct Contents {
     bytes: Rc<Vec<u8>>,
     is_written: bool,
+    /// The program sees it in its memory too, so it must not change.
+    is_shared: bool,
 }
 
 #[derive(Clone)]
@@ -80,6 +52,8 @@ struct All {
     opened: BTreeMap<u64, Opened>,
     /// None: the program closed it. One that is not here can only come from the user, so gander knows nothing about it.
     descriptors: BTreeMap<u64, Option<Descriptor>>,
+    /// The descriptor that the user gives for the files that gander does not know.
+    of_user: Option<u64>,
     /// The last number that `contents` or `opened` got.
     last: u64,
 }
@@ -96,6 +70,7 @@ impl Default for Files {
             contents: BTreeMap::new(),
             opened: BTreeMap::from([(0, terminal(Kind::Input)), (1, terminal(Kind::Output)), (2, terminal(Kind::Output))]),
             descriptors: (0..3).map(|number| (number, Some(Descriptor { opened: number, closes_on_exec: false }))).collect(),
+            of_user: None,
             last: 2,
         }))
     }
@@ -109,12 +84,12 @@ impl Files {
 
     /// Puts a file of the user at a path.
     pub fn give(&mut self, path: &[u8], bytes: Vec<u8>) {
-        self.add(path, Contents { bytes: Rc::new(bytes), is_written: false });
+        self.add(path, Contents { bytes: Rc::new(bytes), is_written: false, is_shared: false });
     }
 
     /// The program makes an empty file.
     pub fn make(&mut self, path: &[u8]) -> u64 {
-        self.add(path, Contents { bytes: Rc::default(), is_written: true })
+        self.add(path, Contents { bytes: Rc::default(), is_written: true, is_shared: false })
     }
 
     fn add(&mut self, path: &[u8], contents: Contents) -> u64 {
@@ -143,6 +118,10 @@ impl Files {
         Ok(())
     }
 
+    pub fn keep_for_user(&mut self, descriptor: u64) {
+        Rc::make_mut(&mut self.0).of_user = Some(descriptor);
+    }
+
     /// Gives the lowest descriptor that is free.
     pub fn open(&mut self, file: u64, flags: u64) -> Result<u64> {
         let number = self.free_descriptor(0)?;
@@ -153,8 +132,8 @@ impl Files {
         Ok(number)
     }
 
-    fn free_descriptor(&self, least: u64) -> Result<u64> {
-        (least..MOST_DESCRIPTORS).find(|number| !matches!(self.0.descriptors.get(number), Some(Some(_)))).ok_or(TOO_MANY_OPEN)
+    pub fn free_descriptor(&self, least: u64) -> Result<u64> {
+        (least..MOST_DESCRIPTORS).find(|number| self.0.of_user != Some(*number) && !matches!(self.0.descriptors.get(number), Some(Some(_)))).ok_or(TOO_MANY_OPEN)
     }
 
     fn descriptor(&self, number: u64) -> Result<Descriptor> {
@@ -238,7 +217,7 @@ impl Files {
         if end > self.bytes(file).len() as u64 {
             self.resize(file, end)?;
         }
-        self.change(file)[at as usize..end as usize].copy_from_slice(bytes);
+        self.change(file)?[at as usize..end as usize].copy_from_slice(bytes);
         Ok(())
     }
 
@@ -250,14 +229,26 @@ impl Files {
             return Err(Fault::TooMuch.into());
         }
         add_moved(size.saturating_sub(now));
-        self.change(file).resize(size as usize, 0);
+        self.change(file)?.resize(size as usize, 0);
         Ok(())
     }
 
-    fn change(&mut self, file: u64) -> &mut Vec<u8> {
+    /// The bytes are now in the memory of the program too. Unknown: something can write to the file, and gander does not change that memory.
+    pub fn share(&mut self, file: u64) -> Result<()> {
+        if self.0.opened.values().any(|opened| opened.kind == Kind::File(file) && opened.can_write()) {
+            return Err(Refusal::Unknown);
+        }
+        Rc::make_mut(&mut self.0).contents.get_mut(&file).expect("the file is open").is_shared = true;
+        Ok(())
+    }
+
+    fn change(&mut self, file: u64) -> Result<&mut Vec<u8>> {
         let contents = Rc::make_mut(&mut self.0).contents.get_mut(&file).expect("somebody uses the file");
+        if contents.is_shared {
+            return Err(Refusal::Unknown);
+        }
         contents.is_written = true;
-        Rc::make_mut(&mut contents.bytes)
+        Ok(Rc::make_mut(&mut contents.bytes))
     }
 
     /// What the program made or changed and did not remove, by the paths that the user knows.

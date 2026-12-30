@@ -76,6 +76,28 @@ emulatorTest("fuzz gives the input as a file, and its command shows the same wit
   expect(JSON.parse(await text(shown.stdout)).answer).toMatchObject({ stopped: places[0].stopped, where: places[0].where });
 }, 180_000);
 
+eachProgram("%s keeps a result of the user apart from its files", async (_, program) => {
+  const resultOf = async (...args: string[]) => {
+    const { stopped, result } = await gander("emulate", program, ...args);
+    return stopped === "it returned" ? Number(result) | 0 : stopped;
+  };
+  await Bun.write(join(folder, "a.txt"), "A");
+  // Nobody knows what the descriptor of the user has.
+  expect(await resultOf("first_of_two", "text:none", "text:a.txt", "--returns", "open=3", "--file", "a.txt=a.txt")).toMatch(/ calls read\(/);
+  expect(await resultOf("first_of_two", "text:a.txt", "text:none", "--returns", "open64=-2", "--file", "a.txt=a.txt")).toBe("A".charCodeAt(0));
+  expect(await resultOf("write_new", "text:new.txt", "--returns", "open=-13")).toBe(-13);
+  for (const path of ["/dev/stdout", "folder/"]) expect(await resultOf("write_new", `text:${path}`)).toMatch(/ calls open(at)?\(/);
+  for (const name of ["change_shared", "change_later"]) expect(await resultOf(name, "text:a.txt", "--file", "a.txt=a.txt")).toMatch(/ calls p?(mmap|write)/);
+  expect(await resultOf("open_too_many", "text:a.txt", "--file", "a.txt=a.txt")).toBe(24_001); // EMFILE, and still one byte
+  expect(await resultOf("own_creat", "--returns", "creat=5")).toBe(5);
+}, 180_000);
+
+emulatorTest("a read that goes over the end of an argument stops there, also at the end of a page", async () => {
+  await Bun.write(join(folder, "large.bin"), "a".repeat(5000));
+  const { stopped } = await gander("emulate", join(FILES, "files"), "read_page", "text:large.bin", "zeros:4096", "--file", "large.bin=large.bin");
+  expect(stopped).toBe("read writes argument 2+0x1000, and argument 2 has 4096 bytes");
+});
+
 emulatorTest("a file that is not here is no bug, and there is only one input", async () => {
   const program = join(FILES, "files");
   const { places, unfinished } = await gander("fuzz", program, "count_lines", "text", "--seconds", "0.5");
