@@ -81,6 +81,7 @@ ALONE static void read_pixels(const unsigned char *bytes, word size, char *pixel
 	if (is_careful && bytes[3] > 16) leave(3);
 	memcpy(pixels, bytes + 4, bytes[3]);
 }
+EXPORT int read_header(const char *text) { return *text == 'I' ? 1 : (leave(1), 0); }
 EXPORT int read_image(const unsigned char *bytes, word size, int is_careful) {
 	char *volatile pixels = malloc(16);
 	int error = setjmp(&buffer);

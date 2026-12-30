@@ -57,6 +57,11 @@ emulatorTest("a function of libc that stops says who called it", async () => {
   expect(await emulate("sort_that_fails", ["zeros:8"])).toMatchObject({ stopped: "strlen reads 0x0, and it cannot", where: expect.stringMatching(/^fails\+/) });
 });
 
+emulatorTest("longjmp goes back to setjmp, and without one the function stops at its call", async () => {
+  expect(await emulate("first_letter_or_error", ["text:"])).toMatchObject({ stopped: "it returned", result: "-3" });
+  expect(await emulate("first_letter", ["text:"])).toMatchObject({ stopped: "it calls the import longjmp", where: expect.stringMatching(/^first_letter\+/) });
+});
+
 emulatorTest("a system call stops the function, unless the user gives its result", async () => {
   expect(await emulate("read_file", ["text:notes"])).toMatchObject({ stopped: 'open calls open("notes", 0x8000, 0x0) of the system', where: expect.stringMatching(/^read_file\+/) });
   expect(await emulate("read_file", ["text:notes"], results({ open: -1n }))).toMatchObject({ stopped: "error calls the import exit", output: "program: notes: No such file or directory\n" });

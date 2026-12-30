@@ -35,11 +35,15 @@ __attribute__((naked)) FUNCTION(int, __intrinsic_setjmp)(void *buffer, void *fra
 		"xor %eax, %eax\n"
 		"ret");
 }
-ALSO(_setjmp, __intrinsic_setjmp)
+ALSO(_setjmp, __intrinsic_setjmp) ALSO(setjmp, __intrinsic_setjmp) ALSO(_setjmpex, __intrinsic_setjmp) ALSO(__intrinsic_setjmpex, __intrinsic_setjmp)
 
-/* `setjmp` returns again, with `value`, or with 1 when it is 0. */
+/* `setjmp` returns again, with `value`, or with 1 when it is 0. A buffer of zeros is one that no `setjmp` filled, so the program stops at its call. */
 __attribute__((naked)) FUNCTION(void, longjmp)(void *buffer, int value) {
 	__asm__(
+		"cmpq $0, " PLACE "\n"
+		"jne 1f\n"
+		"call gander_unknown@PLT\n"
+		"1:\n"
 		INTEGERS(BRING)
 		VECTORS(BRING_VECTOR)
 		"ldmxcsr " CONTROL "\n"

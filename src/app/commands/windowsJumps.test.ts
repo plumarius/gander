@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { text } from "node:stream/consumers";
 import { startEmulator } from "../../emulator/index.ts";
 
+const FIXTURES = join(import.meta.dir, "../../../tests/fixtures/pe");
 /** Built from jumps.c. */
-const PROGRAM = join(import.meta.dir, "../../../tests/fixtures/pe/jumps.dll");
+const PROGRAM = join(FIXTURES, "jumps.dll");
 const folder = await mkdtemp(join(tmpdir(), "gander-windows-jumps-"));
 afterAll(() => rm(folder, { recursive: true }));
 
@@ -31,6 +32,7 @@ emulatorTest("longjmp goes back over two functions, and setjmp gives its value",
   expect(await emulate("jump", "7")).toBe(72);
   expect(await emulate("jump", "0")).toBe(12); // setjmp never gives 0 for a jump
   expect(await emulate("jump_again")).toBe(36);
+  expect(await emulate("jump", "7", "--libraries", join(FIXTURES, "runtime"))).toBe(72); // the runtime of Microsoft next to it needs a real system
 });
 
 emulatorTest("after a jump, each register that a function has to keep has its value of setjmp", async () => {
@@ -41,6 +43,12 @@ emulatorTest("a buffer that is too small stops at its end, and an error after a 
   expect(await emulate("save", "zeros:256")).toBe(0);
   expect(await emulate("save", "zeros:240")).toMatch(/^save\+0x\w+: __intrinsic_setjmp writes argument 1\+0xf0, and argument 1 has 240 bytes$/);
   expect(await emulate("copy_after", "zeros:7")).toMatch(/^copy_after\+0x\w+: memcpy writes argument 1\+0x7, and argument 1 has 7 bytes$/);
+});
+
+emulatorTest("a function whose caller has the setjmp stops at longjmp, which is no bug", async () => {
+  expect(await emulate("read_header", "text:bad")).toMatch(/^sub_\w+\+0x\w+: it calls the import longjmp$/);
+  const { places, unfinished } = await gander("fuzz", "read_header", "text", "--seconds", "0.5");
+  expect({ places, unfinished }).toEqual({ places: null, unfinished: [expect.objectContaining({ stopped: "it calls the import longjmp" })] });
 });
 
 emulatorTest("an input that a function rejects with longjmp is no finding, and a write over the end is one", async () => {

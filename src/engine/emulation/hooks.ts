@@ -10,6 +10,8 @@ import { isPathCall } from "./pathCalls.ts";
 
 /** Their real code needs what libc prepares when the program starts, and here nothing starts it. */
 const NEED_START = ["malloc", "_malloc_base", "_calloc_base", "_realloc_base", "_free_base", "_msize", "_malloc_dbg", "_calloc_dbg", "_realloc_dbg", "_free_dbg", "_msize_dbg", "calloc", "realloc", "free", "memalign", "aligned_alloc", "posix_memalign", "malloc_usable_size", "__tls_get_addr", "dl_iterate_phdr", "_dl_find_object"];
+/** The `longjmp` of Windows walks the stack with functions of the system. Both have to be ours, because each one has its own order in the buffer. */
+const JUMPS_OF_WINDOWS = ["setjmp", "_setjmp", "_setjmpex", "__intrinsic_setjmp", "__intrinsic_setjmpex", "longjmp"];
 
 /** What our libc calls so that the emulator does it, when it also has that function: `gander_strlen`. */
 const OF_EMULATOR = /^gander_/;
@@ -38,7 +40,7 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
   };
   const replaced = new Map(files.flatMap((file) => {
     // A name that only one library sees is not the one that the user means.
-    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...[...functionsNamed(open, results.keys())].filter(([at, { name }]) => !(isPathCall(name) && isStatic(open.image) && callsSystem(open, at)))] : functionsGiven(file.open, new Set([...NEED_START, ...results.keys()]));
+    const found = file.open === open ? [...findOwn(open, start, file.chosen, libc), ...[...functionsNamed(open, results.keys())].filter(([at, { name }]) => !(isPathCall(name) && isStatic(open.image) && callsSystem(open, at)))] : functionsGiven(file.open, new Set([...NEED_START, ...(isWindows ? JUMPS_OF_WINDOWS : []), ...results.keys()]));
     return found.map(([at, entry]) => [file.toProgram(file.chosen.get(at) ?? at), entry] as const);
   }));
   const inFiles = [...replaced].map(async ([at, entry]) => (await add(at, entry, true)) || replaced.delete(at));

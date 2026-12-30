@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll, system.dll, files.dll, streams.dll, jumps.dll and the ones of start.cpp. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll, system.dll, files.dll, streams.dll, jumps.dll with the runtime/vcruntime140.dll that it can use, and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -82,9 +82,13 @@ for each in files streams; do
 	clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c $each.c -o "$made/$each.obj"
 	lld-link /dll /nodefaultlib /noentry /Brepro /out:$each.dll /implib:"$made/$each.lib" "$made/$each.obj" "$made/files-imports.lib" "$made/streams-imports.lib" "$made/old-imports.lib"
 done
-printf 'LIBRARY ucrtbase.dll\nEXPORTS\n __intrinsic_setjmp\n free\n longjmp\n malloc\n memcpy\n' > "$made/jumps.def"
+printf 'LIBRARY ucrtbase.dll\nEXPORTS\n free\n malloc\n memcpy\n' > "$made/jumps.def"
+printf 'LIBRARY VCRUNTIME140.dll\nEXPORTS\n __intrinsic_setjmp\n longjmp\n' > "$made/runtime.def"
+mkdir -p runtime
+clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c runtime.c -o "$made/runtime.obj"
+lld-link /dll /nodefaultlib /noentry /Brepro /def:"$made/runtime.def" /out:runtime/vcruntime140.dll /implib:"$made/unused.lib" "$made/runtime.obj"
 printf 'LIBRARY msvcrt.dll\nEXPORTS\n _setjmp\n' > "$made/old.def"
-for each in jumps old; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each-imports.lib"; done
+for each in jumps runtime old; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each-imports.lib"; done
 clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c jumps.c -o "$made/jumps.obj"
-lld-link /dll /nodefaultlib /noentry /Brepro /out:jumps.dll /implib:"$made/jumps.lib" "$made/jumps.obj" "$made/jumps-imports.lib" "$made/old-imports.lib"
+lld-link /dll /nodefaultlib /noentry /Brepro /out:jumps.dll /implib:"$made/jumps.lib" "$made/jumps.obj" "$made/jumps-imports.lib" "$made/runtime-imports.lib" "$made/old-imports.lib"
 rm -r "$made"

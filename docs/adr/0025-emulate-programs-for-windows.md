@@ -55,7 +55,8 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
 - `syscall` in the code of the program stops it. The numbers are not those of Linux, and each version of Windows has others.
 - Exceptions do not work yet: a `throw` stops at `_CxxThrowException` or `RaiseException`.
 - `setjmp` and `longjmp` work, because libraries of C such as libpng leave their errors with them. `setjmp` keeps the registers that the manual calls nonvolatile, the stack, MXCSR and the control word of
-  the x87, in an order of our own: a program that looks inside its `jmp_buf` gets other values than in Windows. In Windows, `longjmp` also runs the destructors and the `__finally` blocks of the functions
+  the x87, in an order of our own: a program that looks inside its `jmp_buf` gets other values than in Windows. Ours also run when `vcruntime140.dll` is next to the program,
+  because its `longjmp` walks the stack with functions of the system. A function that runs alone can call `longjmp` when only its caller has the `setjmp`. It stops at that call, for Linux too, so `fuzz` does not say that it is a bug. In Windows, `longjmp` also runs the destructors and the `__finally` blocks of the functions
   that it jumps over. Ours does not, and nothing says so: a program of C++ that jumps over an object keeps its memory and its locks. That needs to walk the stack, so it belongs with the exceptions.
 
 ## What comes next
