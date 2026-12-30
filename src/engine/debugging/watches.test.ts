@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { QemuProgram } from "../../debugger/index.ts";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { CRASH, serverCommand, STORES, WRITES } from "../../debugger/testServer.ts";
+import { hex } from "../../shared/index.ts";
 import { type Condition, parseCondition } from "./condition.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
@@ -42,6 +43,24 @@ test.skipIf(!hasQemu)("a write of 16 bytes, one that repeats, and one of the sys
   const { stops, writes } = await writesTo("name", 16, await inQemu("n"));
   expect(texts(writes)).toEqual(["hello, world 12", "aello, world 12", "abllo, world 12", "abllxyzworld 12"]);
   expect(stops.map(({ stopped }) => stopped)).toContain("the call read of the system wrote name");
+}, 180_000);
+
+test.skipIf(!hasQemu)("a write is one of all the memory of --at that it touches, and the last one gives it its name", async () => {
+  const open = await openProgram(WRITES);
+  const counter = open.names.find("counter")[0]!;
+  const run = async (kind: string, ...texts: string[]) => {
+    const stops = await runProgram(open, WRITES, await inQemu(kind), async () => null, new LibraryStore(folder), { stopAt: stopAt(open, WRITES, ...texts), condition: null, reads: [], stops: 300, seconds: 170 }, () => {});
+    if ("problem" in stops) throw new Error(stops.problem);
+    return { names: new Set(stops.flatMap(({ written }) => (written ? [written.name] : []))), notes: stops.at(-1)!.notes };
+  };
+  const [same, inside, call] = await Promise.all([
+    run("o", `write:${hex(counter)}:8`, "write:counter:8", "write:name:16"),
+    run("o", "write:counter+4:4", "write:counter:8"),
+    run("n", "write:name+12:4", "write:name:4", "write:name+4:1", "write:name+5:1", "write:counter:8"), // one instruction writes to the first four, and one call to two
+  ]);
+  expect(same).toEqual({ names: new Set(["counter"]), notes: ["it did not write to name"] });
+  expect(inside.names).toEqual(new Set(["counter"]));
+  expect(call.notes).toEqual(["it did not write to counter"]);
 }, 180_000);
 
 test.skipIf(!hasQemu)("threads that write at the same moment stop one time for each write, also with signals", async () => {

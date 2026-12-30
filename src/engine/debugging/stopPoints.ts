@@ -77,17 +77,17 @@ export class StopPoints {
     }
   }
 
-  /** What the user called a place. */
+  /** What the user called a place. Two texts can be the same place, and the last one gives it its name. */
   nameOf(at: Location): string | null {
-    return this.pointAt(at)?.text ?? null;
+    return this.of("place").findLast((point) => hasPlace(point, at))?.text ?? null;
   }
 
   /** A process stopped. `at`: where it is. `written`: what it wrote to, when that stopped it. */
   gotTo(reason: StopReason, at: Location | null, written: Write | null = null): void {
     const isReached = (point: StopPoint) => {
       switch (point.kind) {
-        case "place": return at !== null && this.pointAt(at) === point;
-        case "write": return written?.name === point.text;
+        case "place": return at !== null && hasPlace(point, at);
+        case "write": return written !== null && written.names.includes(point.text);
         case "badUse": return reason.kind === "badUse" && reason.how === point.how;
         case "call": return reason.kind === "entersSystem" && reason.call === point.number;
       }
@@ -99,7 +99,7 @@ export class StopPoints {
   get missed(): string[] {
     const missed = <Kind extends StopPoint["kind"]>(kind: Kind) => this.of(kind).filter((point) => !this.reached.has(point));
     return [...new Set([
-      ...missed("place").filter((point) => point.at.some((at) => this.pointAt(at) === point)).map(({ text }) => `get to ${text}`),
+      ...missed("place").map(({ text }) => `get to ${text}`),
       ...missed("write").map(({ text }) => `write to ${text}`),
       ...missed("badUse").map(({ how }) => `${how} next to a block of malloc, or in one that is free`),
       ...missed("call").map(({ text }) => `get to ${text}`),
@@ -110,10 +110,5 @@ export class StopPoints {
   get missedUses(): ReadonlySet<HeapUse> {
     const uses = this.of("badUse");
     return new Set(uses.some((point) => this.reached.has(point)) ? [] : uses.map(({ how }) => how));
-  }
-
-  /** Two texts can be the same place, and the last one gives it its name. */
-  private pointAt(at: Location): StopPoint | undefined {
-    return this.of("place").findLast((point) => hasPlace(point, at));
   }
 }
