@@ -9,7 +9,7 @@ import { DebugSession } from "./debugSession.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
-import { openProgram } from "./testProgram.ts";
+import { openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -24,7 +24,7 @@ async function run(words: string, peers: readonly Given[], { size = 20000, secon
   await Bun.write(file, "answer".padEnd(size, ".").slice(0, size));
   const open = await openProgram(NETWORK);
   const program = await qemuProgram(open.image, NETWORK, [folder], { words, isRoot, peers: peers.map((peer) => ({ protocol: "any", files: [file], ...peer })) });
-  const all = await runProgram(open, NETWORK, program, async () => null, new LibraryStore(folder), { places: at === null ? [] : [{ text: at, address: open.names.find(at)[0]! }], condition: null, reads: [], stops, seconds }, () => {});
+  const all = await runProgram(open, NETWORK, program, async () => null, new LibraryStore(folder), { stopAt: stopAt(open, NETWORK, ...(at === null ? [] : [at])), condition: null, reads: [], stops, seconds }, () => {});
   if ("problem" in all) throw new Error(all.problem);
   const { stopped, output, answers, notes } = all.at(-1)!;
   return { count: all.length, stopped, output, answers: answers.map(({ file, bytes }) => [basename(file), Buffer.from(bytes).toString()]), notes };

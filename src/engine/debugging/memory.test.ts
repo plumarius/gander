@@ -8,6 +8,7 @@ import type { MemoryView } from "../run/liveMemory.ts";
 import type { RunView } from "../run/run.ts";
 import { DebugSession } from "./debugSession.ts";
 import { LibraryStore } from "./libraryStore.ts";
+import { StopPoints } from "./stopPoints.ts";
 import { functionNamed, inProgram, open } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -16,7 +17,7 @@ let started: DebugSession;
 afterEach(() => started.stop());
 
 async function start(session: string): Promise<DebugSession> {
-  const result = await DebugSession.start(open, PROGRAM, serverCommand(session, join(folder, session)), [], async () => null, new LibraryStore(folder));
+  const result = await DebugSession.start(open, PROGRAM, serverCommand(session, join(folder, session)), new StopPoints(), async () => null, new LibraryStore(folder));
   if ("problem" in result) throw new Error(result.problem);
   return (started = result.run);
 }

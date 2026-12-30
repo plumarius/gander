@@ -1,9 +1,8 @@
 import { basename } from "node:path";
-import type { Heard, HeapUse, KnownBlock, Output, QemuProgram } from "../../debugger/index.ts";
+import type { Heard, KnownBlock, Output, QemuProgram } from "../../debugger/index.ts";
 import { type Address, hex } from "../../shared/index.ts";
 import type { FindFile } from "../crash/core/moduleFiles.ts";
 import type { OpenImage } from "../openImage.ts";
-import { keyOf, type Location } from "../project/linkScope.ts";
 import type { LiveValue, RunView } from "../run/run.ts";
 import type { Condition } from "./condition.ts";
 import { DebugSession } from "./debugSession.ts";
@@ -13,9 +12,10 @@ import type { MemoryAnswer, MemoryQuestion } from "./readMemory.ts";
 import { canaryNote, globalNote } from "./overflowNotes.ts";
 import { badReturnNote, crashNote, peerNote, startedNotes } from "./runNotes.ts";
 import { MEMORY_SIGNALS } from "./signals.ts";
+import type { StopPoints } from "./stopPoints.ts";
 import type { InSystem } from "./waits.ts";
 import { systemCallName } from "./systemCalls.ts";
-import type { WatchQuestion, Write } from "./watches.ts";
+import type { Write } from "./watches.ts";
 import { cutNotes, linesOf } from "./written.ts";
 
 /** `address` null: gander does not have its file. */
@@ -53,15 +53,9 @@ export interface ProgramStop {
 }
 
 export interface RunLimits {
-  /** Where to stop, and what the user called it. `address` null: a function of a library, such as `malloc` or `libc:malloc`. `isImport`: the address is only the code that jumps to the library. Without any, only a signal or the end stops it. */
-  places: readonly { text: string; address: Address | null; isImport?: boolean }[];
-  /** The system calls where to stop, by their numbers. */
-  systemCalls?: readonly number[];
-  /** The memory where a write stops it. */
-  writes?: readonly WatchQuestion[];
-  /** Also stop when something writes or reads outside of the blocks of `malloc`. */
-  badUses?: ReadonlySet<HeapUse>;
-  /** Which stops at `places`, `writes`, `badUses` and `systemCalls` to give. null: all of them. */
+  /** Without any, only a signal or the end stops it. */
+  stopAt: StopPoints;
+  /** Which stops at `stopAt` to give. null: all of them. */
   condition: Condition | null;
   /** What to read at each stop. */
   reads: readonly MemoryQuestion[];
@@ -90,7 +84,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
     isLate = isAnswered = true;
     processes.interrupt();
   };
-  const started = await DebugSession.start(open, path, typeof server === "string" ? server : { ...server, onWait, onMet: (peer, how) => peerNotes.push(...peerNote(peer, how)), onHeard: ({ port }, all) => answers.push(...all.map((each) => ({ ...each, port }))) }, [], findFile, store, say);
+  const started = await DebugSession.start(open, path, typeof server === "string" ? server : { ...server, onWait, onMet: (peer, how) => peerNotes.push(...peerNote(peer, how)), onHeard: ({ port }, all) => answers.push(...all.map((each) => ({ ...each, port }))) }, limits.stopAt, findFile, store, say);
   if ("problem" in started) return started;
   const { run } = started;
   processes = new Processes(run, (process) => nextStop(open, process, findFile, limits));
@@ -101,39 +95,13 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   let isUncounted = false;
   const silent = Promise.withResolvers<"silent">();
   const timers: Timer[] = [];
-  const missing = new Map<string, string>();
   let isCrashed = false;
-  const places = new Map<string, string>();
-  /** One text can have more than one place, such as the stubs of `wcslen` in a static program, and one of them is enough. */
-  const gotTo = (at: Location) => {
-    for (const [key, text] of places) if (text === places.get(keyOf(at))) missing.delete(key);
-  };
+  const { stopAt } = limits;
   try {
-    for (const { text, address, isImport = false } of limits.places) {
-      const [, library, name] = /^([^:]+):([^:].*)$/.exec(text) ?? [];
-      const inLibrary = address === null || isImport ? await run.findFunction(name ?? text, library ?? null) : null;
-      // In the library, it also stops for the calls of other libraries. Without one place there, the calls of the program are what is left.
-      const at = address !== null && (inLibrary === null || "problem" in inLibrary) ? { path, address } : inLibrary!;
-      if ("problem" in at) return at;
-      missing.set(keyOf(at), `get to ${text}`);
-      places.set(keyOf(at), text);
-      await run.setBreakpoint(at, true);
-    }
-    const { systemCalls = [], writes = [], badUses = new Set() } = limits;
-    for (const wanted of writes) {
-      if (!(await run.memoryStops.add(wanted))) return { problem: `this server cannot stop when something writes ${wanted.size} bytes at ${wanted.name}` };
-      missing.set(writeKey(wanted.name), `write to ${wanted.name}`);
-    }
-    if (badUses.size > 0) {
-      const watched = await run.memoryStops.addHeap(badUses);
-      if (watched !== true) return watched;
-      for (const use of badUses) missing.set(badKey(use), `${use} next to a block of malloc, or in one that is free`);
-    }
-    if (!(await run.stopAt(systemCalls, limits.condition))) return { problem: "this server cannot stop at system calls" };
-    for (const call of systemCalls) missing.set(callKey(call), `get to syscall:${systemCallName(call)}`);
-    const first = started.view.at && places.get(keyOf(started.view.at));
+    run.wanted.condition = limits.condition;
+    const first = started.view.at && stopAt.nameOf(started.view.at);
     if (first && await run.isWantedHere()) {
-      gotTo(started.view.at!);
+      stopAt.gotTo(run.reason, started.view.at);
       stops.push(numbered({ ...await describe(run, await withNames(run, started.view, findFile), limits), stopped: `it got to ${first}` }, run));
     }
     timers.push(setTimeout(() => { isLate = true; processes.interrupt(); }, limits.seconds * 1000));
@@ -147,12 +115,9 @@ export async function runProgram(open: OpenImage, path: string, server: string |
       const { process, stop: found } = next;
       if ("problem" in found) return found;
       const { view } = found;
-      if (view?.at) gotTo(view.at);
-      if (view && found.stop.written) missing.delete(writeKey(found.stop.written.name));
-      if (found.view?.at && found.stop.written === null && process.reason.kind === "breakpoint") found.stop.stopped = `it got to ${places.get(keyOf(found.view.at)) ?? hex(found.view.at.address)}`;
-      if (process.reason.kind === "badUse") missing.delete(badKey(process.reason.how));
+      stopAt.gotTo(process.reason, view && view.at, view && found.stop.written);
+      if (found.view?.at && found.stop.written === null && process.reason.kind === "breakpoint") found.stop.stopped = `it got to ${stopAt.nameOf(found.view.at) ?? hex(found.view.at.address)}`;
       if (process.reason.kind === "signal" && MEMORY_SIGNALS.has(process.reason.signal)) isCrashed = true;
-      if (process.reason.kind === "entersSystem") missing.delete(callKey(process.reason.call));
       if (view === null || view.ended) {
         processes.ended(process);
         isUncounted ||= process.wanted.isUnknown;
@@ -189,8 +154,8 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   const { skipped, unread, all } = processes;
   if (skipped > 0) last.notes.push(`--if left out ${skipped} stops at the places of --at${unread > 0 ? `. In ${unread} of them, the process does not have the memory that it reads` : ""}`);
   if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
-  else if (skipped === 0) for (const text of new Set(missing.values())) last.notes.push(`it did not ${text}`);
-  if (skipped === 0 && isCrashed && limits.badUses?.size && [...limits.badUses].every((use) => missing.has(badKey(use)))) last.notes.push(crashNote(limits.badUses));
+  else if (skipped === 0) for (const text of stopAt.missed) last.notes.push(`it did not ${text}`);
+  if (skipped === 0 && isCrashed && stopAt.missedUses.size > 0) last.notes.push(crashNote(stopAt.missedUses));
   last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));
 }
@@ -209,9 +174,8 @@ async function nextStop(open: OpenImage, run: DebugSession, findFile: FindFile, 
   const stop = await describe(run, named, limits);
   if (view.ended) return { view, stop };
   const { kind } = run.reason;
-  const { places, systemCalls = [], writes = [], badUses = new Set() } = limits;
   // The registers of a place mean nothing where the time stopped the program.
-  if (kind === "interrupted" && (places.length + systemCalls.length + writes.length > 0 || badUses.size > 0)) {
+  if (kind === "interrupted" && limits.stopAt.all.length > 0) {
     stop.stopped += ", and not by --at";
     stop.memory = stop.memory.filter(({ problem }) => problem === null);
   }
@@ -230,12 +194,6 @@ async function nextStop(open: OpenImage, run: DebugSession, findFile: FindFile, 
   if (view.isBad || kind === "interrupted") stop.threads = await otherThreads(run, view);
   return { view, stop, where };
 }
-
-const badKey = (use: HeapUse) => `bad ${use}`;
-
-const writeKey = (name: string) => `write to ${name}`;
-
-const callKey = (call: number) => `system call ${call}`;
 
 /** One line for each thread that did not stop, with its calls: a program that hangs can wait for another thread. */
 async function otherThreads(run: DebugSession, { threads }: RunView): Promise<string[]> {

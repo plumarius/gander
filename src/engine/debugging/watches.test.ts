@@ -5,12 +5,12 @@ import { join } from "node:path";
 import type { QemuProgram } from "../../debugger/index.ts";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
 import { CRASH, serverCommand, STORES, WRITES } from "../../debugger/testServer.ts";
-import type { Address } from "../../shared/index.ts";
+import { hex } from "../../shared/index.ts";
 import { type Condition, parseCondition } from "./condition.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
-import { NO_FILE, openProgram } from "./testProgram.ts";
+import { NO_FILE, openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -21,8 +21,7 @@ const hasQemu = await hasImage();
 /** What each write did to a variable, and how the program ended. On a busy computer, the threads need more than a minute. */
 async function writesTo(name: string, size: number, server: string | QemuProgram, condition: Condition | null = null, path = WRITES) {
   const open = await openProgram(path);
-  const writes = [{ name, at: { path, address: open.names.find(name)[0]! }, size }];
-  const stops = await runProgram(open, path, server, async () => null, new LibraryStore(folder), { places: [], writes, condition, reads: [], stops: 300, seconds: 170 }, () => {});
+  const stops = await runProgram(open, path, server, async () => null, new LibraryStore(folder), { stopAt: stopAt(open, path, `write:${name}:${size}`), condition, reads: [], stops: 300, seconds: 170 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   return { stops, writes: stops.flatMap(({ written }) => (written ? [[written.before!, written.after!] as const] : [])), last: stops.at(-1)! };
 }
@@ -46,6 +45,24 @@ test.skipIf(!hasQemu)("a write of 16 bytes, one that repeats, and one of the sys
   expect(stops.map(({ stopped }) => stopped)).toContain("the call read of the system wrote name");
 }, 180_000);
 
+test.skipIf(!hasQemu)("a write is one of all the memory of --at that it touches, and the last one gives it its name", async () => {
+  const open = await openProgram(WRITES);
+  const counter = open.names.find("counter")[0]!;
+  const run = async (kind: string, ...texts: string[]) => {
+    const stops = await runProgram(open, WRITES, await inQemu(kind), async () => null, new LibraryStore(folder), { stopAt: stopAt(open, WRITES, ...texts), condition: null, reads: [], stops: 300, seconds: 170 }, () => {});
+    if ("problem" in stops) throw new Error(stops.problem);
+    return { names: new Set(stops.flatMap(({ written }) => (written ? [written.name] : []))), notes: stops.at(-1)!.notes };
+  };
+  const [same, inside, call] = await Promise.all([
+    run("o", `write:${hex(counter)}:8`, "write:counter:8", "write:name:16"),
+    run("o", "write:counter+4:4", "write:counter:8"),
+    run("n", "write:name+12:4", "write:name:4", "write:name+4:1", "write:name+5:1", "write:counter:8"), // one instruction writes to the first four, and one call to two
+  ]);
+  expect(same).toEqual({ names: new Set(["counter"]), notes: ["it did not write to name"] });
+  expect(inside.names).toEqual(new Set(["counter"]));
+  expect(call.notes).toEqual(["it did not write to counter"]);
+}, 180_000);
+
 test.skipIf(!hasQemu)("threads that write at the same moment stop one time for each write, also with signals", async () => {
   const { writes, last } = await writesTo("counter", 8, await inQemu("t"));
   expect(numbers(writes)).toEqual(Array.from({ length: 200 }, (_, number) => [number, number + 1]));
@@ -61,9 +78,8 @@ test.skipIf(!hasQemu)("the condition also chooses the writes, and the last stop 
 test.skipIf(!hasQemu)("the end of the time does not look like a stop that the condition wants", async () => {
   const path = join(CRASH, "../oneline"); // it calls `add` once, and then it runs for ever
   const open = await openProgram(path);
-  const places = [{ text: "add", address: open.names.find("add")[0]! }];
-  const run = (places: { text: string; address: Address }[]) => qemuProgram(open.image, path, []).then((server) => runProgram(open, path, server, async () => null, new LibraryStore(folder), { places, condition: NEVER, reads: [], stops: 9, seconds: 2 }, () => {}));
-  expect(await Promise.all([run(places), run([])])).toMatchObject([[{ stopped: "it was stopped while it ran, and not by --at" }], [{ stopped: "it was stopped while it ran" }]]);
+  const run = (...at: string[]) => qemuProgram(open.image, path, []).then((server) => runProgram(open, path, server, async () => null, new LibraryStore(folder), { stopAt: stopAt(open, path, ...at), condition: NEVER, reads: [], stops: 9, seconds: 2 }, () => {}));
+  expect(await Promise.all([run("add"), run()])).toMatchObject([[{ stopped: "it was stopped while it ran, and not by --at" }], [{ stopped: "it was stopped while it ran" }]]);
 }, 180_000);
 
 test("a processor stops after the write, and gander knows what was there before", async () => {

@@ -6,6 +6,7 @@ import { CRASH, qemu, serverCommand } from "../../debugger/testServer.ts";
 import type { Resume, RunView } from "../run/run.ts";
 import { DebugSession } from "./debugSession.ts";
 import { LibraryStore } from "./libraryStore.ts";
+import { placeAt, StopPoints } from "./stopPoints.ts";
 import { openProgram } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
@@ -15,7 +16,7 @@ afterAll(() => rm(folder, { recursive: true }));
 test("a server that says little gives the same stops, calls and libraries", async () => {
   const open = await openProgram(CRASH);
   const at = (name: string) => ({ path: CRASH, address: open.functions.addresses(0, 100).find((start) => open.names.ofFunction(start) === name)! });
-  const started = await DebugSession.start(open, CRASH, serverCommand("qemu", join(folder, "log"), qemu("crash")), [at("factorial")], async () => null, new LibraryStore(folder));
+  const started = await DebugSession.start(open, CRASH, serverCommand("qemu", join(folder, "log"), qemu("crash")), new StopPoints([placeAt(at("factorial"))]), async () => null, new LibraryStore(folder));
   if ("problem" in started) throw new Error(started.problem);
   const { run } = started;
   const go = async (kind: "run" | "stepOver" | "stepOut") => {

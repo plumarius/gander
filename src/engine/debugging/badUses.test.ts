@@ -9,7 +9,7 @@ import { type Condition, parseCondition } from "./condition.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { type ProgramStop, runProgram } from "./runProgram.ts";
-import { NO_FILE, openProgram } from "./testProgram.ts";
+import { NO_FILE, openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -20,7 +20,7 @@ const hasQemu = await hasImage();
 /** The stops of the program `heap`. `words`: the first letter says what it does. */
 async function run(words: string, condition: Condition | null = null, uses: readonly HeapUse[] = ["write"], record: (() => void) | null = null): Promise<ProgramStop[]> {
   const open = await openProgram(HEAP);
-  const stops = await runProgram(open, HEAP, await qemuProgram(open.image, HEAP, [], { words, record }), async () => null, new LibraryStore(folder), { places: [], badUses: new Set(uses), condition, reads: [], stops: 50, seconds: 40 }, () => {});
+  const stops = await runProgram(open, HEAP, await qemuProgram(open.image, HEAP, [], { words, record }), async () => null, new LibraryStore(folder), { stopAt: stopAt(open, HEAP, ...uses.map((use) => `bad-${use}`)), condition, reads: [], stops: 50, seconds: 40 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   return stops;
 }
@@ -103,7 +103,7 @@ test.skipIf(!hasQemu)("an atomic read counts, a text that is nowhere crashes the
 test("a program without malloc says it", async () => {
   const open = await openProgram(STORES);
   const server = serverCommand("stores", join(folder, "log"), "env -i gdbserver - ./stores");
-  const answer = await runProgram(open, STORES, server, async () => null, new LibraryStore(folder), { places: [], badUses: new Set(["write"]), condition: null, reads: [], stops: 1, seconds: 10 }, () => {});
+  const answer = await runProgram(open, STORES, server, async () => null, new LibraryStore(folder), { stopAt: stopAt(open, STORES, "bad-write"), condition: null, reads: [], stops: 1, seconds: 10 }, () => {});
   expect((answer as { problem: string }).problem).toContain("does not find malloc");
 });
 

@@ -16,7 +16,7 @@ import { whenEnded } from "./whenEnded.ts";
 
 /** A process of the open file. All its addresses are those that the process sees. */
 export class Process {
-  /** Where the user wants to stop. */
+  /** Where it stops, by what the user wants. */
   readonly breakpoints = new Set<Address>();
   private regionList: ProcessRegions | null = null;
   /** The end of `runTo`. */
@@ -29,8 +29,6 @@ export class Process {
   private readonly places = new Map<string | null, Address>();
   /** Where the threads were that another one interrupted in the middle of a step. They stop once more, there or after the instruction. */
   private readonly unfinished = new Map<string | null, Address>();
-  /** The numbers of the system calls where the user wants to stop. */
-  private systemCalls: readonly number[] = [];
   readonly wanted: WantedStops;
   readonly watches: Watches;
   /** `finishWrite` got to a stop that `run` did not give yet. */
@@ -73,24 +71,20 @@ export class Process {
     this.regionList = null;
     this.modules = new ProcessModules(this.target, [module]);
     if ((await this.place()).pc !== ready) await this.runTo(ready);
-    await this.stopAtCalls(this.systemCalls);
     if (this.stop.reason.kind === "breakpoint") this.isBecause(reason);
   }
 
-  /** Gives each process that the program makes with `fork`, as soon as it is there. It waits until it is told to go on, with the breakpoints of this one at that moment, because this one can start another program at once. null: it ended before. */
+  /** Gives each process that the program makes with `fork`, as soon as it is there. It waits until it is told to go on, and has the modules of this one at that moment, because this one can start another program at once. null: it ended before. */
   onFork(listener: (made: Promise<Process | null>) => void): void {
-    this.connected.onFork = (connected) => listener(this.fork(connected, this.modules.list, [...this.breakpoints], this.watches.wanted).catch(whenEnded(null)));
+    this.connected.onFork = (connected) => listener(this.fork(connected, this.modules.list).catch(whenEnded(null)));
   }
 
-  private async fork(connected: Connected, modules: ProcessModules["list"], breakpoints: readonly Address[], watches: Watches["wanted"]): Promise<Process> {
+  private async fork(connected: Connected, modules: ProcessModules["list"]): Promise<Process> {
     const target = await Target.connect(connected.channel);
     await target.ignoreSignals(NORMAL_SIGNALS);
     const made = new Process(target, new ProcessModules(target, modules), this.decoder, connected, false, target.start);
     made.wanted.condition = this.wanted.condition;
     await made.stopped(target.start);
-    for (const at of breakpoints) await made.setBreakpoint(at, true);
-    await made.watches.take(watches);
-    await made.stopAtCalls(this.systemCalls);
     return made;
   }
 
@@ -106,12 +100,6 @@ export class Process {
   async setBreakpoint(at: Address, isOn: boolean): Promise<void> {
     this.breakpoints[isOn ? "add" : "delete"](at);
     await this.target.setBreakpoint(at, isOn);
-  }
-
-  /** false: the target cannot. */
-  async stopAtCalls(calls: readonly number[]): Promise<boolean> {
-    this.systemCalls = calls;
-    return calls.length === 0 || this.target.stopAtCalls(calls);
   }
 
   /** Runs until something stops the process that the user wants to know about. */

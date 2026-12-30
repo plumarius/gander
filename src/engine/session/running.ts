@@ -6,6 +6,7 @@ import { isCoreDump } from "../crash/readStacks.ts";
 import { DebugSession } from "../debugging/debugSession.ts";
 import { LibraryStore } from "../debugging/libraryStore.ts";
 import { readServer } from "../debugging/qemuServer.ts";
+import { placeAt, StopPoints } from "../debugging/stopPoints.ts";
 import { EmulationSession } from "../emulation/emulationSession.ts";
 import type { OpenImage } from "../openImage.ts";
 import type { Location } from "../project/linkScope.ts";
@@ -56,7 +57,7 @@ export class Running {
 
   /** Starts the program, or takes control of a process of it. `how`: `qemu` with the arguments of the program, `host:port`, or a command that talks with gdbserver. `places`: where its libraries can be. */
   debug(how: string, breakpoints: readonly Location[], places: readonly string[]): Promise<RunView | { problem: string }> {
-    return this.start(async () => DebugSession.start(this.opened, this.path, await readServer(how, this.opened.image, this.path, places), breakpoints, this.fileFinder(places), new LibraryStore(join(this.cache, "libraries")), this.say));
+    return this.start(async () => DebugSession.start(this.opened, this.path, await readServer(how, this.opened.image, this.path, places), new StopPoints(breakpoints.map((at) => placeAt(at))), this.fileFinder(places), new LibraryStore(join(this.cache, "libraries")), this.say));
   }
 
   /** Opens a core dump of the program. `places`: where its libraries can be. */

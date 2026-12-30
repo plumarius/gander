@@ -1,26 +1,12 @@
 import { basename, join, resolve } from "node:path";
-import { afterPrologue, findRecorded, isRecording, LibraryStore, LinkScope, type MemoryQuestion, type OpenImage, parseCondition, parseMemoryQuestion, type Peer, qemuProgram, quoteWord, type Recorded, runProgram, systemCallNumber, userFolders, type WatchQuestion, writeRecording } from "../../engine/index.ts";
-import type { Address } from "../../shared/index.ts";
+import { findRecorded, isRecording, LibraryStore, LinkScope, type MemoryQuestion, parseCondition, parseMemoryQuestion, type Peer, qemuProgram, quoteWord, readStopPoints, type Recorded, runProgram, userFolders, writeRecording } from "../../engine/index.ts";
 import type { ProcessCommand } from "./command.ts";
-import { findAddress } from "./findAddress.ts";
 import { fileNames } from "./fileNames.ts";
 import { hasFolder, whyNotGiven } from "./givenFiles.ts";
 import { OutputFile } from "./outputFile.ts";
 import { orProblem, parseWanted, saveFiles } from "./savedFiles.ts";
 import { saveMemory } from "./saveMemory.ts";
 import { describeStop } from "./stop.ts";
-import { findWatched } from "./watched.ts";
-
-/** `parse+0x45` is in the library when `parse` is an import, and not at a stub after the one of `parse`. So is a place after the name of a library, such as `libz.so.1:0x5100`. */
-function isInLibrary({ names, functions }: OpenImage, text: string): boolean {
-  const [, start, distance] = /^(.+)\+(0x[0-9a-f]+|\d+)$/i.exec(text) ?? [];
-  for (const at of start === undefined ? [] : names.find(start)) {
-    if (functions.importInSlot(at)) return true; // only the place of its address is here
-    const entry = functions.at(at);
-    if (entry?.kind === "stub" && entry.to.kind === "import") return BigInt(distance!) >= BigInt(entry.size);
-  }
-  return /^[^:]+:[^:]/.test(text) && names.find(text).length === 0;
-}
 
 export const runCommands: Record<string, ProcessCommand> = {
   run: {
@@ -29,45 +15,9 @@ export const runCommands: Record<string, ProcessCommand> = {
     args: "[-- argument ...]",
     options: ["at", "if", "stops", "read", "seconds", "stdin", "env", "serve", "send", "root", "record", "get", "output", "libraries", "debug"],
     run: async (opened, args, path, places, { at, condition, reads, stops, seconds, input, variables, serve, send, isRoot, server, record, gets, output }) => {
-      const stopAt: { text: string; address: Address | null; isImport: boolean }[] = [];
-      const systemCalls: number[] = [];
-      const writes: WatchQuestion[] = [];
-      const badUses = new Set<"read" | "write">();
-      for (const text of at) {
-        const [, call] = /^syscall:(.+)$/.exec(text) ?? [];
-        if (call !== undefined) {
-          const number = systemCallNumber(call);
-          if (number === null) return { problem: `Linux has no system call ${call}` };
-          systemCalls.push(number);
-          continue;
-        }
-        if (text === "bad-write" || text === "bad-read") {
-          badUses.add(text === "bad-write" ? "write" : "read");
-          continue;
-        }
-        if (text.startsWith("write:")) {
-          const watched = findWatched(opened, path, text);
-          if ("problem" in watched) return watched;
-          writes.push(watched);
-          continue;
-        }
-        const isExact = /^0x|^\d+$|[+-](0x[0-9a-f]+|\d+)$/i.test(text); // such as `main+0x12`
-        const isOutside = isExact ? isInLibrary(opened, text) : opened.names.find(text).length === 0;
-        if (isOutside) {
-          stopAt.push({ text, address: null, isImport: false }); // a library can have it, and the process knows which ones there are
-          continue;
-        }
-        const found = findAddress(opened, text);
-        if (typeof found === "object") return found;
-        if (isExact) stopAt.push({ text, address: found, isImport: false });
-        else if (opened.functions.startOf(found) === null) stopAt.push({ text, address: null, isImport: true }); // only the place of its address, which is not code
-        else if (opened.image.choices.some(({ resolver }) => resolver === found)) {
-          // The code of `memcpy` in a static program only runs once, to choose the best one for the processor. The calls go through a stub.
-          const stubs = opened.functions.stubsOf(found);
-          stopAt.push(...(stubs.length > 0 ? stubs : [found]).map((address) => ({ text, address, isImport: false })));
-        } else stopAt.push({ text, address: afterPrologue(opened, found), isImport: opened.functions.importAt(found) !== null }); // an address means exactly that instruction
-      }
       const names = fileNames(opened);
+      const stopAt = readStopPoints(opened, path, at, names);
+      if ("problem" in stopAt) return stopAt;
       const wants = condition === null ? null : parseCondition(condition, names);
       if (wants !== null && "problem" in wants) return wants;
       if (wants !== null && at.length === 0) return { problem: "--if needs a place where to look, with --at" };
@@ -112,7 +62,7 @@ export const runCommands: Record<string, ProcessCommand> = {
       let recorded: Recorded | null = null;
       let left: ReadonlyMap<string, Uint8Array> = new Map();
       const program = server ?? await qemuProgram(opened.image, path, places, { words: args.map(quoteWord).join(" "), input, variables, peers, isRoot, record: record === null ? null : (all) => { recorded = all; }, onOutput: written && written.add, results: gets.length === 0 ? null : { paths: [...wantedFiles.keys()], give: (files) => { left = files; } } });
-      const answer = await runProgram(opened, path, program, findFile, new LibraryStore(join(userFolders().cache, "libraries")), { places: stopAt, systemCalls, writes, badUses, condition: wants, reads: wanted, stops, seconds }, (text) => console.error(`${basename(path)}: ${text}`));
+      const answer = await runProgram(opened, path, program, findFile, new LibraryStore(join(userFolders().cache, "libraries")), { stopAt, condition: wants, reads: wanted, stops, seconds }, (text) => console.error(`${basename(path)}: ${text}`));
       if ("problem" in answer) return answer;
       if (typeof program === "object" && program.loader !== null && program.system === null && await hasFolder(places)) answer.at(-1)!.notes.push(`no folder of --libraries has ${program.loader}, so the program ran with the libc of Debian${program.libraries.size > 0 ? ` and these libraries of the folder: ${[...program.libraries.keys()].join(", ")}` : ". For another libc, the folder has to be the root of a system, or be inside of one"}`);
       await saveMemory(answer[0]!, saved);

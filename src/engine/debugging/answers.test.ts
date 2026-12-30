@@ -7,7 +7,7 @@ import { SERVER } from "../../debugger/testServer.ts";
 import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram } from "./qemuServer.ts";
 import { runProgram } from "./runProgram.ts";
-import { openProgram } from "./testProgram.ts";
+import { openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -21,7 +21,7 @@ test.skipIf(!hasQemu)("a server ends when it waits after its answer, and a slow 
   await Bun.write(file, "question\n");
   const answer = async (kind: string, seconds: number) => {
     const program = await qemuProgram(open.image, SERVER, [folder], { words: kind, peers: [{ kind: "send", protocol: "any", port: 8080, files: [file] }] });
-    const stops = await runProgram(open, SERVER, program, async () => null, new LibraryStore(folder), { places: [{ text: "work", address: open.names.find("work")[0]! }], condition: null, reads: [], stops: 9, seconds }, () => {});
+    const stops = await runProgram(open, SERVER, program, async () => null, new LibraryStore(folder), { stopAt: stopAt(open, SERVER, "work"), condition: null, reads: [], stops: 9, seconds }, () => {});
     if ("problem" in stops) throw new Error(stops.problem);
     const { stopped, output, answers, notes } = stops.at(-1)!;
     return { count: stops.length, stopped, output, answers: answers.map(({ bytes }) => Buffer.from(bytes).toString().trim()), notes };

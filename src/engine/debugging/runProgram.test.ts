@@ -10,7 +10,8 @@ import { LibraryStore } from "./libraryStore.ts";
 import { qemuProgram, readServer } from "./qemuServer.ts";
 import { type MemoryQuestion, parseMemoryQuestion } from "./readMemory.ts";
 import { runProgram } from "./runProgram.ts";
-import { NO_FILE, open, openProgram } from "./testProgram.ts";
+import { placeAt, StopPoints } from "./stopPoints.ts";
+import { NO_FILE, open, openProgram, stopAt } from "./testProgram.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-"));
 afterAll(() => rm(folder, { recursive: true }));
@@ -20,8 +21,7 @@ test("a program gives each stop with what it has, and what it wrote at the end",
   const small = await openProgram(SMALL);
   const start = small.functions.addresses(0, 100).find((at) => small.names.ofFunction(at) === "twice")!;
   const ready = afterPrologue(small, start);
-  const places = [{ text: "start", address: start }, { text: "ready", address: ready }];
-  const stops = await runProgram(small, SMALL, serverCommand("qemu-run", log, qemu("small")), async () => null, new LibraryStore(folder), { places, condition: null, reads: [parseMemoryQuestion("rsp:4", NO_FILE) as MemoryQuestion], stops: 9, seconds: 60 }, () => {});
+  const stops = await runProgram(small, SMALL, serverCommand("qemu-run", log, qemu("small")), async () => null, new LibraryStore(folder), { stopAt: stopAt(small, SMALL, hex(start), hex(ready)), condition: null, reads: [parseMemoryQuestion("rsp:4", NO_FILE) as MemoryQuestion], stops: 9, seconds: 60 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   while (!(await Bun.file(log).exists())) await Bun.sleep(20);
   // The first instruction of the function still has old bytes in the place of the argument.
@@ -39,7 +39,7 @@ test("a program gives each stop with what it has, and what it wrote at the end",
 
 test("a program goes on after a signal, and one that is gone without a word keeps its stops", async () => {
   const signals = await openProgram(SIGNALS);
-  const stops = await runProgram(signals, SIGNALS, serverCommand("qemu-signals", join(folder, "signals"), qemu("signals")), async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
+  const stops = await runProgram(signals, SIGNALS, serverCommand("qemu-signals", join(folder, "signals"), qemu("signals")), async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   expect(stops.map(({ stopped }) => stopped)).toEqual(["SIGUSR1", "SIGTRAP"]);
   const [, trap] = stops;
@@ -49,23 +49,22 @@ test("a program goes on after a signal, and one that is gone without a word keep
 
 test("a program that its loader cannot start says why", async () => {
   const onlyLoader = "mkdir -p /tmp/root/lib64 && cp /usr/x86_64-linux-gnu/lib64/ld-linux-x86-64.so.2 /tmp/root/lib64/ && ";
-  const answer = await runProgram(await openProgram(CRASH), CRASH, serverCommand("qemu-no-libraries", join(folder, "no-libraries"), onlyLoader + qemu("crash").replace("/usr/x86_64-linux-gnu", "/tmp/root")), async () => null, new LibraryStore(folder), { places: [], condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
+  const answer = await runProgram(await openProgram(CRASH), CRASH, serverCommand("qemu-no-libraries", join(folder, "no-libraries"), onlyLoader + qemu("crash").replace("/usr/x86_64-linux-gnu", "/tmp/root")), async () => null, new LibraryStore(folder), { stopAt: new StopPoints(), condition: null, reads: [], stops: 9, seconds: 60 }, () => {});
   expect(answer).toEqual({ problem: expect.stringMatching(/^the program ended before its first instruction: .*error while loading shared libraries: libc\.so\.6/s) });
 });
 
 test("the last stop says why there are no more, and which places the program did not get to", async () => {
   const small = await openProgram(SMALL);
   const start = small.functions.addresses(0, 100).find((at) => small.names.ofFunction(at) === "twice")!;
-  const places = [{ text: "twice", address: start }, { text: "later", address: afterPrologue(small, start) }];
-  const stops = await runProgram(small, SMALL, serverCommand("qemu-run", join(folder, "limit"), qemu("small")), async () => null, new LibraryStore(folder), { places, condition: null, reads: [], stops: 1, seconds: 60 }, () => {});
+  const places = [placeAt({ path: SMALL, address: start }, "twice"), placeAt({ path: SMALL, address: afterPrologue(small, start) }, "later")];
+  const stops = await runProgram(small, SMALL, serverCommand("qemu-run", join(folder, "limit"), qemu("small")), async () => null, new LibraryStore(folder), { stopAt: new StopPoints(places), condition: null, reads: [], stops: 1, seconds: 60 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   expect(stops.map(({ notes }) => notes)).toEqual([["gander ended it at stop 1. --stops gives it more", "it did not get to later"]]);
 });
 
 test("each time that one of two threads gets to a place is one stop, also when they get there together", async () => {
   const racing = await openProgram(RACING);
-  const work = afterPrologue(racing, racing.names.find("work")[0]!);
-  const stops = await runProgram(racing, RACING, serverCommand("qemu-racing", join(folder, "racing"), qemu("racing")), async () => null, new LibraryStore(folder), { places: [{ text: "work", address: work }], condition: null, reads: [], stops: 99, seconds: 60 }, () => {});
+  const stops = await runProgram(racing, RACING, serverCommand("qemu-racing", join(folder, "racing"), qemu("racing")), async () => null, new LibraryStore(folder), { stopAt: stopAt(racing, RACING, "work"), condition: null, reads: [], stops: 99, seconds: 60 }, () => {});
   if ("problem" in stops) throw new Error(stops.problem);
   const last = stops.pop();
   expect(last!.stopped).toBe("it ended with 8");
@@ -75,7 +74,7 @@ test("each time that one of two threads gets to a place is one stop, also when t
 test("a place can be a function of a library, and an unknown one says where gander looked", async () => {
   const crash = await openProgram(CRASH);
   const values = join(CRASH, "../../elf/values.so"); // in the place of libc
-  const started = await DebugSession.start(crash, CRASH, serverCommand("qemu", join(folder, "library"), qemu("crash")), [], async () => values, new LibraryStore(folder));
+  const started = await DebugSession.start(crash, CRASH, serverCommand("qemu", join(folder, "library"), qemu("crash")), new StopPoints(), async () => values, new LibraryStore(folder));
   if ("problem" in started) throw new Error(started.problem);
   const { run } = started;
   expect(await run.findFunction("count", "libc")).toEqual({ path: values, address: 0x15f0n as Address });
