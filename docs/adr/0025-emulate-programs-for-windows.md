@@ -48,17 +48,20 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
 - `IsProcessorFeaturePresent` asks `cpuid`, so a program gets the same answer from both. The two that no bit of `cpuid` says are PAE, which the manual gives to each x64 processor, and `__fastfail`, where
   the emulator stops.
 - `RtlAddFunctionTable` keeps nothing and says that it worked, although exceptions do not work. That is honest enough: only code that walks the stack uses the table, and it still stops at its own import, such as
-  `RaiseException` for a `throw` or `RtlVirtualUnwind`. So no program goes on with a wrong result because of it.
+  `RaiseException` for a `throw` or `RtlVirtualUnwind`. So no program goes on with a wrong result because of it, except after a `longjmp` (see below).
 - `kernel32.dll`, `ntdll.dll`, `ucrtbase.dll` and the others of the system are never loaded, also when they are next to the program.
   `vcruntime140.dll` and `msvcp140.dll` are, because their functions work without a start. The one of `msvcp140.dll` stops at `_get_stream_buffer_pointers`, which asks for the inside of a `FILE`.
 - An import of a PE file names its library, and only that one can give it. An import that the program looks for at its first call has its address from the start.
 - `syscall` in the code of the program stops it. The numbers are not those of Linux, and each version of Windows has others.
 - Exceptions do not work yet: a `throw` stops at `_CxxThrowException` or `RaiseException`.
+- `setjmp` and `longjmp` work, because libraries of C such as libpng leave their errors with them. `setjmp` keeps the registers that the manual calls nonvolatile, the stack, MXCSR and the control word of
+  the x87, in an order of our own: a program that looks inside its `jmp_buf` gets other values than in Windows. In Windows, `longjmp` also runs the destructors and the `__finally` blocks of the functions
+  that it jumps over. Ours does not, and nothing says so: a program of C++ that jumps over an object keeps its memory and its locks. That needs to walk the stack, so it belongs with the exceptions.
 
 ## What comes next
 
 In this order, by how many of the DLLs that we measured each one helps. Each step is alone, and none is decided.
 
 1. The entry of an .exe until `main`, as `systemStart.ts` does for a static program of Linux. The C library inside an .exe asks for the same functions as the one of a DLL, which now work.
-2. Exceptions of Windows: `RtlVirtualUnwind` and `_CxxThrowException`, with the unwind tables that the loader already reads.
+2. Exceptions of Windows: `RtlVirtualUnwind` and `_CxxThrowException`, with the unwind tables that the loader already reads. Then `longjmp` can run the destructors too.
 3. The registry and `ntdll` tables, only for the DLLs of Windows itself. They are many functions, and each version uses others.
