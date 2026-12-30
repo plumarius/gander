@@ -26,6 +26,8 @@ export const STORES = join(FIXTURES, "stores");
 export const SERVER = join(FIXTURES, "server");
 /** It talks with UDP, as a server or as a client. It has debug information. */
 export const NETWORK = join(FIXTURES, "network");
+/** It moves data that is in several pieces of memory. It has debug information. */
+export const PIECES = join(FIXTURES, "pieces");
 /** It returns to a bad address, or calls one. */
 export const RETURNS = join(FIXTURES, "returns");
 /** It crashes after an index that is too large, in a table or in the stack, or with a null pointer. */

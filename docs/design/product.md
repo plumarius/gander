@@ -387,9 +387,10 @@ recording, as with `drcov` and Lighthouse. The file has its own format because t
 QEMU adds a counter to each block that it translates, in memory that all the processes share. So the numbers are exact, also
 with threads and after `SIGKILL`. Node takes 40% more time with it. The offsets are those of the file, so it does not matter where a library was.
 
-The recording also has the system calls, and `gander syscalls` lists them as strace does: `openat(AT_FDCWD,"/etc/server.key",O_RDONLY)` and its
-result. A call that never came back has no result. When its 128 MB are full, the list says how many are missing. It does not say which function
-made the call, because that is most times one of libc: `--at syscall:` gives all the callers.
+The recording also has the system calls, and `gander syscalls` lists them as strace does: `openat(AT_FDCWD,"/etc/server.key",O_RDONLY)` and
+its result. Data that is in several pieces of memory is a list: `writev(1,["GET ","/index\n"],2)`. A call that never came back has no
+result. When its 128 MB are full, the list says how many are missing. It does not say which function made the call, because that is most
+times one of libc: `--at syscall:` gives all the callers.
 
 `--read` takes the same places as `--at`, and registers: `--read counter`, `--read 0x4040:8` or `--read rsp+0x10:8`. An address of the file is the same place in a program that
 the system moved, and any other number is an address of the process.
