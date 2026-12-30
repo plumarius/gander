@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
-import { FORKS, LEAVES, SERVICE, STARTER } from "../../debugger/testServer.ts";
+import { FAMILY, FORKS, LEAVES, SERVICE, STARTER } from "../../debugger/testServer.ts";
 import { readCode } from "../listing/readCode.ts";
 import { afterPrologue } from "./afterPrologue.ts";
 import { type Condition, parseCondition } from "./condition.ts";
@@ -90,6 +90,14 @@ test.skipIf(!hasQemu)("a process keeps the places to stop when the one that made
   if ("problem" in stops) throw new Error(stops.problem);
   expect(stops.map(({ stopped }) => stopped.replace(/ at 0x\w+/, ""))).toEqual(["it got to work", "it writes counter", "it writes 1 byte, right after the 24 bytes that malloc gave", "it ended with 7"]);
   expect(stops.at(-1)!.notes).toEqual([expect.stringMatching(/^it started .*leaves$/)]);
+}, 180_000);
+
+test.skipIf(!hasQemu)("the places to stop are in all the processes of a program with threads, vfork and exec", async () => {
+  const numbers = async (kind: string) => (await run(kind, 40, 60, FAMILY)).flatMap(({ stopped, variables }) => (stopped === "it got to work" ? variables : [])).sort();
+  const [vfork, inThread, besideThread, inThreads, thenThread] = await Promise.all(["v", "t", "o", "f", "c"].map(numbers));
+  for (const twice of [vfork, inThread, besideThread]) expect(twice).toEqual(["number = 1", "number = 9"]);
+  expect(inThreads).toEqual(Array.from({ length: 12 }, (_, number) => `number = ${number}`).sort());
+  expect(thenThread).toEqual(["number = 1"]);
 }, 180_000);
 
 test.skipIf(!hasQemu)("exec keeps what a system keeps, and fails as in a system", async () => {
