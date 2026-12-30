@@ -39,8 +39,12 @@ jobs:
   # The tests that run programs in gander's own QEMU. Without its image they are
   # skipped, so this job downloads it first, or builds it when its files changed.
   qemu:
-    name: Tests with QEMU
-    runs-on: ubuntu-latest
+    name: Tests with QEMU on ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.system }}
     timeout-minutes: 30
     permissions:
       contents: read # check out the code
