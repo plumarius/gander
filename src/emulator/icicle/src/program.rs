@@ -77,6 +77,7 @@ impl Program {
     }
 
     pub fn snapshot(&mut self) -> (Snapshot, World) {
+        self.world.close_code(&mut self.vm.cpu);
         (self.vm.snapshot(), self.world.clone())
     }
 

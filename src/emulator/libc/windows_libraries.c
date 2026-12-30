@@ -10,7 +10,7 @@ struct { struct { void *at; const char *name; } *all; size_t count; } gander_fun
 /* What nobody has. The program stops when it calls one, and gander finds its name here. */
 enum { MOST_ASKED = 1024, ASKED_SPACING = 16 };
 #define ASKED ((char *)0x7f4000000000)
-const char *gander_asked[MOST_ASKED];
+struct { const char *name, *library; } gander_asked[MOST_ASKED];
 
 /* Where a table of the image is, and its size. */
 static uint32_t *directory(char *image, int number) { return (uint32_t *)(image + *(uint32_t *)(image + 60) + 136 + number * 8); }
@@ -72,12 +72,12 @@ FUNCTION(void *, LoadLibraryExW)(const wide *name, void *file, uint32_t flags) {
 FUNCTION(int, FreeLibrary)(void *library) { return 1; }
 FUNCTION(void *, RtlPcToFileHeader)(void *at, void **to) { return *to = gander_image_with(at); }
 
-static void *function_named(const char *name) {
+static void *function_named(const char *name, const char *library) {
 	for (size_t i = 0; i < gander_functions.count; i++) if (!strcmp(gander_functions.all[i].name, name)) return gander_functions.all[i].at;
 	if (!strncmp(name, "wine_", 5)) return failed(NO_FUNCTION); // programs ask for them to know if the system is not Windows
 	for (int i = 0; i < MOST_ASKED; i++) {
-		if (!gander_asked[i]) gander_asked[i] = strdup(name);
-		if (!strcmp(gander_asked[i], name)) return ASKED + i * ASKED_SPACING;
+		if (!gander_asked[i].name) gander_asked[i].name = strdup(name), gander_asked[i].library = library;
+		if (!strcmp(gander_asked[i].name, name) && gander_asked[i].library == library) return ASKED + i * ASKED_SPACING;
 	}
 	return gander_unknown();
 }
@@ -97,7 +97,7 @@ static void *exported(char *image, const char *name, uint32_t number) {
 	snprintf(library, sizeof library, "%.*s.dll", (int)(point - at), at);
 	struct file *file = file_named(library);
 	if (!file) return gander_unknown();
-	if (file->state != IS_HERE) return function_named(point + 1);
+	if (file->state != IS_HERE) return function_named(point + 1, file->name);
 	return point[1] == '#' ? exported(file->start, 0, atoi(point + 2)) : exported(file->start, point + 1, 0);
 }
 FUNCTION(void *, GetProcAddress)(void *library, const char *name) {
@@ -105,5 +105,5 @@ FUNCTION(void *, GetProcAddress)(void *library, const char *name) {
 	uint32_t number = (uintptr_t)name >> 16 ? 0 : (uintptr_t)name;
 	if (!file) return failed(NO_MODULE);
 	if (file->state == IS_HERE) return exported(file->start, number ? 0 : name, number);
-	return number ? gander_unknown() : function_named(name);
+	return number ? gander_unknown() : function_named(name, file->name);
 }

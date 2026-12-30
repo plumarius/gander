@@ -26,8 +26,9 @@ export const libraryNotHere = (index: number): bigint => 0x7f20_0000_0000n + Big
 /** Our libc gives these addresses for the functions that the program looks for while it runs and that nobody has. */
 const ASKED = 0x7f40_0000_0000n;
 const ASKED_SPACING = 0x10n;
+const MOST_ASKED = 1024n;
 /** Which one an address is of. null: it is of none. */
-export const askedIndex = (at: bigint): number | null => (at >= ASKED && at < HEAP ? Number((at - ASKED) / ASKED_SPACING) : null);
+export const askedIndex = (at: bigint): number | null => (at >= ASKED && at < ASKED + MOST_ASKED * ASKED_SPACING && at % ASKED_SPACING === 0n ? Number((at - ASKED) / ASKED_SPACING) : null);
 
 /** The memory that malloc gives. */
 export const HEAP = address(0x7f80_0000_0000n);

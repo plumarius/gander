@@ -19,7 +19,7 @@ int change_code(int first, int second) {
 }
 /* `memcpy` is of the emulator, and not code of the program. */
 int copy_code(int first, int second) {
-	char *code = mmap(0, PAGE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), made[6];
+	char *code = mmap(0, PAGE, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), made[64] = {0};
 	write_code(made, first);
 	memcpy(code, made, sizeof made);
 	int result = run(code);

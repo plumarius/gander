@@ -23,18 +23,18 @@ impl Translated {
             return;
         }
         self.of = world.code;
+        vm.enable_recompilation = false; // it would compile the forgotten blocks again
         let Vm { code, jit, .. } = &mut *vm;
-        let is_changing = |start: u64, end: u64| world.changing.iter().any(|range| start < range.end && range.start < end);
         let blocks = &code.blocks;
         code.map.retain(|_, group| {
-            let is_same = !blocks[group.range()].iter().any(|block| is_changing(block.start, block.end));
+            let is_same = !blocks[group.range()].iter().any(|block| world.is_changing(block.start, block.end));
             if !is_same {
                 self.forgotten += group.range().len();
                 group.range().for_each(|block| jit.invalidate(block));
             }
             is_same
         });
-        code.disasm.retain(|key, _| !is_changing(key.vaddr, key.vaddr + 1)); // Icicle does not translate an instruction whose text changed
+        code.disasm.retain(|key, _| !world.is_changing(key.vaddr, key.vaddr + 1)); // Icicle does not translate an instruction whose text changed
         look_again(vm);
         if self.forgotten > MOST_FORGOTTEN {
             self.forgotten = 0;

@@ -13,7 +13,7 @@ const SPACE: u64 = 0x60_0000_0000;
 /// All that `brk` can give.
 const BREAK_SPACE: u64 = 0x4000_0000;
 const NOTHING: u8 = perm::MAP | perm::INIT;
-const DATA: u8 = NOTHING | perm::READ | perm::WRITE;
+pub const DATA: u8 = NOTHING | perm::READ | perm::WRITE;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Block {
@@ -39,16 +39,11 @@ impl Heap {
         is_new.then(|| Self { start: at, end: at, blocks: BTreeMap::new() })
     }
 
-    /// Any address where a block can be.
-    pub fn has(&self, at: u64) -> bool {
-        (self.start..self.start + SPACE + BREAK_SPACE).contains(&at)
-    }
-
-    /// The bytes of blocks that are not free.
+    /// The blocks with bytes in a range that are not free.
     pub fn used_within(&self, start: u64, end: u64) -> impl Iterator<Item = Range<u64>> {
         let before = self.blocks.range(..start).next_back().into_iter();
         let used = before.chain(self.blocks.range(start..end)).filter(|(_, (_, is_free))| !is_free);
-        used.map(move |(at, (size, _))| (*at).max(start)..(at + size).min(end)).filter(|part| !part.is_empty())
+        used.map(|(at, (size, _))| *at..at + size).filter(move |block| block.end > start)
     }
 
     /// The first address after all the blocks.
@@ -85,9 +80,14 @@ impl Heap {
         }
     }
 
+    /// Where the memory of `brk` starts.
+    pub fn break_start(&self) -> u64 {
+        self.start + SPACE
+    }
+
     /// Moves the end of the memory that `brk` gives, which is after all the blocks, and gives where it is now. `size`: how much there was. When it cannot be at `to`, it does not move.
     pub fn move_break(&self, cpu: &mut Cpu, size: &mut u64, to: u64) -> u64 {
-        let start = self.start + SPACE;
+        let start = self.break_start();
         if let Some(new) = to.checked_sub(start).filter(|new| *new <= BREAK_SPACE) {
             let (low, high) = (new.min(*size), new.max(*size));
             allow(cpu, start + low, high - low, if new > *size { DATA } else { NOTHING });

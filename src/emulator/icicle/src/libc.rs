@@ -1,7 +1,7 @@
 //! What some functions of libc do. gander does them itself because then the program stops at the exact byte that is wrong.
-use icicle_vm::cpu::{Cpu, mem::perm};
+use icicle_vm::cpu::Cpu;
 
-use crate::{areas::bits_of, heap::ALIGNMENT, memory::{self, Fault}, world::World};
+use crate::{areas::bits_of, heap::{ALIGNMENT, DATA}, memory::{self, Fault}, world::World};
 
 type Result = std::result::Result<u64, Fault>;
 /// The arguments are those of the first registers.
@@ -10,6 +10,8 @@ type Simulation = fn(&mut World, &mut Cpu, [u64; 3]) -> Result;
 /// The error that Linux gives, ENOMEM.
 const NO_MEMORY: u64 = 12;
 const NO_LIMIT: u64 = u64::MAX;
+/// No program has an address from here on.
+const END: u64 = 0x7fff_ffff_0000;
 /// How much of each side a fuzzer sees.
 const LONGEST_COMPARED: u64 = 64;
 
@@ -17,7 +19,7 @@ const SIMULATIONS: [(&str, Simulation); 36] = [
     ("memcpy", copy),
     ("memmove", copy),
     ("mempcpy", |world, cpu, args| Ok(copy(world, cpu, args)? + args[2])),
-    ("memset", |_, cpu, [to, byte, size]| memory::fill(cpu, to, byte as u8, size).map(|()| to)),
+    ("memset", |world, cpu, [to, byte, size]| world.fill(cpu, to, byte as u8, size).map(|()| to)),
     ("memcmp", |world, cpu, [a, b, size]| compare(world, cpu, a, b, size, false)),
     ("bcmp", |world, cpu, [a, b, size]| compare(world, cpu, a, b, size, false)),
     ("memchr", |_, cpu, [at, byte, size]| find(cpu, at, size, |found| found == byte as u8)),
@@ -25,15 +27,15 @@ const SIMULATIONS: [(&str, Simulation); 36] = [
     ("strnlen", |_, cpu, [at, limit, _]| Ok(memory::read_text(cpu, at, limit)?.len() as u64)),
     ("strcmp", |world, cpu, [a, b, _]| compare(world, cpu, a, b, NO_LIMIT, true)),
     ("strncmp", |world, cpu, [a, b, limit]| compare(world, cpu, a, b, limit, true)),
-    ("strcpy", |_, cpu, [to, from, _]| copy_text(cpu, to, from, NO_LIMIT).map(|_| to)),
-    ("stpcpy", |_, cpu, [to, from, _]| Ok(to + copy_text(cpu, to, from, NO_LIMIT)?)),
-    ("strncpy", |_, cpu, [to, from, size]| {
+    ("strcpy", |world, cpu, [to, from, _]| copy_text(world, cpu, to, from, NO_LIMIT).map(|_| to)),
+    ("stpcpy", |world, cpu, [to, from, _]| Ok(to + copy_text(world, cpu, to, from, NO_LIMIT)?)),
+    ("strncpy", |world, cpu, [to, from, size]| {
         let text = memory::read_text(cpu, from, size)?;
-        memory::write(cpu, to, &text)?;
-        memory::fill(cpu, to + text.len() as u64, 0, size - text.len() as u64).map(|()| to)
+        world.write(cpu, to, &text)?;
+        world.fill(cpu, to + text.len() as u64, 0, size - text.len() as u64).map(|()| to)
     }),
-    ("strcat", |_, cpu, [to, from, _]| append(cpu, to, from, NO_LIMIT)),
-    ("strncat", |_, cpu, [to, from, limit]| append(cpu, to, from, limit)),
+    ("strcat", |world, cpu, [to, from, _]| append(world, cpu, to, from, NO_LIMIT)),
+    ("strncat", |world, cpu, [to, from, limit]| append(world, cpu, to, from, limit)),
     ("strchr", |_, cpu, [at, byte, _]| {
         let found = find(cpu, at, NO_LIMIT, |found| found == byte as u8 || found == 0)?;
         Ok(if memory::read_byte(cpu, found)? == byte as u8 { found } else { 0 })
@@ -53,7 +55,7 @@ const SIMULATIONS: [(&str, Simulation); 36] = [
     ("aligned_alloc", |world, cpu, [alignment, size, _]| Ok(world.heap.allocate(cpu, size, alignment))),
     ("posix_memalign", |world, cpu, [to, alignment, size]| {
         let at = world.heap.allocate(cpu, size, alignment);
-        if at == 0 { Ok(NO_MEMORY) } else { memory::write(cpu, to, &at.to_le_bytes()).map(|()| 0) }
+        if at == 0 { Ok(NO_MEMORY) } else { world.write(cpu, to, &at.to_le_bytes()).map(|()| 0) }
     }),
     ("realloc", |world, cpu, [old, size, _]| {
         if old == 0 {
@@ -63,7 +65,7 @@ const SIMULATIONS: [(&str, Simulation); 36] = [
         let at = world.heap.allocate(cpu, size, ALIGNMENT);
         if at != 0 {
             copy(world, cpu, [at, old, before.min(size)])?;
-            world.heap.free(cpu, old)?;
+            world.free(cpu, old)?;
         }
         Ok(at)
     }),
@@ -110,29 +112,33 @@ impl Function {
 fn tell_memory(world: &mut World, cpu: &mut Cpu, [at, to, _]: [u64; 3]) -> Result {
     let page = at & !(memory::PAGE - 1);
     let area = world.areas.at(at);
-    let is_heap = area.is_none() && world.heap.has(at);
+    let block = world.heap.used_within(page, END).next();
+    let is_heap = area.is_none() && block.as_ref().is_some_and(|block| block.start < page + memory::PAGE);
     let told = match area {
         Some(area) => [area.origin, area.start, area.end, bits_of(area.permissions), bits_of(area.first_permissions)],
-        None if is_heap => [page, page, page + memory::PAGE, bits_of(perm::READ | perm::WRITE), bits_of(perm::READ | perm::WRITE)],
-        None => [0, page, world.areas.next_after(at).unwrap_or(u64::MAX), 0, 0],
+        None if is_heap => [page, page, page + memory::PAGE, bits_of(DATA), bits_of(DATA)],
+        None => {
+            let next = [world.areas.next_after(at), block.map(|block| block.start & !(memory::PAGE - 1))];
+            [0, page, next.into_iter().flatten().min().unwrap_or(END), 0, 0]
+        }
     };
     let bytes: Vec<u8> = told.iter().flat_map(|word| word.to_le_bytes()).collect();
-    memory::write(cpu, to, &bytes)?;
+    world.write(cpu, to, &bytes)?;
     Ok(u64::from(area.is_some() || is_heap))
 }
 
-fn copy(_: &mut World, cpu: &mut Cpu, [to, from, size]: [u64; 3]) -> Result {
+fn copy(world: &mut World, cpu: &mut Cpu, [to, from, size]: [u64; 3]) -> Result {
     if to > from && to - from < size {
         // The end of what it reads would change before it gets there.
         let bytes = memory::read(cpu, from, size)?;
-        memory::write(cpu, to, &bytes)?;
+        world.write(cpu, to, &bytes)?;
         return Ok(to);
     }
     let mut done = 0;
     while done < size {
         let count = (size - done).min(memory::PAGE);
         let bytes = memory::read(cpu, from.wrapping_add(done), count)?;
-        memory::write(cpu, to.wrapping_add(done), &bytes)?;
+        world.write(cpu, to.wrapping_add(done), &bytes)?;
         done += count;
     }
     Ok(to)
@@ -172,16 +178,16 @@ fn find(cpu: &mut Cpu, at: u64, size: u64, is_it: impl Fn(u8) -> bool) -> Result
 }
 
 /// Gives the size of the text.
-fn copy_text(cpu: &mut Cpu, to: u64, from: u64, limit: u64) -> Result {
+fn copy_text(world: &mut World, cpu: &mut Cpu, to: u64, from: u64, limit: u64) -> Result {
     let mut text = memory::read_text(cpu, from, limit)?;
     text.push(0);
-    memory::write(cpu, to, &text)?;
+    world.write(cpu, to, &text)?;
     Ok(text.len() as u64 - 1)
 }
 
-fn append(cpu: &mut Cpu, to: u64, from: u64, limit: u64) -> Result {
+fn append(world: &mut World, cpu: &mut Cpu, to: u64, from: u64, limit: u64) -> Result {
     let size = memory::read_text(cpu, to, NO_LIMIT)?.len() as u64;
-    copy_text(cpu, to + size, from, limit).map(|_| to)
+    copy_text(world, cpu, to + size, from, limit).map(|_| to)
 }
 
 fn duplicate(world: &mut World, cpu: &mut Cpu, from: u64, limit: u64) -> Result {
@@ -189,7 +195,7 @@ fn duplicate(world: &mut World, cpu: &mut Cpu, from: u64, limit: u64) -> Result 
     text.push(0);
     let at = world.heap.allocate(cpu, text.len() as u64, ALIGNMENT);
     if at != 0 {
-        memory::write(cpu, at, &text)?;
+        world.write(cpu, at, &text)?;
     }
     Ok(at)
 }
@@ -199,5 +205,5 @@ fn allocate(world: &mut World, cpu: &mut Cpu, [size, ..]: [u64; 3]) -> Result {
 }
 
 fn free(world: &mut World, cpu: &mut Cpu, [at, ..]: [u64; 3]) -> Result {
-    if at == 0 { Ok(0) } else { world.heap.free(cpu, at).map(|()| 0) }
+    if at == 0 { Ok(0) } else { world.free(cpu, at).map(|()| 0) }
 }

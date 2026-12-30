@@ -6,6 +6,8 @@ __declspec(dllimport) int VirtualFree(void *at, word size, unsigned how);
 __declspec(dllimport) int VirtualProtect(void *at, word size, unsigned access, unsigned *before);
 __declspec(dllimport) word VirtualQuery(const void *at, region *to, word size);
 __declspec(dllimport) unsigned GetLastError(void);
+__declspec(dllimport) void *GetProcessHeap(void);
+__declspec(dllimport) void *HeapAlloc(void *heap, unsigned flags, word size);
 extern char __ImageBase;
 #define EXPORT __declspec(dllexport)
 enum { PAGE = 0x1000, COMMIT = 0x1000, RESERVE = 0x2000, DECOMMIT = 0x4000, RELEASE = 0x8000, FREE = 0x10000 };
@@ -79,10 +81,54 @@ EXPORT int change_code(int first, int second, int third) {
   VirtualProtect(code, PAGE, RUN, &before);
   return result * 100 + run(code);
 }
+/* The memory is of the heap, and only the program says that it can run. */
+EXPORT int change_heap_code(int first, int second) {
+  char *code = HeapAlloc(GetProcessHeap(), 0, PAGE);
+  unsigned before;
+  VirtualProtect(code, PAGE, ALL, &before);
+  write_code(code, first);
+  int result = run(code);
+  write_code(code, second);
+  return result * 100 + run(code);
+}
+EXPORT int run_free(void) {
+  char *code = VirtualAlloc(0, PAGE, COMMIT | RESERVE, ALL);
+  write_code(code, 1);
+  int result = run(code);
+  VirtualFree(code, 0, RELEASE);
+  return result + run(code);
+}
+/* One bit for each thing that is as in the manual. */
+EXPORT int describe_states(void) {
+  char *given_back = VirtualAlloc(0, PAGE, COMMIT | RESERVE, DATA), *closed = VirtualAlloc(0, PAGE, COMMIT | RESERVE, DATA), *reserved = VirtualAlloc(0, PAGE, RESERVE, DATA);
+  unsigned before;
+  VirtualFree(given_back, 0, RELEASE);
+  VirtualProtect(closed, PAGE, NO_ACCESS, &before);
+  region first = about(given_back), second = about(closed), third = about(reserved);
+  return (first.state == FREE && first.start + first.size <= closed) | (!VirtualFree(given_back, 0, RELEASE) && GetLastError() == 487) << 1
+    | (second.state == COMMIT && second.access == NO_ACCESS) << 2 | (third.state == RESERVE && third.first_access == DATA) << 3
+    | (!VirtualProtect(reserved, PAGE, DATA, &before) && GetLastError() == 487) << 4;
+}
+/* As a program that looks at all its memory. */
+EXPORT int walk(void) {
+  region found = {0};
+  int parts = 0, used = 0;
+  for (char *at = 0; parts < 100000 && VirtualQuery(at, &found, sizeof found); at = found.start + found.size) parts++, used += found.state == COMMIT;
+  return parts < 100000 && used > 3;
+}
 EXPORT int run_data(void) {
   char *code = VirtualAlloc(0, PAGE, COMMIT | RESERVE, DATA);
   write_code(code, 1);
   return run(code);
+}
+/* The program has this memory before each input, as one that a packer made. */
+#pragma section(".made", read, write, execute)
+__declspec(allocate(".made")) char made_place[PAGE] = {1};
+EXPORT int check_made_place(const unsigned char *input, word size) {
+  if (!size) return 0;
+  write_code(made_place, input[0]);
+  if (run(made_place) != input[0]) *(volatile int *)16 = 1;
+  return input[0] > 'm' ? 1 : 2;
 }
 /* It writes to 0 when the code of another input runs. */
 EXPORT int check_made_code(const unsigned char *input, word size) {

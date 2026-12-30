@@ -6,7 +6,9 @@ import { loadImage, readDebugInfo } from "../../loaders/index.ts";
 import { analyzeImage, type OpenImage } from "../openImage.ts";
 import { parseArgument } from "./argument.ts";
 import { Emulation } from "./emulation.ts";
+import { listLibraries } from "./listsOfLibc.ts";
 import { parseResult } from "./givenResult.ts";
+import { placeFiles } from "./placeFiles.ts";
 import { ProgramFiles } from "./programFiles.ts";
 import { describeEmulation } from "./report.ts";
 
@@ -55,6 +57,16 @@ emulatorTest("a program finds its libraries, the ones that it uses, and the ones
   expect(await resultOf("use_library")).toBe("b".charCodeAt(0));
 });
 
+test("Windows loads the C library with the names of its parts, and a delayed library only later", async () => {
+  const library = await read(join(FIXTURES, "library.dll"));
+  const statesOf = async (libraries: readonly string[]) => {
+    const files = await placeFiles([{ open: { ...library, image: { ...library.image, libraries } }, name: "library.dll" }]);
+    return Object.fromEntries(listLibraries(files).map(({ name, numbers }) => [name, numbers[0]]));
+  };
+  expect(await statesOf(library.image.libraries)).toMatchObject({ "log.dll": 1n, "late.dll": 2n, "ucrtbase.dll": 2n });
+  expect(await statesOf(["api-ms-win-crt-runtime-l1-1-0.dll"])).toMatchObject({ "ucrtbase.dll": 1n });
+});
+
 emulatorTest("a program finds functions by their name or number, also ours and through another library", async () => {
   expect(await resultOf("functions")).toBe(0b11111);
 });
@@ -64,6 +76,8 @@ emulatorTest("a function that nobody has stops the program only when it calls it
   expect(result).toBe("it calls the import SetNewThing");
   expect(where).toMatch(/^use_new_function\+0x/);
   expect(await resultOf("use_new_function", [], ["SetNewThing=7"])).toBe(8);
+  // An address near the ones of these functions is of none of them.
+  for (const at of ["0x7f4041414141", "0x7f4000004000", "0x7f4000000008"]) expect(await resultOf("call", [at])).toBe(`it jumps to ${at}, which has no code`);
 });
 
 emulatorTest("a call that our function cannot answer is one to an import, and the user can give its result", async () => {
@@ -87,6 +101,7 @@ emulatorTest("a program has no environment, a path and a terminal", async () => 
   const short = await emulate("path_of", ["zeros:8", "8"]);
   expect([short.result, short.memory[0]!.toString("latin1")]).toEqual([8, "C:\\Wind\0"]);
   expect(await emulate("write_text")).toMatchObject({ result: 6, output: "hello\n" });
+  expect(await resultOf("write_nothing")).toBe(998); // ERROR_NOACCESS
 });
 
 emulatorTest("texts of UTF-8 and UTF-16 become the other, and the bad ones are as in a browser", async () => {

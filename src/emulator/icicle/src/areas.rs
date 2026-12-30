@@ -37,6 +37,20 @@ impl Areas {
         Rc::make_mut(&mut self.0).insert(start, Area { start, end: start + size, origin: start, first_permissions: permissions, permissions });
     }
 
+    pub fn has(&self, origin: u64) -> bool {
+        self.0.contains_key(&origin)
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &Area> {
+        self.0.values()
+    }
+
+    /// Takes away some bytes, which can be a part of what the program got at once.
+    pub fn cut(&mut self, start: u64, end: u64) {
+        self.change(start, end, 0);
+        Rc::make_mut(&mut self.0).retain(|_, area| area.permissions != 0);
+    }
+
     /// Takes away all that the program got with this address.
     pub fn remove(&mut self, origin: u64) {
         Rc::make_mut(&mut self.0).retain(|_, area| area.origin != origin);
@@ -92,13 +106,20 @@ impl Areas {
     }
 }
 
+/// What our libc asks for when a program for Windows has only the addresses, and no memory there yet.
+const RESERVED: u64 = 0x10;
+
 /// What `mmap` and `mprotect` ask for, for Icicle. A processor can read what it can write or run.
 pub fn permissions_of(asked: u64) -> u8 {
+    if asked & RESERVED != 0 {
+        return perm::MAP;
+    }
     let bits = [(1, perm::READ), (2, perm::READ | perm::WRITE), (4, perm::READ | perm::EXEC)];
     bits.iter().filter(|(bit, _)| asked & bit != 0).fold(perm::MAP | perm::INIT, |all, (_, bits)| all | bits)
 }
 
 /// The same for the program.
 pub fn bits_of(permissions: u8) -> u64 {
-    [(perm::READ, 1), (perm::WRITE, 2), (perm::EXEC, 4)].iter().filter(|(bit, _)| permissions & bit != 0).map(|(_, bit)| bit).sum()
+    let bits: u64 = [(perm::READ, 1), (perm::WRITE, 2), (perm::EXEC, 4)].iter().filter(|(bit, _)| permissions & bit != 0).map(|(_, bit)| bit).sum();
+    if permissions & perm::INIT == 0 { RESERVED } else { bits }
 }

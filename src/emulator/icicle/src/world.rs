@@ -1,9 +1,9 @@
 //! What is outside of the program: the functions of other libraries, and the system.
-use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
+use std::{cell::Cell, collections::{BTreeSet, HashMap}, ops::Range, rc::Rc};
 
 use icicle_vm::cpu::{Cpu, mem::perm};
 
-use crate::{areas::Areas, heap::Heap, libc::Function, memory::{self, PAGE}};
+use crate::{areas::Areas, heap::{DATA, Heap}, libc::Function, memory::{self, Fault, PAGE}};
 
 /// What happens at the first instruction of a function that does not run.
 #[derive(Clone, Copy)]
@@ -54,8 +54,8 @@ pub struct World {
     pub areas: Areas,
     /// Which code the program has. Another number: there can be other instructions in `changing`.
     pub code: Code,
-    /// The memory whose code changed at some time. This does not go back with the program.
-    pub changing: Vec<Range<u64>>,
+    /// The pages whose code changed at some time. This does not go back with the program.
+    pub changing: BTreeSet<u64>,
     /// How much memory the program has from `brk`.
     pub break_size: u64,
     /// Where the thread variables of the program start.
@@ -88,10 +88,13 @@ impl Code {
 impl World {
     /// Changes what the program can do with the bytes that it has in some pages. false: it has none in one of them.
     pub fn protect(&mut self, cpu: &mut Cpu, start: u64, end: u64, permissions: u8) -> bool {
-        let mut parts: Vec<_> = self.areas.within(start, end).iter().map(|area| area.start..area.end).collect();
-        if self.heap.has(start) && self.heap.has(end - 1) {
-            parts.extend(self.heap.used_within(start, end)); // the bytes between two blocks are of nobody
-        } else if !covers_pages(&parts, start, end) {
+        for block in self.heap.used_within(start, end) {
+            if !self.areas.has(block.start) {
+                self.areas.add(block.start, block.end - block.start, DATA); // the program got it from `malloc`
+            }
+        }
+        let parts: Vec<_> = self.areas.within(start, end).iter().map(|area| area.start..area.end).collect();
+        if !covers_pages(&parts, start, end) {
             return false;
         }
         for part in parts {
@@ -102,6 +105,13 @@ impl World {
         }
         self.areas.change(start, end, permissions);
         true
+    }
+
+    /// Memory that the program can write and run must not change without a new `code` after a snapshot, because the program can go back to it. So the first write to each page needs `open_code`.
+    pub fn close_code(&self, cpu: &mut Cpu) {
+        for area in self.areas.all().filter(|area| area.permissions & perm::WRITE != 0 && area.permissions & perm::EXEC != 0) {
+            memory::allow(cpu, area.start, area.end - area.start, area.permissions & !perm::WRITE);
+        }
     }
 
     /// Icicle does not let the program write where it has translated code. After this, it can. false: the program cannot write there anyway, or nothing is translated.
@@ -120,9 +130,56 @@ impl World {
 
     fn change_code(&mut self, changed: &Range<u64>) {
         self.code = Code::another();
-        if !self.changing.iter().any(|known| known.start <= changed.start && changed.end <= known.end) {
-            self.changing.push(changed.clone());
+        self.changing.extend((changed.start & !(PAGE - 1)..changed.end).step_by(PAGE as usize));
+    }
+
+    /// The code there can be another one now.
+    pub fn is_changing(&self, start: u64, end: u64) -> bool {
+        self.changing.range(start & !(PAGE - 1)..end).next().is_some()
+    }
+
+    /// As the program would do it, so also over code that already ran.
+    pub fn write(&mut self, cpu: &mut Cpu, at: u64, bytes: &[u8]) -> Result<(), Fault> {
+        self.change(cpu, |cpu| memory::write(cpu, at, bytes))
+    }
+
+    pub fn fill(&mut self, cpu: &mut Cpu, at: u64, byte: u8, size: u64) -> Result<(), Fault> {
+        self.change(cpu, |cpu| memory::fill(cpu, at, byte, size))
+    }
+
+    fn change(&mut self, cpu: &mut Cpu, write: impl Fn(&mut Cpu) -> Result<(), Fault>) -> Result<(), Fault> {
+        loop {
+            match write(cpu) {
+                Err(Fault::Write(at)) if self.open_code(cpu, at, 1) => {}
+                result => return result,
+            }
         }
+    }
+
+    /// Takes back a block of the heap, and the code in it.
+    pub fn free(&mut self, cpu: &mut Cpu, at: u64) -> Result<(), Fault> {
+        let end = at + self.heap.size_of(at)?;
+        if self.areas.has(at) {
+            for area in self.areas.within(at, end) {
+                if area.permissions & perm::EXEC != 0 {
+                    self.change_code(&(area.start..area.end));
+                }
+            }
+            self.areas.remove(at);
+        }
+        self.heap.free(cpu, at)
+    }
+
+    /// `brk`: moves the end of its memory, and gives where it is now.
+    pub fn move_break(&mut self, cpu: &mut Cpu, to: u64) -> u64 {
+        let before = self.heap.break_start() + self.break_size;
+        let now = self.heap.move_break(cpu, &mut self.break_size, to);
+        if now > before {
+            self.areas.add(before, now - before, DATA);
+        } else if now < before {
+            self.areas.cut(now, before);
+        }
+        now
     }
 
     pub fn add_call(&mut self, call: Call) {

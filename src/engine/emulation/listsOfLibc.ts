@@ -1,4 +1,4 @@
-import type { Import } from "../../loaders/index.ts";
+import type { Image, Import } from "../../loaders/index.ts";
 import { type Address, address } from "../../shared/index.ts";
 import { fileKey } from "../project/libraryFiles.ts";
 import { integerBytes } from "../run/integers.ts";
@@ -12,8 +12,11 @@ export interface Listed { numbers: readonly bigint[]; name: string }
 const LibraryState = { isHere: 0n, isLoaded: 1n, canLoad: 2n };
 /** Each process has them. */
 const ALWAYS_LOADED = ["kernel32.dll", "ntdll.dll", "KERNELBASE.dll"];
+/** The names of parts of the C library lead to it. */
+const OF_C = /^api-ms-win-crt-/i;
+const C_LIBRARY = "ucrtbase.dll";
 /** Each Windows has them, and a program can ask for them while it runs. */
-const ALWAYS_THERE = ["ucrtbase.dll", "msvcrt.dll", "advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "combase.dll", "crypt32.dll", "gdi32.dll", "ole32.dll", "oleaut32.dll", "psapi.dll", "rpcrt4.dll", "sechost.dll", "shell32.dll", "shlwapi.dll", "user32.dll", "version.dll", "winmm.dll", "ws2_32.dll"];
+const ALWAYS_THERE = [C_LIBRARY, "msvcrt.dll", "advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "combase.dll", "crypt32.dll", "gdi32.dll", "ole32.dll", "oleaut32.dll", "psapi.dll", "rpcrt4.dll", "sechost.dll", "shell32.dll", "shlwapi.dll", "user32.dll", "version.dll", "winmm.dll", "ws2_32.dll"];
 
 const LOOKS_FOR_FUNCTIONS = "GetProcAddress";
 
@@ -27,9 +30,18 @@ export const listFiles = (files: readonly EmulatedFile[]): Listed[] => files.fla
 export function listLibraries(files: readonly EmulatedFile[]): Listed[] {
   const here = files.map((file) => ({ numbers: [LibraryState.isHere, file.start], name: file.name }));
   const known = new Set(files.map(({ name }) => fileKey("windows", name)));
-  const others = [[LibraryState.isLoaded, [...files.flatMap(({ open }) => open.image.libraries), ...ALWAYS_LOADED]], [LibraryState.canLoad, ALWAYS_THERE]] as const;
+  const images = files.map(({ open }) => open.image);
+  const loaded = images.flatMap((image) => image.libraries.filter((name) => !isDelayed(image, name)));
+  if (loaded.some((name) => OF_C.test(name))) loaded.push(C_LIBRARY);
+  const others = [[LibraryState.isLoaded, [...loaded, ...ALWAYS_LOADED]], [LibraryState.canLoad, [...images.flatMap(({ libraries }) => libraries), ...ALWAYS_THERE]]] as const;
   const notHere = others.flatMap(([state, names]) => names.map((name) => ({ state, name }))).filter(({ name }) => !known.has(fileKey("windows", name)) && known.add(fileKey("windows", name)));
   return [...here, ...notHere.map(({ state, name }, i) => ({ numbers: [state, libraryNotHere(i)], name }))];
+}
+
+/** Windows loads it only at the first call to one of its functions. */
+function isDelayed({ imports }: Image, library: string): boolean {
+  const taken = imports.filter(({ from }) => from.kind === "library" && from.library === library);
+  return taken.length > 0 && taken.every(({ optional }) => optional);
 }
 
 /** What a program for Windows can find by its name while it runs, when no file here has it. `add`: gives the address that stands for an import. */

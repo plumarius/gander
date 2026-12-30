@@ -64,8 +64,8 @@ FUNCTION(int, WriteFile)(void *file, const void *from, uint32_t size, uint32_t *
 	int number = number_of(file);
 	if (number < 1 || later) return (uintptr_t)gander_unknown();
 	ssize_t done = write(number, from, size);
-	if (written) *written = done;
-	return 1;
+	if (written) *written = done < 0 ? 0 : done;
+	return done < 0 ? failed(NO_POINTER), 0 : 1;
 }
 /* It is not a console of Windows, so the program writes its texts with `WriteFile`. */
 FUNCTION(int, GetConsoleMode)(void *file, void *to) { return failed(BAD_HANDLE), 0; }

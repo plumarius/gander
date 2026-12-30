@@ -17,6 +17,7 @@ export async function findUnknown({ stop, files, target }: Emulation, by: Import
   const index = stop.kind === "badAccess" && stop.how === "execute" ? askedIndex(stop.address) : null;
   const names = index === null ? undefined : (await loadLibc(files[0]!.open.image)).data.get(ASKED_NAME);
   if (!names) return null;
-  const name = await readText(target, await readInteger(target, address(LIBC + names.address + BigInt(index!) * 8n)), MAX_NAME);
-  return name === null ? null : { kind: "import", import: { name, sourceName: name, kind: "function", optional: false, from: { kind: "any" }, slots: [] }, how: "call" };
+  const at = LIBC + names.address + BigInt(index!) * 16n;
+  const [name, library] = await Promise.all([at, at + 8n].map(async (at) => readText(target, await readInteger(target, address(at)), MAX_NAME)));
+  return name && library ? { kind: "import", import: { name, sourceName: name, kind: "function", optional: false, from: { kind: "library", library }, slots: [] }, how: "call" } : null;
 }

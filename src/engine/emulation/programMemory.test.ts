@@ -48,6 +48,8 @@ emulatorTest("a program for Windows changes its constants after it asks for that
 
 emulatorTest("VirtualQuery says what each part of the memory is", async () => {
   expect(await emulate(windows, "describe")).toBe(0b1111111);
+  expect(await emulate(windows, "describe_states")).toBe(0b11111);
+  expect(await emulate(windows, "walk")).toBe(1);
 });
 
 emulatorTest("memory of VirtualAlloc can be used only while the program has it", async () => {
@@ -61,7 +63,8 @@ emulatorTest("a program can make code, change it after it ran, and never runs th
   expect(await emulate(windows, "change_code", "11", "22", "33")).toBe(112233);
   expect(await emulate(linux, "change_code", "11", "22")).toBe(1122);
   expect(await emulate(linux, "copy_code", "11", "22")).toBe(1122);
-  expect(await emulate(windows, "run_data")).toMatch(/^it jumps to 0x\w+ \(malloc\), which has no code$/);
+  expect(await emulate(windows, "change_heap_code", "11", "22")).toBe(1122);
+  for (const name of ["run_data", "run_free"]) expect(await emulate(windows, name)).toMatch(/^it jumps to 0x\w+ \(malloc\), which has no code$/);
 });
 
 emulatorTest("going back also takes back the code that the program made", async () => {
@@ -77,12 +80,12 @@ emulatorTest("going back also takes back the code that the program made", async 
   emulation.target.close();
 });
 
-emulatorTest("each input of the fuzzer runs the code that it made", async () => {
+emulatorTest.each(["check_made_code", "check_made_place"])("each input of the fuzzer runs the code that it made: %s", async (name) => {
   const given = ["input", "size"].map((text) => parseFuzzArgument(text, windows.names) as Exclude<ReturnType<typeof parseFuzzArgument>, { problem: string }>);
   for (const _ of windows.functions.discover());
-  const found = await fuzz(windows, windows.names.find("check_made_code")[0]!, given, { seconds: 1, jobs: 1, random: 1, seeds: [new TextEncoder().encode("a")] });
+  const found = await fuzz(windows, windows.names.find(name)[0]!, given, { seconds: 1, jobs: 1, random: 1, seeds: [new TextEncoder().encode("a")] });
   if ("problem" in found) throw new Error(found.problem);
-  expect(found.blocks).toEqual({ ran: 5, all: 6 }); // the last one writes to 0, after it ran the code of another input
+  expect(found.blocks.all - found.blocks.ran).toBe(1); // it writes to 0, after it ran the code of another input
 });
 
 emulatorTest("mprotect of Linux changes the pages, and never gives the bytes after a block of malloc", async () => {
