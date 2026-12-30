@@ -86,5 +86,8 @@ test("what to read is a place, with a size", async () => {
   expect(await read("table+rdx*4:4")).toEqual([0x14014n, 4n, false]);
   expect(await read("shop::r8")).toEqual([0x14020n, 32n, false]);
   expect(await read("u64[rdi]:u32[table]")).toEqual([0x14050n, 1n, false]);
-  for (const text of ["7ffe10", "rsp:x", "rsp:", ":8", "counter:4:4", " ", "", "nothing:8", "rsp:4097", "rsp:0", "u32[rdi]:4", "text[rdi]", "rdi==5"]) expect(parseMemoryQuestion(text, FILE)).toEqual({ problem: expect.stringContaining("is not something to read") });
+  expect(parseMemoryQuestion("rdi:0x10000=a=b.bin", FILE)).toMatchObject({ text: "rdi", file: "a=b.bin", size: { value: 0x10000n } });
+  expect(parseMemoryQuestion("counter=out", FILE)).toMatchObject({ text: "counter", file: "out", size: { value: 8n } });
+  expect(parseMemoryQuestion("rdi:8", FILE)).toMatchObject({ file: null });
+  for (const text of ["rip:20i=out", "rsp:0x1000001=out", "rsp:0=out", "rsp:8=", "=out", "7ffe10", "rsp:x", "rsp:", ":8", "counter:4:4", " ", "", "nothing:8", "rsp:4097", "rsp:0", "u32[rdi]:4", "text[rdi]", "rdi==5"]) expect(parseMemoryQuestion(text, FILE)).toEqual({ problem: expect.stringContaining("is not something to read") });
 });

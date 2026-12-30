@@ -6,6 +6,7 @@ import { findAddress } from "./findAddress.ts";
 import { fileNames } from "./fileNames.ts";
 import { hasFolder, whyNotGiven } from "./givenFiles.ts";
 import { OutputFile } from "./outputFile.ts";
+import { saveMemory } from "./saveMemory.ts";
 import { describeStop } from "./stop.ts";
 import { findWatched } from "./watched.ts";
 
@@ -75,6 +76,8 @@ export const runCommands: Record<string, ProcessCommand> = {
         if ("problem" in question) return question;
         wanted.push(question);
       }
+      const saved = wanted.flatMap(({ file }) => file ?? []);
+      if (saved.length > 0 && stops !== 1) return { problem: "--read with a file needs --stops 1, because each stop would write over the file. --if chooses the stop" };
       const wrongInput = input === null ? null : await whyNotGiven(input);
       if (wrongInput !== null) return { problem: wrongInput };
       if (server !== null && (args.length > 0 || input !== null || variables.length + serve.length + send.length > 0)) return { problem: "with --debug, the arguments, the environment, the input and the network of the program go in the command of the server" };
@@ -115,6 +118,7 @@ export const runCommands: Record<string, ProcessCommand> = {
       const answer = await runProgram(opened, path, program, findFile, new LibraryStore(join(userFolders().cache, "libraries")), { places: stopAt, systemCalls, writes, badUses, condition: wants, reads: wanted, stops, seconds }, (text) => console.error(`${basename(path)}: ${text}`));
       if ("problem" in answer) return answer;
       if (typeof program === "object" && program.loader !== null && program.system === null && await hasFolder(places)) answer.at(-1)!.notes.push(`no folder of --libraries has ${program.loader}, so the program ran with the libc of Debian${program.libraries.size > 0 ? ` and these libraries of the folder: ${[...program.libraries.keys()].join(", ")}` : ". For another libc, the folder has to be the root of a system, or be inside of one"}`);
+      await saveMemory(answer[0]!, saved);
       if (written !== null) answer.at(-1)!.notes.push(await orProblem(written.path, async () => `${written.path} has the ${written.close()} bytes that the program wrote`));
       if (record !== null) answer.at(-1)!.notes.push(await orProblem(record, () => save(record, recorded, path)));
       for (const [from, to] of wantedFiles) {

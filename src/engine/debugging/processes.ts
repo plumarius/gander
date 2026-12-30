@@ -60,6 +60,7 @@ export class Processes<Stop> {
 
   /** Ends all of them. The first one is the last, because its connection has the others. */
   async stop(): Promise<void> {
+    for (const stop of this.alive.values()) stop?.catch(() => {}); // what they still ask gets no answer, and nobody waits for it
     await Promise.all([...this.alive.keys()].filter((process) => process !== this.first).map((process) => process.stop()));
     await this.first.stop();
   }

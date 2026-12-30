@@ -174,7 +174,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
     await processes.stop();
   }
   const last = stops.at(-1);
-  if (!last) return { problem: `the server did not answer after ${limits.seconds} s` };
+  if (!last) return { problem: `the server did not answer after ${limits.seconds} s. --seconds gives it more` };
   if (end === "ended" || end === "silent") output = run.output;
   last.output = linesOf(output.text);
   last.answers = answers;

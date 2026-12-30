@@ -30,7 +30,7 @@ export const OPTIONS = {
   at: { type: "string", multiple: true, value: "<place>", summary: "where to stop: a name, an address, a function of a library such as malloc or libc:malloc, a system call such as syscall:connect, memory that changes such as write:counter or write:0x4c5010:8, or bad-write and bad-read for what is outside of the blocks of malloc" },
   if: { type: "string", value: "<condition>", summary: "only stop there when it is true, such as rdi==5, u32[rsp+8]!=0, text[rdi]==\"hello\" or rdx>rcx && hit>=3" },
   stops: { type: "string", value: "<number>", summary: "how many times to stop at most. Without it, 10" },
-  read: { type: "string", multiple: true, value: "<address>:<size>", summary: "memory to show at each stop, such as rsi:32, rsi:rdx, rsp+0x20:8, counter or u64[rdi+16]:32, or instructions, such as rip:20i" },
+  read: { type: "string", multiple: true, value: "<address>:<size>", summary: "memory to show at each stop, such as rsi:32, rsi:rdx, rsp+0x20:8, counter or u64[rdi+16]:32, or instructions, such as rip:20i. With =<file>, such as rdi:0x10000=out.bin, the bytes go to a file" },
   stdin: { type: "string", value: "<file>", summary: "what the program reads from stdin" },
   serve: { type: "string", multiple: true, value: "<port>=<file>", summary: "answers with the file each time that the program connects to the port of 127.0.0.1, or sends it a packet of UDP. udp:53=... or tcp:53=... is only one of them" },
   send: { type: "string", multiple: true, value: "<port>=<file>", summary: "sends the file when the program listens at the port, with TCP or UDP, and shows its answer. Again for the same port: the next message, which goes after the answer to the one before. udp:53=... or tcp:53=... chooses one" },

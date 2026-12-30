@@ -80,7 +80,7 @@ async function main(): Promise<number> {
   if (path === undefined) return needsMore(name, usage);
   const wrongWords = wrongCount(args, command.args ?? "", name, usage) ?? wrongNumber(values);
   if (wrongWords !== null) return wrongWords;
-  const written = [values.output, values.record, ...(values.get ?? []).map((text) => text.slice(text.indexOf("=") + 1))];
+  const written = [values.output, values.record, ...[...values.get ?? [], ...values.read ?? []].filter((text) => text.includes("=")).map((text) => text.slice(text.indexOf("=") + 1))];
   const program = statSync(path);
   const itself = written.find((file) => {
     const there = file === undefined ? undefined : statSync(file, { throwIfNoEntry: false });

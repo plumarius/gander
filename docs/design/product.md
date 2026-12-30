@@ -322,6 +322,7 @@ $ gander run ./a.out --at parse --stdin input.bin --read rsi:8 -- argument
 It gives the calls, the variables, the registers and the memory of each stop, and what the program wrote. As `break` in gdb, a
 name stops after the first instructions of the function, when it has its arguments in place. An address stops exactly there.
 `--read rip:20i` shows 20 instructions of the memory in the place of the bytes, as `x/20i $rip` of gdb. That is how to read code that the program unpacked.
+`--read rdi:0x10000=code.bin --stops 1` writes the bytes to a file for other tools. On the screen there are at most 4096, because each one takes four letters.
 A name that the program does not have, or only imports, is looked for in its libraries, so `--at malloc` and `--at libc:malloc` work. `--if rdi==16`
 leaves out the stops where it is not true. `u32[rsp+8]` is what is in memory there and `text[rdi]` the text: the type says the size and the sign, and
 the brackets say memory, as in assembly. `u32(rdi)` would look like a conversion, so it is an error that says what to write, as is `edi<0`, which is never true. `--at syscall:connect` stops when the program calls the system, from any function and also in a

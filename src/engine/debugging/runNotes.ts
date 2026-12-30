@@ -9,7 +9,7 @@ const MAX_STARTED = 16;
 const POINTER = 8;
 
 /** What `ret` took from the stack to get where the process is. */
-const LAST_POPPED: MemoryQuestion = { text: "rsp-8", at: { kind: "calculate", operator: "-", left: { kind: "register", name: "rsp", first: 0, size: POINTER }, right: { kind: "constant", value: BigInt(POINTER) } }, size: { kind: "constant", value: BigInt(POINTER) }, isCode: false };
+const LAST_POPPED: MemoryQuestion = { text: "rsp-8", at: { kind: "calculate", operator: "-", left: { kind: "register", name: "rsp", first: 0, size: POINTER }, right: { kind: "constant", value: BigInt(POINTER) } }, size: { kind: "constant", value: BigInt(POINTER) }, isCode: false, file: null };
 
 /** The process is where there is no code because something wrote over the address where a function returns. Then its calls are lost too. */
 export async function badReturnNote(run: Pick<DebugSession, "read">, { calls: [first] }: RunView): Promise<string[]> {

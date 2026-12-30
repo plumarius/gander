@@ -37,7 +37,7 @@ test("a file that gander cannot write is an error, and the program is never the 
   const program = join(folder, "program");
   await copyFile(WRITES, program);
   await link(program, join(folder, "same"));
-  for (const args of [["bytes", program, "give_target", "--output", join(folder, "same")], ["bytes", program, "give_target", "--output", `${folder}/./program`], ["run", program, "--output", program], ["run", program, "--record", program], ["run", program, "--get", `/tmp/out=${program}`]]) {
+  for (const args of [["bytes", program, "give_target", "--output", join(folder, "same")], ["bytes", program, "give_target", "--output", `${folder}/./program`], ["run", program, "--output", program], ["run", program, "--record", program], ["run", program, "--get", `/tmp/out=${program}`], ["run", program, "--read", `rsp:8=${program}`]]) {
     expect(await gander(...args)).toMatchObject({ code: 1, error: expect.stringContaining("is the program, and gander never changes it") });
   }
   expect(await Bun.file(program).bytes()).toEqual(await Bun.file(WRITES).bytes());
