@@ -1,0 +1,28 @@
+linux-user: make no core dump of QEMU when a signal ends the program
+
+A system can give each core dump to a program, also when their limit is 0. The one of WSL2 takes a second for each process, and the dump has the memory of QEMU, which nobody can use.
+
+
+diff --git a/linux-user/signal.c b/linux-user/signal.c
+index 431747103c70e58efcba830bf2dda00ddd6ab650..c9ad3128a68cef8551a53c05724882f69fa394f3 100644
+--- a/linux-user/signal.c
++++ b/linux-user/signal.c
+@@ -17,6 +17,7 @@
+  *  along with this program; if not, see <http://www.gnu.org/licenses/>.
+  */
+ #include "qemu/osdep.h"
++#include <sys/prctl.h>
+ #include "qemu/bitops.h"
+ #include "qemu/cutils.h"
+ #include "gdbstub/user.h"
+@@ -792,6 +793,10 @@ void die_with_signal(int host_sig)
+         .sa_handler = SIG_DFL,
+     };
+ 
++    /* No core dump of QEMU. A limit of 0 is not enough for a system that gives
++       them to a program, and the one of WSL2 takes a second. */
++    prctl(PR_SET_DUMPABLE, 0);
++
+     /*
+      * The proper exit code for dying from an uncaught signal is -<signal>.
+      * The kernel doesn't allow exit() or _exit() to pass a negative value.
