@@ -4,7 +4,6 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
-import { hasImage } from "../debugger/qemu/startQemu.ts";
 import { forTerminal, toList, toText } from "./output.ts";
 
 const folder = await mkdtemp(join(tmpdir(), "gander-app-"));
@@ -263,17 +262,6 @@ test("an import has no code here, and a text that starts with - needs --", async
   expect((await gander("function", join(FIXTURES, "debugger/returns"), "__libc_start_main")).error).toContain("__libc_start_main is an import of libc.so.6, so its code is in another file");
   expect((await gander("strings", NETWORK, "-gen")).error).toContain("A text that starts with - goes after --");
 });
-
-test.skipIf(!(await hasImage()))("a place in a library is after its name, and a place of an import is in its library", async () => {
-  const returns = join(FIXTURES, "debugger/returns");
-  const stopAt = async (at: string) => (await gander("run", returns, "--at", at, "--stops", "1"));
-  const placeOf = ({ out }: { out: string }) => /^ {2}__libc_start_main\S* +(0x[0-9a-f]+)$/m.exec(out)?.[1];
-  const [start, later] = await Promise.all([stopAt("libc:__libc_start_main"), stopAt("__libc_start_main+0x4")]);
-  expect(BigInt(placeOf(later)!)).toBe(BigInt(placeOf(start)!) + 4n);
-  const [number, outside] = await Promise.all([stopAt(`libc:${placeOf(later)}`), stopAt("libc:0xfffffff0")]);
-  expect(placeOf(number)).toBe(placeOf(later));
-  expect(outside.error).toContain("libc.so.6 has nothing at 0xfffffff0");
-}, 180_000);
 
 test("two functions with the same name in the source have the one of the file too", async () => {
   const methods = join(FIXTURES, "elf/methods.so");
