@@ -3,7 +3,7 @@ import { ConnectionEnded, numberOf, type Output, type QemuProgram, type StopReas
 import { type Address, address, endsSoon } from "../../shared/index.ts";
 import type { FindFile, ModuleFiles } from "../crash/core/moduleFiles.ts";
 import type { OpenImage } from "../openImage.ts";
-import { keyOf, type Location } from "../project/linkScope.ts";
+import type { Location } from "../project/linkScope.ts";
 import { Turns } from "../run/turns.ts";
 import { type CallQuestion, CallVariables, type VariableRow } from "../run/callVariables.ts";
 import { LiveValues, STACK_SIZE } from "../run/liveValues.ts";
@@ -22,6 +22,7 @@ import { MemoryStops } from "./memoryStops.ts";
 import { Process } from "./process.ts";
 import { type MemoryAnswer, type MemoryQuestion, readMemory } from "./readMemory.ts";
 import { takeSnapshot } from "./snapshot.ts";
+import type { StopPoints } from "./stopPoints.ts";
 import { stopText } from "./stopText.ts";
 import { type InSystem, inSystem } from "./waits.ts";
 import type { WantedStops } from "./wantedStops.ts";
@@ -38,8 +39,6 @@ export class DebugSession implements Run {
   private running: Promise<unknown> | null = null;
   /** Where the function of the active thread returns. null: nothing says it. */
   private caller: Address | null = null;
-  /** The breakpoints of libraries that are not in memory yet. */
-  private readonly waiting = new Map<string, Location>();
   readonly memoryStops: MemoryStops;
   private readonly live: LiveMemory;
   private readonly variablesOfCalls: CallVariables;
@@ -58,7 +57,7 @@ export class DebugSession implements Run {
   /** Its number in the system. */
   readonly number: number;
 
-  private constructor(private readonly open: OpenImage, readonly path: string, private readonly process: Process, private readonly store: LibraryStore, files: ModuleFiles) {
+  private constructor(private readonly open: OpenImage, readonly path: string, private readonly process: Process, private readonly store: LibraryStore, files: ModuleFiles, private readonly stops: StopPoints) {
     this.number = numberOf(process.stop.thread ?? "0");
     this.places = new ProcessPlaces(open, path, files, () => process.modules.list);
     this.memoryStops = new MemoryStops(open, path, process, this.places, (name) => this.getLibrary(name));
@@ -73,14 +72,17 @@ export class DebugSession implements Run {
     this.sharedRun = new SharedRun(this.places, process.target, () => process.regions());
   }
 
-  /** `path`: the one of the open file. `server`: `host:port`, a command that talks with gdbserver, or what QEMU has to run. `breakpoints`: those that the user already put. */
-  static async start(open: OpenImage, path: string, server: string | QemuProgram, breakpoints: readonly Location[], findFile: FindFile, store: LibraryStore, say: (text: string) => void = () => {}): Promise<{ run: DebugSession; view: RunView } | { problem: string }> {
+  /** `path`: the one of the open file. `server`: `host:port`, a command that talks with gdbserver, or what QEMU has to run. `stops`: what the user wants to stop at. */
+  static async start(open: OpenImage, path: string, server: string | QemuProgram, stops: StopPoints, findFile: FindFile, store: LibraryStore, say: (text: string) => void = () => {}): Promise<{ run: DebugSession; view: RunView } | { problem: string }> {
     try {
       const process = await Process.start(open, path, server, say);
       if ("problem" in process) return process;
-      const run = new DebugSession(open, path, process, store, filesOf(path, findFile, store));
-      for (const at of breakpoints) run.waiting.set(keyOf(at), at);
-      return { run, view: await run.describe() };
+      const run = new DebugSession(open, path, process, store, filesOf(path, findFile, store), stops);
+      const view = await run.describe(); // it finds the libraries
+      const problem = await stops.findInLibraries((name, library) => run.findFunction(name, library));
+      if (problem === null) await run.putStops();
+      else await run.stop();
+      return problem ?? { run, view };
     } catch (error) {
       if (!(error instanceof ConnectionEnded)) throw error;
       return { problem: "the connection ended before the program started" };
@@ -89,13 +91,13 @@ export class DebugSession implements Run {
 
   /** As `Process.onFork`. */
   onFork(listener: (made: Promise<DebugSession | null>) => void): void {
-    this.process.onFork((process) => listener(process.then((process) => {
+    this.process.onFork((process) => listener(process.then(async (process) => {
       if (process === null) return null;
-      const made = new DebugSession(this.open, this.path, process, this.store, this.places.files);
-      for (const [key, at] of this.waiting) made.waiting.set(key, at);
+      const made = new DebugSession(this.open, this.path, process, this.store, this.places.files, this.stops);
       made.memoryStops.take(this.memoryStops);
+      await made.putStops();
       return made;
-    })));
+    }).catch(whenEnded(null))));
   }
 
   async resume(how: Resume): Promise<RunView | { problem: string } | null> {
@@ -179,14 +181,9 @@ export class DebugSession implements Run {
   }
 
   async setBreakpoint(at: Location, isOn: boolean): Promise<boolean> {
+    this.stops.setPlace(at, isOn);
     const found = this.places.toProcess(at);
-    if (found !== null) {
-      await this.process.setBreakpoint(found, isOn);
-    } else if (isOn) {
-      this.waiting.set(keyOf(at), at);
-    } else {
-      this.waiting.delete(keyOf(at));
-    }
+    if (found !== null) await this.process.setBreakpoint(found, isOn);
     return found !== null;
   }
 
@@ -240,39 +237,33 @@ export class DebugSession implements Run {
     try {
       await go();
       while (await this.enterProgram() && isRun) await this.process.run();
-      return await this.describe();
+      const view = await this.describe();
+      if (!view.ended) await this.stops.putPlaces(this.process, this.places); // it can have new libraries
+      return view;
     } catch (error) {
       if (!(error instanceof ConnectionEnded)) throw error;
       return null;
     }
   }
 
-  /** After `exec`, the breakpoints wait until the process has their files again. false: it still has the same program. */
+  /** After `exec`, prepares the new program. false: the process still has the same one. */
   private async enterProgram(): Promise<boolean> {
     const { process } = this;
     const { reason } = process.stop;
     if (reason.kind !== "exec") return false;
     this.started.push(reason.path);
-    for (const at of process.breakpoints) {
-      const module = this.places.moduleAt(at);
-      const place = module && this.places.files.locate(module, at);
-      if (place) this.waiting.set(keyOf(place), place);
-    }
     await process.enter((await openFileIn(process.target, this.open, this.path)) ?? (await anyProgramIn(process.target, reason.path)));
     if (process.ended) return false;
     await process.modules.refresh();
-    await this.places.files.load(process.modules.list);
-    await this.putWaiting();
+    await this.putStops();
     await this.memoryStops.putAgain();
     return process.stop.reason.kind === "exec"; // a signal can stop it before
   }
 
-  /** Puts the breakpoints whose files are in memory now. */
-  private async putWaiting(): Promise<void> {
-    for (const [key, at] of this.waiting) if (this.places.toProcess(at) !== null) {
-      this.waiting.delete(key);
-      await this.setBreakpoint(at, true);
-    }
+  /** Gives the process what the user wants to stop at: when it starts, after `fork` and after `exec`. */
+  private async putStops(): Promise<void> {
+    await this.places.files.load(this.process.modules.list);
+    await this.stops.putPlaces(this.process, this.places);
   }
 
   private async describe(): Promise<RunView> {
@@ -284,7 +275,6 @@ export class DebugSession implements Run {
     this.live.stopped(memory);
     this.variablesOfCalls.stopped(states);
     this.sharedRun.calls = states;
-    await this.putWaiting();
     const [, second] = frames;
     this.caller = second ? address(second.pc!) : null;
     const calls = frames.map((frame) => this.places.callOf(frame));

@@ -74,7 +74,7 @@ test("each time that one of two threads gets to a place is one stop, also when t
 test("a place can be a function of a library, and an unknown one says where gander looked", async () => {
   const crash = await openProgram(CRASH);
   const values = join(CRASH, "../../elf/values.so"); // in the place of libc
-  const started = await DebugSession.start(crash, CRASH, serverCommand("qemu", join(folder, "library"), qemu("crash")), [], async () => values, new LibraryStore(folder));
+  const started = await DebugSession.start(crash, CRASH, serverCommand("qemu", join(folder, "library"), qemu("crash")), new StopPoints(), async () => values, new LibraryStore(folder));
   if ("problem" in started) throw new Error(started.problem);
   const { run } = started;
   expect(await run.findFunction("count", "libc")).toEqual({ path: values, address: 0x15f0n as Address });

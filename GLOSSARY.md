@@ -177,6 +177,11 @@ Something that runs and can be controlled: a process, a kernel, or an emulated
 program.
 _Avoid_: debuggee, inferior
 
+**Stop point**:
+What the user wants a program to stop at, as `--at` says it: a place, a write to memory, a bad use of the heap, or a
+system call. All the processes of a run have the same ones, and one can wait until its file is in memory.
+_Avoid_: breakpoint (an address where one process stops)
+
 **Address space**:
 The memory in which a live address has a meaning: one process, or the kernel.
 

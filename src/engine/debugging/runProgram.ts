@@ -3,7 +3,6 @@ import type { Heard, HeapUse, KnownBlock, Output, QemuProgram } from "../../debu
 import { type Address, hex } from "../../shared/index.ts";
 import type { FindFile } from "../crash/core/moduleFiles.ts";
 import type { OpenImage } from "../openImage.ts";
-import { keyOf, type Location } from "../project/linkScope.ts";
 import type { LiveValue, RunView } from "../run/run.ts";
 import type { Condition } from "./condition.ts";
 import { DebugSession } from "./debugSession.ts";
@@ -85,7 +84,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
     isLate = isAnswered = true;
     processes.interrupt();
   };
-  const started = await DebugSession.start(open, path, typeof server === "string" ? server : { ...server, onWait, onMet: (peer, how) => peerNotes.push(...peerNote(peer, how)), onHeard: ({ port }, all) => answers.push(...all.map((each) => ({ ...each, port }))) }, [], findFile, store, say);
+  const started = await DebugSession.start(open, path, typeof server === "string" ? server : { ...server, onWait, onMet: (peer, how) => peerNotes.push(...peerNote(peer, how)), onHeard: ({ port }, all) => answers.push(...all.map((each) => ({ ...each, port }))) }, limits.stopAt, findFile, store, say);
   if ("problem" in started) return started;
   const { run } = started;
   processes = new Processes(run, (process) => nextStop(open, process, findFile, limits));
@@ -98,25 +97,9 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   const timers: Timer[] = [];
   const missing = new Map<string, string>();
   let isCrashed = false;
-  const places = new Map<string, string>();
-  const badUses = new Set(limits.stopAt.of("badUse").map(({ how }) => how));
-  /** One text can have more than one place, such as the stubs of `wcslen` in a static program, and one of them is enough. */
-  const gotTo = (at: Location) => {
-    for (const [key, text] of places) if (text === places.get(keyOf(at))) missing.delete(key);
-  };
+  const { stopAt } = limits;
+  const badUses = new Set(stopAt.of("badUse").map(({ how }) => how));
   try {
-    const { stopAt } = limits;
-    for (const { text, at: inProgram, isInLibrary } of stopAt.of("place")) {
-      const [, library, name] = /^([^:]+):([^:].*)$/.exec(text) ?? [];
-      const found = isInLibrary ? await run.findFunction(name ?? text, library ?? null) : null;
-      // In the library, it also stops for the calls of other libraries. Without one place there, the calls of the program are what is left.
-      if (found !== null && "problem" in found && inProgram.length === 0) return found;
-      for (const at of found === null || "problem" in found ? inProgram : [found]) {
-        missing.set(keyOf(at), `get to ${text}`);
-        places.set(keyOf(at), text);
-        await run.setBreakpoint(at, true);
-      }
-    }
     for (const { text, at, size } of stopAt.of("write")) {
       if (!(await run.memoryStops.add({ name: text, at, size }))) return { problem: `this server cannot stop when something writes ${size} bytes at ${text}` };
       missing.set(writeKey(text), `write to ${text}`);
@@ -129,9 +112,9 @@ export async function runProgram(open: OpenImage, path: string, server: string |
     const calls = stopAt.of("call");
     if (!(await run.stopAt(calls.map(({ number }) => number), limits.condition))) return { problem: "this server cannot stop at system calls" };
     for (const { text, number } of calls) missing.set(callKey(number), `get to ${text}`);
-    const first = started.view.at && places.get(keyOf(started.view.at));
+    const first = started.view.at && stopAt.nameOf(started.view.at);
     if (first && await run.isWantedHere()) {
-      gotTo(started.view.at!);
+      stopAt.gotTo(started.view.at!);
       stops.push(numbered({ ...await describe(run, await withNames(run, started.view, findFile), limits), stopped: `it got to ${first}` }, run));
     }
     timers.push(setTimeout(() => { isLate = true; processes.interrupt(); }, limits.seconds * 1000));
@@ -145,9 +128,9 @@ export async function runProgram(open: OpenImage, path: string, server: string |
       const { process, stop: found } = next;
       if ("problem" in found) return found;
       const { view } = found;
-      if (view?.at) gotTo(view.at);
+      if (view?.at) stopAt.gotTo(view.at);
       if (view && found.stop.written) missing.delete(writeKey(found.stop.written.name));
-      if (found.view?.at && found.stop.written === null && process.reason.kind === "breakpoint") found.stop.stopped = `it got to ${places.get(keyOf(found.view.at)) ?? hex(found.view.at.address)}`;
+      if (found.view?.at && found.stop.written === null && process.reason.kind === "breakpoint") found.stop.stopped = `it got to ${stopAt.nameOf(found.view.at) ?? hex(found.view.at.address)}`;
       if (process.reason.kind === "badUse") missing.delete(badKey(process.reason.how));
       if (process.reason.kind === "signal" && MEMORY_SIGNALS.has(process.reason.signal)) isCrashed = true;
       if (process.reason.kind === "entersSystem") missing.delete(callKey(process.reason.call));
@@ -187,7 +170,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   const { skipped, unread, all } = processes;
   if (skipped > 0) last.notes.push(`--if left out ${skipped} stops at the places of --at${unread > 0 ? `. In ${unread} of them, the process does not have the memory that it reads` : ""}`);
   if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
-  else if (skipped === 0) for (const text of new Set(missing.values())) last.notes.push(`it did not ${text}`);
+  else if (skipped === 0) for (const text of [...stopAt.missed, ...missing.values()]) last.notes.push(`it did not ${text}`);
   if (skipped === 0 && isCrashed && badUses.size > 0 && [...badUses].every((use) => missing.has(badKey(use)))) last.notes.push(crashNote(badUses));
   last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));

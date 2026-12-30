@@ -16,7 +16,7 @@ import { whenEnded } from "./whenEnded.ts";
 
 /** A process of the open file. All its addresses are those that the process sees. */
 export class Process {
-  /** Where the user wants to stop. */
+  /** Where it stops, by what the user wants. */
   readonly breakpoints = new Set<Address>();
   private regionList: ProcessRegions | null = null;
   /** The end of `runTo`. */
@@ -77,18 +77,17 @@ export class Process {
     if (this.stop.reason.kind === "breakpoint") this.isBecause(reason);
   }
 
-  /** Gives each process that the program makes with `fork`, as soon as it is there. It waits until it is told to go on, with the breakpoints of this one at that moment, because this one can start another program at once. null: it ended before. */
+  /** Gives each process that the program makes with `fork`, as soon as it is there. It waits until it is told to go on, and has the modules of this one at that moment, because this one can start another program at once. null: it ended before. */
   onFork(listener: (made: Promise<Process | null>) => void): void {
-    this.connected.onFork = (connected) => listener(this.fork(connected, this.modules.list, [...this.breakpoints], this.watches.wanted).catch(whenEnded(null)));
+    this.connected.onFork = (connected) => listener(this.fork(connected, this.modules.list, this.watches.wanted).catch(whenEnded(null)));
   }
 
-  private async fork(connected: Connected, modules: ProcessModules["list"], breakpoints: readonly Address[], watches: Watches["wanted"]): Promise<Process> {
+  private async fork(connected: Connected, modules: ProcessModules["list"], watches: Watches["wanted"]): Promise<Process> {
     const target = await Target.connect(connected.channel);
     await target.ignoreSignals(NORMAL_SIGNALS);
     const made = new Process(target, new ProcessModules(target, modules), this.decoder, connected, false, target.start);
     made.wanted.condition = this.wanted.condition;
     await made.stopped(target.start);
-    for (const at of breakpoints) await made.setBreakpoint(at, true);
     await made.watches.take(watches);
     await made.stopAtCalls(this.systemCalls);
     return made;

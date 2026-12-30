@@ -1,6 +1,8 @@
 import type { HeapUse } from "../../debugger/index.ts";
 import { type Address, hex } from "../../shared/index.ts";
-import type { Location } from "../project/linkScope.ts";
+import { keyOf, type Location } from "../project/linkScope.ts";
+import type { ProcessPlaces } from "../run/processPlaces.ts";
+import type { Process } from "./process.ts";
 
 /** One thing that the user wants the program to stop at. `text`: what the user called it. */
 export type StopPoint = { text: string } & (
@@ -15,12 +17,65 @@ export type StopPoint = { text: string } & (
 
 export const placeAt = (at: Location, text = hex(at.address)): StopPoint => ({ kind: "place", text, at: [at], isInLibrary: false });
 
-/** All that the user wants the program to stop at. */
+const hasPlace = ({ at }: { at: readonly Location[] }, place: Location) => at.some((each) => keyOf(each) === keyOf(place));
+
+/** All that the user wants the program to stop at. All the processes of a run have the same ones, and each one only has the addresses. */
 export class StopPoints {
-  constructor(readonly all: readonly StopPoint[] = []) {}
+  /** Those that the program got to, in any of its processes. */
+  private readonly reached = new Set<StopPoint>();
+
+  constructor(public all: readonly StopPoint[] = []) {}
 
   /** Those of one kind. */
   of<Kind extends StopPoint["kind"]>(kind: Kind): (StopPoint & { kind: Kind })[] {
     return this.all.filter((point): point is StopPoint & { kind: Kind } => point.kind === kind);
+  }
+
+  /** The user adds a place while the program runs, or takes it away. */
+  setPlace(at: Location, isOn: boolean): void {
+    this.all = this.all.filter((point) => point.kind !== "place" || !hasPlace(point, at));
+    if (isOn) this.all = [...this.all, placeAt(at)];
+  }
+
+  /** Looks for the places that are in libraries, because only a process knows which ones there are. */
+  async findInLibraries(find: (name: string, library: string | null) => Promise<Location | { problem: string }>): Promise<{ problem: string } | null> {
+    for (const point of this.of("place")) if (point.isInLibrary) {
+      const [, library = null, name = point.text] = /^([^:]+):([^:].*)$/.exec(point.text) ?? [];
+      const found = await find(name, library);
+      // In the library, it also stops for the calls of other libraries. Without one place there, the calls of the program are what is left.
+      if (!("problem" in found)) point.at = [found];
+      else if (point.at.length === 0) return found;
+    }
+    return null;
+  }
+
+  /** Puts the places whose files are in the memory of the process. The others wait. */
+  async putPlaces(process: Process, places: ProcessPlaces): Promise<void> {
+    for (const at of this.of("place").flatMap(({ at }) => at)) {
+      const found = places.toProcess(at);
+      if (found !== null && !process.breakpoints.has(found)) await process.setBreakpoint(found, true);
+    }
+  }
+
+  /** What the user called a place. */
+  nameOf(at: Location): string | null {
+    return this.pointAt(at)?.text ?? null;
+  }
+
+  /** A process stopped there. */
+  gotTo(at: Location): void {
+    const point = this.pointAt(at);
+    if (point) this.reached.add(point);
+  }
+
+  /** What the program did not do, such as `get to parse`. */
+  get missed(): string[] {
+    const missed = this.of("place").filter((point) => !this.reached.has(point) && point.at.some((at) => this.pointAt(at) === point));
+    return missed.map(({ text }) => `get to ${text}`);
+  }
+
+  /** Two texts can be the same place, and the last one gives it its name. */
+  private pointAt(at: Location): StopPoint | undefined {
+    return this.of("place").findLast((point) => hasPlace(point, at));
   }
 }
