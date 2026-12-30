@@ -36,7 +36,7 @@ Some commands need more:
 |---|---|
 | `emulate` and `fuzz` | [Rust](https://rustup.rs), and `bun run build` once |
 | `run` and `--debug qemu` | Docker or Podman, and the first run downloads an image of about 9 MB. On Linux, [bubblewrap is enough](#run-without-docker), and a Mac with Apple silicon needs nothing |
-| `declare` and `include`, for types in C | [zig](https://ziglang.org) 0.17 in the `PATH` |
+| `declare` and `include`, for types in C | [zig](https://ziglang.org) 0.13 or newer in the `PATH` |
 
 ### Run without Docker
 

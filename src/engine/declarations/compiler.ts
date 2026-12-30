@@ -3,10 +3,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { OpenImage } from "../openImage.ts";
 import type { Platform } from "../../loaders/index.ts";
+import { installZig } from "../../shared/index.ts";
 import { hashOf } from "../storage/hash.ts";
 
 /** What `zig cc` has and a plain clang does not is the headers of libc for Linux. */
 const DEFAULT = "zig cc";
+/** The first ones that know `-std=gnu23`. */
+const OLDEST = "zig 0.13 or clang 18";
+const IS_TOO_OLD = "invalid value 'gnu23'";
 const FLAGS = ["-std=gnu23", "-D_GNU_SOURCE", "-w", "-fno-color-diagnostics", "-fno-caret-diagnostics", "-ferror-limit=0"];
 /** Where the types get their sizes: on Windows, and in the firmware that follows its convention, `long` has 4 bytes. The second name makes clang write an ELF file for Windows, because gander reads DWARF only there. */
 const targetFlags = (convention: Platform["convention"]) => (convention === "windows" ? ["-target", "x86_64-windows-gnu", "-Xclang", "-triple", "-Xclang", "x86_64-unknown-windows-gnu-elf", "-gdwarf"] : ["-target", "x86_64-linux-gnu"]);
@@ -97,12 +101,13 @@ async function inFolder<T>(source: string, work: (folder: string) => Promise<T>)
   }
 }
 
-/** `errors`: empty when it ended well. `problem`: there is no compiler. */
+/** `errors`: empty when it ended well. `problem`: there is no compiler, or it is too old. */
 async function run(folder: string, flags: readonly string[]): Promise<{ output: string; errors: string } | { problem: string }> {
   const [program, ...first] = (process.env.GANDER_CC ?? DEFAULT).split(" ");
-  if (!Bun.which(program!)) return { problem: `gander reads C with a compiler, and there is no ${program}. Install zig from https://ziglang.org/download, or put another clang in GANDER_CC` };
+  if (!Bun.which(program!)) return { problem: `gander reads C with a compiler, and there is no ${program}. It needs ${OLDEST}, or a newer one. Install zig with: ${installZig()}\nOr put another clang in GANDER_CC` };
   const running = Bun.spawn([program!, ...first, ...FLAGS, ...flags], { cwd: folder, stdout: "pipe", stderr: "pipe" });
   const [output, text] = await Promise.all([new Response(running.stdout).text(), new Response(running.stderr).text()]);
   if ((await running.exited) === 0) return { output, errors: "" };
+  if (text.includes(IS_TOO_OLD)) return { problem: `${program} is too old: gander needs ${OLDEST}, or a newer one. Install zig with: ${installZig()}` };
   return { output, errors: text.split("\n").filter((line) => line.includes("error:")).join("\n") || text.trim() || `${program} failed` };
 }

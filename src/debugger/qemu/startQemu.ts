@@ -2,6 +2,7 @@ import { realpathSync, rmSync } from "node:fs";
 import { chmod, constants, copyFile, lchown, mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { installContainers } from "../../shared/index.ts";
 import { type Connected, runCommand } from "../connect.ts";
 import { callerOfSudo, findBubblewrap, GUIDE, inBubblewrap, type Isolated, MAX_PROCESSES, type Unpacked, type User, userOf } from "./bubblewrap.ts";
 import { findMachine, inMachine, type Machine } from "./machine.ts";
@@ -113,10 +114,15 @@ async function findRunner(user: User, capabilities: readonly string[], say: (tex
   const own = await findOwn(user, capabilities);
   if (!("problem" in own)) return own;
   const container = Bun.which("docker") ?? Bun.which("podman");
-  if (container === null) return { problem: `to run a program, gander needs Docker or Podman, or ${own.name}, but ${own.problem}` };
+  if (container === null) return nothingRuns(own);
   const image = await prepareImage(container, say);
   return typeof image === "string" ? { container, image } : { problem: `${image.problem}. gander can also use ${own.name}, but ${own.problem}` };
 }
+
+/** `own`: what this system could use without Docker, and why it does not work. */
+export const nothingRuns = (own: { name: string; problem: string }) => ({
+  problem: `to run a program, gander needs Docker or Podman, and none is installed. Install one with: ${installContainers()}\ngander can also use ${own.name}, but ${own.problem}`,
+});
 
 /** What this system has to run programs without Docker, or why it does not work. */
 async function findOwn(user: User, capabilities: readonly string[]): Promise<Unpacked | Machine | { name: string; problem: string }> {

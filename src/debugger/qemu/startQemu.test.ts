@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, realpath, rm, stat, symlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyGiven, findImage, imageName, mount, placeInside, prepareImage } from "./startQemu.ts";
+import { copyGiven, findImage, imageName, mount, nothingRuns, placeInside, prepareImage } from "./startQemu.ts";
 
 const folder = await realpath(await mkdtemp(join(tmpdir(), "gander-")));
 afterAll(() => rm(folder, { recursive: true }));
@@ -78,4 +78,10 @@ test("the image is downloaded, and built only when nobody published it", async (
   };
   expect(await prepare("published", "exit 0")).toEqual(["image", "pull"]);
   expect(await prepare("changed", "exit 1")).toEqual(["image", "pull", "build"]);
+});
+
+test("without Docker, the error says how to install it, and why the other way does not work", () => {
+  const { problem } = nothingRuns({ name: "bubblewrap", problem: "it is not installed" });
+  expect(problem).toMatch(/needs Docker or Podman, and none is installed\. Install one with: \S+/);
+  expect(problem).toEndWith("gander can also use bubblewrap, but it is not installed");
 });

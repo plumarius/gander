@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Address, address } from "../../shared/index.ts";
@@ -38,6 +38,23 @@ test("a type comes after the ones that it needs whole, and a pointer needs none"
   const names = writeSource({ types, prototypes: new Map() }).matchAll(/#line 1 "(.*)"/g);
   expect(Array.from(names, ([, name]) => name)).toEqual(["struct b", "list_t", "struct a", "struct c"]);
 });
+
+test("without a compiler, or with an old one, the error says which one it needs and how to install it", async () => {
+  const image = await open("compiler");
+  const old = join(folder, "old-clang");
+  await Bun.write(old, "#!/bin/sh\necho \"error: invalid value 'gnu23' in '-std=gnu23'\" >&2\nexit 1\n");
+  await chmod(old, 0o755);
+  try {
+    for (const [compiler, problem] of [["no-such-compiler", "there is no no-such-compiler"], [old, "old-clang is too old"]] as const) {
+      process.env.GANDER_CC = compiler;
+      const said = problemOf(await declare(image, CONN, null, USER));
+      expect(said).toContain(problem);
+      expect(said).toContain("zig 0.13 or clang 18, or a newer one. Install zig with: ");
+    }
+  } finally {
+    delete process.env.GANDER_CC;
+  }
+}, 180_000);
 
 // Without the compiler, there is nothing to test.
 describe.skipIf(!Bun.which("zig"))("with a compiler", () => {

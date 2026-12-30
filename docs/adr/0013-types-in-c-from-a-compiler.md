@@ -13,6 +13,7 @@ gander declare ./a.out 0x401a20 "int parse(struct conn *c)"
 
 - **`zig cc` is the default**, because it brings the headers of libc for Linux on any system. `GANDER_CC` names another
   clang. It must be a clang, because its syntax tree says where each declaration of a text starts and ends.
+  It needs zig 0.13 or clang 18, which are the first ones with `-std=gnu23`. gander does not download zig. When it is missing or too old, the error has the command that installs it.
 - **The text in C is what the user wrote, and it stays.** The object file is kept next to it, in the file of the user
   ([ADR 0007](0007-user-edits-apart-from-analysis.md)). Only a new declaration needs the compiler, so a computer without
   it still shows the declared types.

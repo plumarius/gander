@@ -1,6 +1,7 @@
 import { readdir, readlink, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { dirname, join } from "node:path";
+import { installOnLinux } from "../../shared/index.ts";
 import type { Inside } from "./startQemu.ts";
 
 /** The files of the image, for Linux without Docker. `tools/qemu/unpack.sh` makes this folder, and a package of gander for Linux has it. */
@@ -52,7 +53,7 @@ export async function findBubblewrap(image: string, user: User, capabilities: re
   if (!(await name.exists())) return { problem: `there is no ${folder}. On a computer with Docker, tools/qemu/unpack.sh makes it` };
   if ((await name.text()).trim() !== image) return { problem: `${folder} is from another version of gander` };
   if (user.id === 0 && process.getuid!() !== 0) return { problem: "a program with --root needs gander as root there" };
-  if (!Bun.which("bwrap")) return { problem: "it is not installed. Install it with: sudo apt install bubblewrap" };
+  if (!Bun.which("bwrap")) return { problem: `it is not installed. Install it with: ${installOnLinux("bubblewrap")}` };
   // Many systems do not let every user isolate a program, or only with less, and only a try says it.
   let said = "";
   for (const hasAllPorts of [true, false]) {

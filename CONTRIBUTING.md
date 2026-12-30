@@ -44,7 +44,7 @@ counts them as `skip`:
 | Tests | What they need |
 |---|---|
 | The emulator and the fuzzer | `bun run build` |
-| Types written in C | [zig](https://ziglang.org) 0.17 in the `PATH` |
+| Types written in C | [zig](https://ziglang.org) 0.13 or newer in the `PATH` |
 | Programs in QEMU | Docker, and the image that `bun run start run ./a.out` builds the first time. Or [without Docker](README.md#run-without-docker), on Linux and on a Mac with Apple silicon |
 
 `bun run lint` finds likely mistakes with [Biome](https://biomejs.dev). It does not
