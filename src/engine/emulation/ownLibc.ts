@@ -20,6 +20,8 @@ export const FUNCTIONS_NAME = "gander_functions";
 export const ASKED_NAME = "gander_asked";
 /** What a function of the libc calls when gander does not know its answer. */
 export const UNKNOWN_NAME = "gander_unknown";
+/** The last instruction of `longjmp`. */
+export const JUMP_NAME = "gander_jump";
 
 /** In the one for programs of glibc, `glibc_rand` is what they get as `rand`. */
 const OF_GLIBC = /^glibc_/;

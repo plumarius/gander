@@ -1,10 +1,11 @@
 import type { Import } from "../../loaders/index.ts";
 import { address } from "../../shared/index.ts";
 import { readInteger } from "../run/integers.ts";
-import type { Emulation, EmulationStop } from "./emulation.ts";
+import type { Emulation } from "./emulation.ts";
 import { askedIndex, LIBC } from "./layout.ts";
 import { ASKED_NAME, loadLibc, UNKNOWN_NAME } from "./ownLibc.ts";
 import { readText } from "./programText.ts";
+import type { EmulationStop } from "./stop.ts";
 
 const MAX_NAME = 200;
 

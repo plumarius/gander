@@ -37,7 +37,8 @@ __attribute__((naked)) FUNCTION(int, __intrinsic_setjmp)(void *buffer, void *fra
 }
 ALSO(_setjmp, __intrinsic_setjmp) ALSO(setjmp, __intrinsic_setjmp) ALSO(_setjmpex, __intrinsic_setjmp) ALSO(__intrinsic_setjmpex, __intrinsic_setjmp)
 
-/* `setjmp` returns again, with `value`, or with 1 when it is 0. A buffer of zeros is one that no `setjmp` filled, so the program stops at its call. */
+/* `setjmp` returns again, with `value`, or with 1 when it is 0. A buffer of zeros is one that no `setjmp` filled, so the program stops at its call.
+ * gander finds the last instruction by its name, to stop after a jump. */
 __attribute__((naked)) FUNCTION(void, longjmp)(void *buffer, int value) {
 	__asm__(
 		"cmpq $0, " PLACE "\n"
@@ -52,5 +53,6 @@ __attribute__((naked)) FUNCTION(void, longjmp)(void *buffer, int value) {
 		"cmp $1, %eax\n"
 		"adc $0, %eax\n" // only 0 is below 1
 		"mov " STACK ", %rsp\n"
-		"jmp *" PLACE);
+		".globl windows_gander_jump\n .type windows_gander_jump, @function\n"
+		"windows_gander_jump: jmp *" PLACE);
 }

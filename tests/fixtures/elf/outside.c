@@ -34,8 +34,8 @@ void copy(const char *text) { char bytes[8]; __strcpy_chk(bytes, text, sizeof by
 __attribute__((noinline)) int pid(void) { return getpid(); }
 int next_pid(void) { return pid() + 1; }
 
-static jmp_buf before;
-__attribute__((noinline)) int first_letter(const char *text) { if (!*text) longjmp(before, 3); return *text; }
-int first_letter_or_error(const char *text) { int error = setjmp(before); return error ? -error : first_letter(text); }
+static sigjmp_buf before;
+__attribute__((noinline)) int first_letter(const char *text) { if (!*text) siglongjmp(before, 3); return *text; }
+int first_letter_or_error(const char *text) { int error = sigsetjmp(before, 1); return error ? -error : first_letter(text); }
 
 int main(void) { return hello("nobody", next_pid()); }

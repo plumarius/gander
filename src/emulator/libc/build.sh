@@ -30,8 +30,9 @@ grep -v VDSO_ arch/x86_64/syscall_arch.h >syscall_arch.h && mv syscall_arch.h ar
 # The program has only the files of the user, so the time zone is the one that a computer without /etc/localtime has.
 # And strftime prints any name that a time has for its zone, as glibc does.
 sed -e 's|s = "/etc/localtime"|s = __utc|' -e '/if (p != __utc/{N;s/.*/	if (!p)/;}' -e "s/^	if (!\*s) s = __utc;/	if (!*s || !strcmp(s, \":UTC\")) s = __utc;/" src/time/__tz.c >tz.c && mv tz.c src/time/__tz.c
-# With a buffer that no setjmp filled, the program stops at its call to longjmp, and not at an address that is no code.
-sed 's/^longjmp:.*$/longjmp: cmpq $0,56(%rdi); jne 1f; call gander_unknown@PLT; 1:/' src/setjmp/x86_64/longjmp.s >longjmp.s && mv longjmp.s src/setjmp/x86_64/
+# With a buffer that no setjmp filled, the program stops at its call to longjmp, and not at an address that is no code. gander finds the last jump by its name, to stop after it.
+sed 's/^longjmp:.*$/longjmp: cmpq $0,56(%rdi); jne 1f; call gander_unknown@PLT; 1:/
+	s/^.*jmp \*56(%rdi).*$/.global gander_jump; .type gander_jump,@function; gander_jump: jmp *56(%rdi)/' src/setjmp/x86_64/longjmp.s >longjmp.s && mv longjmp.s src/setjmp/x86_64/
 [ -f config.mak ] || CC="zig cc -target x86_64-linux-musl" AR="zig ar" RANLIB="zig ranlib" ./configure --target=x86_64-linux-musl --disable-static --disable-wrapper >/dev/null
 
 # shellcheck disable=SC2016 # a variable of make

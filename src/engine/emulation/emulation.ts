@@ -11,25 +11,16 @@ import { EMPTY_REGISTERS, prepareCall, type SizePlace } from "./call.ts";
 import { type FailedConstructor, runConstructors } from "./constructors.ts";
 import type { EmulatedFile, ProgramFile } from "./emulatedFile.ts";
 import { placeHooks } from "./hooks.ts";
-import { HEAP, importIndex, isInLibc, RETURN, STACK, STACK_SIZE, STACK_TOP } from "./layout.ts";
+import { HEAP, importIndex, isInLibc, LIBC, RETURN, STACK, STACK_SIZE, STACK_TOP } from "./layout.ts";
 import { type GivenMemory, placeMemory, placeOf } from "./givenMemory.ts";
 import { type GivenSystem, giveSystem } from "./givenSystem.ts";
 import { addGoroutine, loadProgram } from "./loadProgram.ts";
 import { placesOf } from "./linker.ts";
 import { findUnknown } from "./unknownFunction.ts";
-import { loadLibc } from "./ownLibc.ts";
+import { JUMP_NAME, loadLibc } from "./ownLibc.ts";
 import { placeFiles } from "./placeFiles.ts";
 import type { Setting } from "./setting.ts";
-
-/** Why an emulated function does not run now. */
-export type EmulationStop =
-  | { kind: "returned" }
-  /** An exception goes out of the function, to the code that called it. */
-  | { kind: "threw" }
-  /** It needs something from another library, which is not here. */
-  | { kind: "import"; import: Import; how: "call" | "data"; by?: string }
-  /** `by`: the function of libc that the program called, and that did it. */
-  | (StopReason & { by?: string });
+import type { EmulationStop } from "./stop.ts";
 
 export interface EmulationOptions extends GivenSystem {
   settings?: readonly Setting[];
@@ -70,6 +61,8 @@ export class Emulation {
     readonly sizes: readonly SizePlace[],
     /** The functions of the files that do not run, because the emulator does something else there. */
     readonly replaced: ReadonlyMap<Address, Import>,
+    /** The last instruction of `longjmp`, when the stack is already the one of `setjmp`. */
+    private readonly jump: Address,
   ) {}
 
   /** Gets a function ready to run its first instruction. For one that chooses, such as `strlen` in a static program, that is the first one of the chosen function. */
@@ -103,7 +96,7 @@ export class Emulation {
     if (threadStart !== null) await emulator.setThreadStart(threadStart);
     await giveSystem(target, system);
     const replaced = await placeHooks(open, target, { start: own.chosen.get(start) ?? start, files, imports, libc, results });
-    const emulation = new Emulation(target, own, files, memory, imports, call.sizes, replaced);
+    const emulation = new Emulation(target, own, files, memory, imports, call.sizes, replaced, address(LIBC + libc.functions.get(JUMP_NAME)!));
     if (convention.language !== "Go") emulation.failedConstructors = await runConstructors(open, emulation, start);
 
     for (const { at, bytes } of memory) {
@@ -201,16 +194,24 @@ export class Emulation {
     await this.runTo(caller, (await this.place()).stack + 1n); // the same function can also return there from a call inside this one
   }
 
-  /** Runs until an address of the file. `stack`: a call to the same function from inside has a lower one, and does not count. */
+  /** Runs until an address of the file. `stack`: a call to the same function from inside has a lower one, and does not count. A `longjmp` to above it never gets to the address, so it stops where that goes. */
   async runTo(to: Address, stack = 0n): Promise<void> {
     const isNew = !this.breakpoints.has(to);
     if (isNew) await this.setBreakpoint(to, true);
+    if (stack > 0n) await this.target.setBreakpoint(this.jump, true);
     for (;;) {
       await this.run(Infinity);
       if (this.stop.kind !== "breakpoint") break;
       const place = await this.place();
+      if (place.next === this.jump) {
+        if (place.stack < stack) continue;
+        const goesOn = async () => this.stop.kind === "step" && isInLibc((await this.place()).next); // `sigsetjmp` still does something
+        do await this.record(this.target.step()); while (await goesOn());
+        break;
+      }
       if (place.at !== to || place.stack >= stack) break;
     }
+    if (stack > 0n) await this.target.setBreakpoint(this.jump, false);
     if (isNew) await this.setBreakpoint(to, false);
   }
 
@@ -223,7 +224,12 @@ export class Emulation {
   /** Goes back one instruction, or one call to a function of libc. */
   async stepBack(): Promise<void> {
     await this.record(this.target.stepBack());
-    for (let call = await this.runningCall(); call; call = await this.runningCall()) await this.goBackTo(call.steps - 1);
+    for (;;) {
+      const call = await this.runningCall();
+      if (call) await this.goBackTo(call.steps - 1);
+      else if (isInLibc((await this.place()).next)) await this.record(this.target.stepBack()); // at the end of `longjmp`, the stack is not the one of its call
+      else break;
+    }
   }
 
   /** Goes back to where the function was after so many instructions. */
@@ -255,10 +261,11 @@ export class Emulation {
     return (await this.runningCall())?.registers ?? this.target.registers();
   }
 
-  /** The next instruction, in the file. null: it is not in the image. */
-  private async place(): Promise<{ at: Address | null; stack: bigint }> {
+  /** `next`: the next instruction. `at`: the same, in the file. null: it is not in the image. */
+  private async place(): Promise<{ next: bigint; at: Address | null; stack: bigint }> {
     const registers = await this.target.registers();
-    return { at: this.toImage(registerValue(registers, "rip")), stack: registerValue(registers, "rsp") };
+    const next = registerValue(registers, "rip");
+    return { next, at: this.toImage(next), stack: registerValue(registers, "rsp") };
   }
 
   /** What does not run its own code at an address, as an import. */

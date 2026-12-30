@@ -59,7 +59,23 @@ emulatorTest("a function of libc that stops says who called it", async () => {
 
 emulatorTest("longjmp goes back to setjmp, and without one the function stops at its call", async () => {
   expect(await emulate("first_letter_or_error", ["text:"])).toMatchObject({ stopped: "it returned", result: "-3" });
-  expect(await emulate("first_letter", ["text:"])).toMatchObject({ stopped: "it calls the import longjmp", where: expect.stringMatching(/^first_letter\+/) });
+  expect(await emulate("first_letter", ["text:"])).toMatchObject({ stopped: "it calls the import siglongjmp", where: expect.stringMatching(/^first_letter\+/) });
+});
+
+emulatorTest("a step over longjmp, or over a function that leaves with it, stops where setjmp returns again", async () => {
+  for (const step of ["step", "stepOver"] as const) {
+    const emulation = await start("first_letter_or_error", ["text:"]);
+    const seen: string[] = [];
+    while (emulation.stop.kind !== "returned") {
+      const registers = await emulation.registers();
+      seen.push(`${registers.get("rip")!.toHex()} ${registers.get("rax")!.toHex()}`);
+      expect(await emulation.runningCall()).toBeNull();
+      await emulation[step]();
+    }
+    const twice = Map.groupBy(seen, (each) => each.split(" ")[0]).values().find((same) => same.length === 2);
+    expect(twice?.map((each) => each.split(" ")[1])).toEqual(["0000000000000000", "0300000000000000"]); // what sigsetjmp gives
+    emulation.target.close();
+  }
 });
 
 emulatorTest("a system call stops the function, unless the user gives its result", async () => {

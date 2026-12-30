@@ -206,3 +206,24 @@ emulatorTest("the fuzzer sees what the start prepared, and also says when it fai
   expect(await find(ready)).toEqual({ stops: ["it writes 0x10, and it cannot"], constructors: [] });
   expect(await find(unfinished)).toEqual({ stops: [], constructors: UNFINISHED });
 });
+
+emulatorTest("a step over longjmp stops where setjmp returns again, and goes back", async () => {
+  const jumps = await read(join(FIXTURES, "jumps.dll"));
+  const emulation = await Emulation.start(jumps, jumps.names.find("jump")[0]!, [{ kind: "integer", value: 7n }]);
+  if ("problem" in emulation) throw new Error(emulation.problem);
+  const see = async () => {
+    const registers = await emulation.registers();
+    return `${registers.get("rip")!.toHex()} ${registers.get("rax")!.toHex()}`;
+  };
+  const seen: string[] = [];
+  while (emulation.stop.kind !== "returned") {
+    seen.push(await see());
+    await emulation.step();
+  }
+  expect(seen).toContainEqual(expect.stringMatching(/ 0700000000000000$/));
+  while (seen.length > 0) {
+    await emulation.stepBack();
+    expect(await see()).toBe(seen.pop()!);
+  }
+  emulation.target.close();
+});

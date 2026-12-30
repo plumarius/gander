@@ -1,7 +1,8 @@
 import type { FuzzPlace, RecordedBlock } from "../../debugger/index.ts";
 import type { Address } from "../../shared/index.ts";
 import { type Argument, type FuzzArgument, withZero } from "../emulation/argument.ts";
-import { Emulation, type EmulationStop } from "../emulation/emulation.ts";
+import { Emulation } from "../emulation/emulation.ts";
+import type { EmulationStop } from "../emulation/stop.ts";
 import { describeEmulation } from "../emulation/report.ts";
 import type { OpenImage } from "../openImage.ts";
 import { findRan, Ran } from "../recording/ran.ts";
