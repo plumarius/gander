@@ -20,15 +20,19 @@ export class Watches {
   private readonly watched = new Map<string, Watched & { bytes: Uint8Array | null }>();
   /** The threads that did not do their write yet. QEMU stops before the instruction, and a processor after it. */
   private readonly pending = new Set<string | null>();
-  // biome-ignore lint/correctness/noUnusedPrivateClassMembers: `take` reads it, from another object
   private heap: { code: HeapCode; uses: ReadonlySet<HeapUse> } | null = null;
   private last: (Watched & { before: Uint8Array | null; call: number | null }) | null = null;
 
   constructor(private readonly target: Target) {}
 
+  /** All that the user wants now. It stays the same after `clear`. */
+  get wanted() {
+    return { watched: [...this.watched.values()], heap: this.heap };
+  }
+
   /** Those of a process that made this one with `fork`. */
-  async take({ watched, heap }: Watches): Promise<void> {
-    for (const each of watched.values()) await this.add(each);
+  async take({ watched, heap }: Watches["wanted"]): Promise<void> {
+    for (const each of watched) await this.add(each);
     if (heap) await this.addHeap(heap.code, heap.uses);
   }
 

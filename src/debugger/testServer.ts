@@ -14,6 +14,7 @@ export const FORKS = join(FIXTURES, "forks");
 export const SERVICE = join(FIXTURES, "service");
 /** It starts itself again with `exec`, in many ways. It has debug information. */
 export const STARTER = join(FIXTURES, "starter");
+export const LEAVES = join(FIXTURES, "leaves");
 /** It writes to its variables in many ways. It has debug information. */
 export const WRITES = join(FIXTURES, "writes");
 /** It writes to the heap in good and bad ways. It has debug information. */

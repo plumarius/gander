@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hasImage } from "../../debugger/qemu/startQemu.ts";
-import { FORKS, SERVICE, STARTER } from "../../debugger/testServer.ts";
+import { FORKS, LEAVES, SERVICE, STARTER } from "../../debugger/testServer.ts";
 import { readCode } from "../listing/readCode.ts";
 import { afterPrologue } from "./afterPrologue.ts";
 import { type Condition, parseCondition } from "./condition.ts";
@@ -80,6 +80,16 @@ test.skipIf(!hasQemu)("the places to stop wait until the program is there again 
   const libraries = await run("c", 9, 20, STARTER, "libc:write");
   expect(libraries.map(({ process, stopped }) => [process, stopped])).toEqual([[0, "it got to libc:write"], [1, "it got to libc:write"], [1, "it ended with 0"]]);
   expect(hidden!.stops).toEqual(["number = 2", "it ended with 7"]); // only the memory has the file
+}, 180_000);
+
+test.skipIf(!hasQemu)("a process keeps the places to stop when the one that made it starts another program at once", async () => {
+  const open = await openProgram(LEAVES);
+  const [work, counter] = ["work", "counter"].map((name) => open.names.find(name)[0]!);
+  const limits = { places: [{ text: "work", address: work! }], writes: [{ name: "counter", at: { path: LEAVES, address: counter! }, size: 8 }], badUses: new Set(["write"] as const), condition: null, reads: [], stops: 9, seconds: 20 };
+  const stops = await runProgram(open, LEAVES, await qemuProgram(open.image, LEAVES, [], { words: "1" }), async () => null, new LibraryStore(folder), limits, () => {});
+  if ("problem" in stops) throw new Error(stops.problem);
+  expect(stops.map(({ stopped }) => stopped.replace(/ at 0x\w+/, ""))).toEqual(["it got to work", "it writes counter", "it writes 1 byte, right after the 24 bytes that malloc gave", "it ended with 7"]);
+  expect(stops.at(-1)!.notes).toEqual([expect.stringMatching(/^it started .*leaves$/)]);
 }, 180_000);
 
 test.skipIf(!hasQemu)("exec keeps what a system keeps, and fails as in a system", async () => {
