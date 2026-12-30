@@ -23,7 +23,8 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
   `DllMain`. At first it did not run, because we thought that the start of the C library needs too much of the system. That is still so with a C library inside the DLL: 1 of 18 worked. With one outside
   (`/MD`, and the `msvcrt.dll` of MinGW), most of the start is in functions that we can do, such as `_initterm`, and they are 12. The entry then gave 1 in 32 of 37 DLLs of other people. It did in only
   2 of 53 DLLs of Windows itself: the others stop at a function of the system, most often `GetModuleHandleW`.
-  Then we ran the entry of 778 libraries of PyPI and MSYS2: 540 gave 1, 106 stop at `VirtualQuery` and 70 at `rand_s`. `bun tools/corpus/main.ts starts` checks 94 of them.
+  Then we ran the entry of 778 libraries of PyPI and MSYS2. 540 gave 1, and 70 stopped at `rand_s`, so we added it: now 607 do. 106 stop at `VirtualQuery`.
+  `bun tools/corpus/main.ts starts` checks 94 of them.
 - When the entry stops or gives 0, gander takes back all that it did, and `constructors` says why, such as `it calls the import GetModuleHandleW`. Zeros in all the variables are easier to understand than half
   of a start. Windows ends the program there, but many functions work without the start. `--returns GetModuleHandleW=0` also applies to the start, so the user can take it further.
 - The entry of an .exe does not run. It goes to `main`, which does not come back to the function that the user wants. So the constructors of C++ of an .exe still do not run.

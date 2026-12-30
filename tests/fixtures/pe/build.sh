@@ -46,7 +46,7 @@ cd "$made"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:"$from/emulate.dll" /implib:emulate.lib emulate.obj crt.lib system.lib things.lib shim.lib
 # The same code with an entry that returns 1, one that returns 0, one that calls a function that nobody has, and one that needs the first DLL.
 cd "$from"
-printf 'LIBRARY ucrtbase.dll\nEXPORTS\n _initterm\n _initterm_e\n _initialize_onexit_table\n _configure_narrow_argv\n _initialize_narrow_environment\n' > "$made/crt.def"
+printf 'LIBRARY ucrtbase.dll\nEXPORTS\n _initterm\n _initterm_e\n _initialize_onexit_table\n _configure_narrow_argv\n _initialize_narrow_environment\n rand_s\n' > "$made/crt.def"
 printf 'LIBRARY msvcrt.dll\nEXPORTS\n _lock\n _unlock\n __dllonexit\n' > "$made/old.def"
 printf 'LIBRARY KERNEL32.dll\nEXPORTS\n DisableThreadLibraryCalls\n InitializeSListHead\n IsProcessorFeaturePresent\n RtlAddFunctionTable\n' > "$made/system.def"
 printf 'LIBRARY start.dll\nEXPORTS\n by_other == by_constructor\n' > "$made/other.def"

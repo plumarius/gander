@@ -10,6 +10,7 @@ IMPORT int _initterm_e(checked_starter *at, checked_starter *end);
 IMPORT int _initialize_onexit_table(void **table);
 IMPORT int _configure_narrow_argv(int mode);
 IMPORT int _initialize_narrow_environment();
+IMPORT int rand_s(unsigned *to);
 IMPORT void _lock(int number);
 IMPORT void _unlock(int number);
 IMPORT starter __dllonexit(starter function, starter **start, starter **end);
@@ -61,6 +62,12 @@ EXPORT word features() {
   word all = 0;
   for (unsigned i = 0; i < 64; i++) all |= (word)(IsProcessorFeaturePresent(i) != 0) << i;
   return all;
+}
+/* 22 is EINVAL. */
+EXPORT word two_numbers() {
+  unsigned one = 0, other = 0;
+  if (rand_s(0) != 22 || rand_s(&one) || rand_s(&other) || one == other) return 0;
+  return (word)one << 32 | other;
 }
 /* It only writes there when the constructor ran. */
 EXPORT int find_key(const char *text, word size) {

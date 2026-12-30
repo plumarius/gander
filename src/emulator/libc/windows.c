@@ -362,6 +362,11 @@ FUNCTION(int, rand)(void) {
 	random_state = random_state * 214013 + 2531011;
 	return random_state >> 16 & 0x7fff;
 }
+/* The one of Windows gives other numbers each time. Here they are the same in each run, and `srand` does not change them. */
+FUNCTION(int, rand_s)(unsigned *to) {
+	static unsigned state = 1;
+	return to ? (*to = state = state * 1664525 + 1013904223), 0 : BAD_ARGUMENT;
+}
 
 #define OF_NUMBER(name) FUNCTION(double, name)(double x) { return name(x); } FUNCTION(float, name##f)(float x) { return name##f(x); }
 #define OF_NUMBERS(name) FUNCTION(double, name)(double x, double y) { return name(x, y); } FUNCTION(float, name##f)(float x, float y) { return name##f(x, y); }

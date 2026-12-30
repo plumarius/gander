@@ -142,6 +142,12 @@ emulatorTest("an argument that the user did not give is zero, whatever the start
   expect(await emulate("find_key", [], {}, ready)).toEqual({ ...RETURNED, result: "0x0" });
 });
 
+emulatorTest("rand_s gives other numbers each time, and the same ones in each run", async () => {
+  const [first, second] = [await emulate("two_numbers", [], {}, ready), await emulate("two_numbers", [], {}, ready)];
+  expect(first).toEqual(second);
+  expect(first.result).not.toBe("0x0");
+});
+
 emulatorTest("a DLL whose DllMain gives 0 is as if it never ran, and the answer says so", async () => {
   expect(await emulate("by_constructor", [], {}, refused)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
   expect(await emulate("by_main", [], {}, refused)).toEqual({ ...RETURNED, result: "0x0", constructors: REFUSED });
