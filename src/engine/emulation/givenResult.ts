@@ -10,13 +10,14 @@ import { functionsGiven, functionsNamed } from "./hooks.ts";
 export function parseResult(open: OpenImage, text: string, files: readonly ProgramFile[] = []): { name: string; value: bigint } | { problem: string } {
   const [, name, value] = /^([^=]+)=(-?\d+|0x[0-9a-f]+)$/i.exec(text) ?? [];
   if (name === undefined) return { problem: `${text} is not a result. It can be getpid=5` };
-  const all = [open, ...files.map((file) => file.open)].flatMap(({ image }) => image.imports).filter((entry) => entry.name === name || entry.sourceName === name);
+  const images = [open, ...files.map((file) => file.open)].map(({ image }) => image);
+  const all = images.flatMap(({ imports }) => imports).filter((entry) => entry.name === name || entry.sourceName === name);
   const imports = [...new Map(all.map((entry) => [entry.name, entry])).values()];
   const functions = [...functionsNamed(open, [name]).keys()];
   if (imports.length > 1) return { problem: `${name} can be ${imports.map((entry) => entry.name).join(", ")}` };
   if (functions.length > 1) return { problem: `${name} can be ${functions.map(hex).join(", ")}` };
   if (imports[0]?.kind === "data") return { problem: `${name} is data and not a function, so it gives nothing back` };
-  const isKnown = imports.length + functions.length > 0 || looksForFunctions([open, ...files.map((file) => file.open)].map(({ image }) => image));
+  const isKnown = imports.length + functions.length > 0 || looksForFunctions(images);
   if (!isKnown && !files.some((file) => functionsGiven(file.open, new Set([name])).length > 0) && (open.image.platform.system === "windows" || systemCallNumber(name) === null)) return { problem: `there is no function or system call ${name}. ${nearNames(open.names, name)}` };
   return { name: imports[0]?.name ?? name, value: BigInt(value!) };
 }

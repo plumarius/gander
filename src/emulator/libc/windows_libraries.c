@@ -22,7 +22,7 @@ char *gander_image_with(const void *at) {
 	}
 	return 0;
 }
-static struct file *file_at(const void *start) {
+struct file *gander_file_at(const void *start) {
 	for (size_t i = 0; i < gander_files.count; i++) if (gander_files.all[i].start == start) return &gander_files.all[i];
 	return 0;
 }
@@ -101,7 +101,7 @@ static void *exported(char *image, const char *name, uint32_t number) {
 	return point[1] == '#' ? exported(file->start, 0, atoi(point + 2)) : exported(file->start, point + 1, 0);
 }
 FUNCTION(void *, GetProcAddress)(void *library, const char *name) {
-	struct file *file = file_at(library ? library : gander_files.all->start);
+	struct file *file = gander_file_at(library ? library : gander_files.all->start);
 	uint32_t number = (uintptr_t)name >> 16 ? 0 : (uintptr_t)name;
 	if (!file) return failed(NO_MODULE);
 	if (file->state == IS_HERE) return exported(file->start, number ? 0 : name, number);

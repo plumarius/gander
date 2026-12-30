@@ -9,11 +9,6 @@
 
 #define FOLDER "C:\\"
 #define PROGRAM FOLDER "program.exe"
-static const wide *widen(const char *text, wide *to) {
-	int i = 0;
-	do to[i] = text[i]; while (text[i++]);
-	return to;
-}
 
 struct start { uint32_t size; char rest[100]; };
 FUNCTION(void, GetStartupInfoW)(struct start *to) { *to = (struct start){.size = sizeof *to}; }
@@ -21,7 +16,8 @@ ALSO(GetStartupInfoA, GetStartupInfoW)
 FUNCTION(const char *, GetCommandLineA)(void) { return PROGRAM; }
 FUNCTION(const wide *, GetCommandLineW)(void) {
 	static wide line[sizeof PROGRAM];
-	return widen(PROGRAM, line);
+	for (size_t i = 0; i < sizeof PROGRAM; i++) line[i] = PROGRAM[i];
+	return line;
 }
 FUNCTION(const wide *, GetEnvironmentStringsW)(void) {
 	static const wide nothing[2];
@@ -31,8 +27,7 @@ FUNCTION(int, FreeEnvironmentStringsW)(void *at) { return 1; }
 
 /* For a DLL alone, nobody knows the program that loads it. The one of gander has the name `program.exe`. */
 static size_t tell_path(const void *library, char *to) {
-	struct file *file = 0;
-	for (size_t i = 0; library && i < gander_files.count; i++) if (gander_files.all[i].start == library) file = &gander_files.all[i];
+	struct file *file = library ? gander_file_at(library) : 0;
 	if (library && !file) return failed(NO_MODULE), 0;
 	strcpy(to, !file ? PROGRAM : file->state == IS_HERE ? FOLDER : FOLDER "Windows\\System32\\");
 	if (file) strncat(to, file->name, LONGEST_NAME - strlen(to));
@@ -144,15 +139,10 @@ FUNCTION(int, MultiByteToWideChar)(uint32_t page, uint32_t flags, const uint8_t 
 	const uint8_t *end = from + (size < 0 ? strlen((const char *)from) + 1 : size);
 	CONVERT(from, end, next_of_bytes, as_wide, wide, STRICT)
 }
-static size_t length_of(const wide *text) {
-	size_t size = 0;
-	while (text[size]) size++;
-	return size;
-}
 FUNCTION(int, WideCharToMultiByte)(uint32_t page, uint32_t flags, const wide *from, int size, char *to, int room, const char *other, int *used_other) {
 	if (!is_ours(page)) return (uintptr_t)gander_unknown();
 	if (!from || !size || size < -1 || room < 0 || other || used_other) return failed(BAD_PARAMETER), 0; // UTF-8 has all the letters
-	const wide *end = from + (size < 0 ? length_of(from) + 1 : size);
+	const wide *end = from + (size < 0 ? windows_wcslen(from) + 1 : size);
 	CONVERT(from, end, next_of_wide, as_bytes, char, STRICT_BACK)
 }
 
@@ -160,7 +150,7 @@ FUNCTION(int, WideCharToMultiByte)(uint32_t page, uint32_t flags, const wide *fr
 FUNCTION(int, GetStringTypeW)(uint32_t what, const wide *from, int size, uint16_t *to) {
 	enum { KIND = 1, ANY = 0x200 };
 	if (what != KIND) return (uintptr_t)gander_unknown();
-	if (size < 0) size = length_of(from) + 1;
+	if (size < 0) size = windows_wcslen(from) + 1;
 	for (int i = 0; i < size; i++) {
 		wint_t at = from[i];
 		int bits[] = {iswupper(at), iswlower(at), at >= '0' && at <= '9', iswspace(at), iswpunct(at), iswcntrl(at), iswblank(at), iswxdigit(at), iswalpha(at)};
@@ -173,7 +163,7 @@ FUNCTION(int, LCMapStringW)(uint32_t language, uint32_t flags, const wide *from,
 	enum { LOWER = 0x100, UPPER = 0x200, OF_LANGUAGE = 0x1000000 };
 	uint32_t how = flags & ~OF_LANGUAGE;
 	if (how != LOWER && how != UPPER) return (uintptr_t)gander_unknown();
-	if (size < 0) size = length_of(from) + 1;
+	if (size < 0) size = windows_wcslen(from) + 1;
 	if (!room) return size;
 	if (room < size) return failed(NO_ROOM), 0;
 	for (int i = 0; i < size; i++) to[i] = how == LOWER ? towlower(from[i]) : towupper(from[i]);

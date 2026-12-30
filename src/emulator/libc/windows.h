@@ -34,4 +34,7 @@ struct file { size_t state; char *start; const char *name; };
 extern struct { struct file *all; size_t count; } gander_files;
 /* Where the image starts that has an address. 0: none has it. */
 char *gander_image_with(const void *at);
+/* The one that starts at an address. 0: none does. */
+struct file *gander_file_at(const void *start);
+FUNCTION(size_t, wcslen)(const wide *text);
 enum { LONGEST_NAME = 260 };

@@ -24,8 +24,8 @@ const TOLD = { headers: 3n, headerSize: 4n, headerCount: 5n, pageSize: 6n, entry
 export async function runStart(emulation: Emulation, file: EmulatedFile): Promise<boolean> {
   const { image, functions, memory } = file.open;
   const { main } = functions;
-  const [first, elf] = [file.header, elfOf(image)];
-  if (image.entry === null || main === null || first === null || !elf || elf.interpreter || image.libraries.length > 0) return false;
+  const first = file.header;
+  if (image.entry === null || main === null || first === null || elfOf(image)?.interpreter || image.libraries.length > 0) return false;
   const { target, steps } = emulation;
   const header = new DataView(Uint8Array.from(memory.read(first, HEADER_SIZE)).buffer);
   const told = {

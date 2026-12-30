@@ -11,7 +11,6 @@ IMPORT void *LoadLibraryA(const char *name);
 IMPORT void *LoadLibraryExW(const wide *name, void *file, unsigned flags);
 IMPORT function *GetProcAddress(void *library, const char *name);
 IMPORT unsigned GetModuleFileNameA(void *library, char *to, unsigned room);
-IMPORT unsigned GetModuleFileNameW(void *library, wide *to, unsigned room);
 IMPORT unsigned GetLastError(void);
 IMPORT unsigned TlsAlloc(void);
 IMPORT int TlsSetValue(unsigned at, void *value);
@@ -78,7 +77,7 @@ EXPORT int only_once(void) {
 }
 EXPORT int environment(void) { return GetEnvironmentVariableW(L"PATH", 0, 0) * 1000 + GetLastError(); }
 EXPORT unsigned path_of(char *to, unsigned room) { return GetModuleFileNameA(GetModuleHandleA("kernel32.dll"), to, room); }
-EXPORT unsigned own_path(char *to, unsigned room) { return GetModuleFileNameA(0, to, room); }
+EXPORT int has_name(const char *name) { return GetModuleHandleA(name) == &__ImageBase; }
 EXPORT int write_nothing(void) { unsigned written = 5; return WriteFile(GetStdHandle(-11), (void *)16, 6, &written, 0) * 10000 + written * 1000 + GetLastError(); }
 EXPORT int call(function *at) { return at(0, 0) + 1; }
 EXPORT unsigned write_text(void) { unsigned written; WriteFile(GetStdHandle(-11), "hello\n", 6, &written, 0); return written; }

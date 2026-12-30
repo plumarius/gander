@@ -24,6 +24,8 @@ call musl, or the functions that the emulator does itself, so a bad write stops 
   The bytes between two blocks of `malloc` are of nobody, also when the program changes their page, so a write after a block still stops.
 - A program can make code and change it. Icicle translates code once and never looks again, so the emulator forgets the translation of each place whose code changed, also when the program
   goes back to before that. Forgetting all of it was 190 times slower in a fuzzer, and lost which blocks ran.
+- Memory that the program can both write and run is closed to writes at each snapshot, and the first write to a page opens it and says that its code changed. Without this, an input of the
+  fuzzer could run the code that another input made in memory that was there before the function started.
 - `GetModuleHandle` finds the libraries that are here, the ones that a file here uses, and the ones of each process, such as `kernel32.dll`. `LoadLibrary` also finds the ones that each Windows has.
   `GetProcAddress` gives the function of a file that is here, or ours. For any other name it gives an
   address with nothing there, so the program stops only if it calls it, and the answer says the name: `it calls the import SetThreadDescription`. No function (0) would be a wrong answer about the system.

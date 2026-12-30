@@ -18,16 +18,6 @@ pub struct Area {
     pub permissions: u8,
 }
 
-impl Area {
-    fn first_page(&self) -> u64 {
-        self.start & !(PAGE - 1)
-    }
-
-    fn end_of_pages(&self) -> u64 {
-        self.end.next_multiple_of(PAGE)
-    }
-}
-
 /// They are in order, by their start. A copy costs nothing until it changes.
 #[derive(Clone, Default)]
 pub struct Areas(Rc<BTreeMap<u64, Area>>);
@@ -59,12 +49,12 @@ impl Areas {
     /// The one with an address, or with other bytes of its page.
     pub fn at(&self, at: u64) -> Option<Area> {
         let page = at & !(PAGE - 1);
-        self.0.range(..page + PAGE).next_back().map(|(_, area)| *area).filter(|area| area.end_of_pages() > page)
+        self.0.range(..page + PAGE).next_back().map(|(_, area)| *area).filter(|area| area.end.next_multiple_of(PAGE) > page)
     }
 
     /// Where the next one starts after an address that is in none.
     pub fn next_after(&self, at: u64) -> Option<u64> {
-        self.0.range(at..).next().map(|(_, area)| area.first_page())
+        self.0.range(at..).next().map(|(_, area)| area.start & !(PAGE - 1))
     }
 
     /// Those with bytes in some pages, and only these bytes of them.

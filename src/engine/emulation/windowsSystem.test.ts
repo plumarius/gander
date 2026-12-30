@@ -6,6 +6,7 @@ import { loadImage, readDebugInfo } from "../../loaders/index.ts";
 import { analyzeImage, type OpenImage } from "../openImage.ts";
 import { parseArgument } from "./argument.ts";
 import { Emulation } from "./emulation.ts";
+import { EmulationSession } from "./emulationSession.ts";
 import { listLibraries } from "./listsOfLibc.ts";
 import { parseResult } from "./givenResult.ts";
 import { placeFiles } from "./placeFiles.ts";
@@ -54,6 +55,11 @@ const bytesOf = (text: string, encoding: BufferEncoding) => `bytes:${Buffer.from
 
 emulatorTest("a program finds its libraries, the ones that it uses, and the ones of the system", async () => {
   expect(await resultOf("libraries")).toBe(0b1111111);
+  // On the screen too, where there is only the path.
+  const run = await EmulationSession.start(open, path, open.names.find("has_name")[0]!, "text:system.dll", []);
+  if ("problem" in run) throw new Error(run.problem);
+  expect(await run.run.resume({ kind: "run" })).toMatchObject({ result: expect.stringContaining("1") });
+  await run.run.stop();
   expect(await resultOf("use_library")).toBe("b".charCodeAt(0));
 });
 
