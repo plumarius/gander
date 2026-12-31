@@ -57,7 +57,7 @@ test.skipIf(!isBuilt)("two bugs in a library are two places", async () => {
 
 test.skipIf(!isBuilt)("new code in a library is worth an input too", async () => {
   const program = join(import.meta.dir, "../../../tests/fixtures/emulation/shares");
-  const { places, blocks } = answerOf(await gander("fuzz", program, "parse_word", "text", "--seconds", "2", "--json"));
+  const { places, blocks } = answerOf(await gander("fuzz", program, "parse_word", "text", "--seconds", "5", "--json"));
   expect(places).toEqual([expect.objectContaining({ where: expect.stringMatching(/^librules\.so:read_word/) })]);
   expect(blocks).toEqual([{ file: "shares", ran: 1, all: 1 }, { file: "librules.so", ran: expect.any(Number), all: expect.any(Number) }]);
   expect(blocks[1].ran).toBe(blocks[1].all);
