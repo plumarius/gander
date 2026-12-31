@@ -50,7 +50,7 @@ export function functionsIn({ start, end }: Piece, code: Code, isPacked: boolean
   return found;
 }
 
-function skipPadding(code: Code, from: number, end: number): number {
+export function skipPadding(code: Code, from: number, end: number): number {
   let at = from;
   while (at < end) {
     const bytes = code.bytes(at, MAX_INSTRUCTION);

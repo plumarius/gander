@@ -19,11 +19,16 @@ export class Extents {
     this.starts = SortedPositions.from(this.ends.keys());
   }
 
+  startsAt(position: number): boolean {
+    return this.ends.has(position);
+  }
+
   /** The position is after the start of a function and before its end. */
   hasInside(position: number): boolean {
     const start = this.starts.atOrBefore(position);
     return start !== undefined && start !== position && position < this.ends.get(start)!;
   }
+
   /** Notes that a pointer goes to a position. false: the file does not list it, so it is most times data between the functions, such as a text. */
   canPointTo(position: number): boolean {
     if (!this.reachable || this.reachable.has(position) || this.hasInside(position)) return true;

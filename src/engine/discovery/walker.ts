@@ -258,10 +258,10 @@ export class Walker {
     const pieces = [start, ...this.parts.of(start)].map((first) => ({ start: first, end: Math.min(this.starts.between(first + 1, code.size)[0] ?? Infinity, code.regionEnd(first)) }));
     return walkFunction(pieces, {
       code, memory, dataAfter, startsAsLinux: this.image.platform.system === "linux",
-      otherEntries: pieces.flatMap((piece) => [...entries.between(piece.start + 1, piece.end)]),
+      isStartInFile: (position) => this.extents.startsAt(position), otherEntries: pieces.flatMap((piece) => [...entries.between(piece.start + 1, piece.end)]),
       importOf: (instruction) => stubs.importCalledBy(instruction),
       toldTargets: (jump) => this.told.targetsAt(jump),
-      neverReturns: (call) => this.endless.endsAt(start, call),
+      neverReturns: (call) => this.endless.endsAt(start, call), isToldToReturn: (call) => this.endless.isToldToReturn(start, call),
     });
   }
 

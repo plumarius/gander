@@ -60,6 +60,12 @@ export class Endless {
     return does === undefined ? null : !does;
   }
 
+  /** The user says that a call in a function, or the import that it reaches, returns. */
+  isToldToReturn(start: number, call: Instruction): boolean {
+    const imported = this.stubs.importCalledBy(call);
+    return this.toldOf(start, call.offset) === false || (imported !== null && this.imports.get(imported) === true);
+  }
+
   importNeverReturns(imported: Import): boolean {
     const does = this.imports.get(imported);
     return does === undefined ? importNeverReturns(imported, this.system) : !does;

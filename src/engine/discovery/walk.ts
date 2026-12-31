@@ -7,7 +7,7 @@ import type { Switch } from "./function.ts";
 import { findJumpTable, firstValue, type JumpTable, readTargets } from "./jumpTable.ts";
 import { indexedReference, numberIn, numberReference } from "./numberReference.ts";
 import { mainOf } from "./programStart.ts";
-import type { Piece } from "./gaps.ts";
+import { type Piece, skipPadding } from "./gaps.ts";
 import { NO_REFERENCES, type References } from "./references.ts";
 import { PathValues } from "./values.ts";
 
@@ -55,6 +55,10 @@ export interface Surroundings {
   importOf(call: Instruction): Import | null;
   /** The code after a call does not run. */
   neverReturns(call: Instruction): boolean;
+  /** The user says that the call returns. */
+  isToldToReturn(call: Instruction): boolean;
+  /** The file itself says that a function starts there. */
+  isStartInFile(position: number): boolean;
 }
 
 /** What the analysis needs to remember of a walk. A large program has a million functions, so the rest is worked out again. */
@@ -64,7 +68,7 @@ export type WalkSummary = Pick<Walk, "ranges" | "openTables" | "references" | "c
 };
 
 /** Follows the code of one function from its start. `pieces`: what it owns until the next function starts, and then the same for its parts. */
-export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsLinux, otherEntries, dataAfter, importOf, neverReturns, toldTargets }: Surroundings): Walk {
+export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsLinux, otherEntries, dataAfter, importOf, neverReturns, isToldToReturn, isStartInFile, toldTargets }: Surroundings): Walk {
   const walk: Walk = { ranges: [], otherEntries, exits: [], switches: [], computedJumps: [], data: [], codeReferences: [], references: NO_REFERENCES, codeNumbers: [], openTables: [], invalid: [], main: null, canReturn: false };
   const references: number[] = [];
   const refer = (from: number, at: Address) => {
@@ -83,6 +87,12 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsL
     return code.positionOf(main);
   };
 
+  /** The padding after the calls that end the function. Another path that gets there does go on in the next function. */
+  const paddings: Piece[] = [];
+  const join = (position: number) => {
+    if (paddings.some(({ start, end }) => position >= start && position < end)) walk.canReturn = true;
+  };
+
   /** The piece that has a position. */
   const pieceOf = (position: number) => pieces.find(({ start, end }) => position >= start && position < end);
   const jump = (from: number, to: Address, values: PathValues) => {
@@ -90,7 +100,8 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsL
     if (position === null || !pieceOf(position)) {
       walk.exits.push({ kind: "jump", from, to, slot: null });
       refer(from, to);
-    } else if (!reached.has(position)) queue.push({ position, values });
+    } else if (reached.has(position)) join(position);
+    else queue.push({ position, values });
   };
 
   /** The targets of a table, or null when they are not credible. */
@@ -129,13 +140,19 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsL
 
   while (queue.length > 0) {
     const { position: first, values: shared } = queue.pop()!;
-    if (reached.has(first)) continue;
+    if (reached.has(first)) {
+      join(first);
+      continue;
+    }
     const values = shared.fork();
     let position: number | null = first;
+    let afterImport: number | null = null; // where the last call of an import on this path ends
     while (position !== null && !reached.has(position)) {
       const limit = pieceOf(position)?.end;
       if (limit === undefined) {
-        walk.canReturn = true; // it goes on in the next function
+        // It goes on in the next function. After the call of an import and only padding, the compiler knew that the import never returns.
+        if (afterImport !== null && isStartInFile(position) && skipPadding(code, afterImport, position) === position) paddings.push({ start: afterImport, end: position });
+        else walk.canReturn = true;
         break;
       }
       const block = code.block(position);
@@ -184,6 +201,7 @@ export function walkFunction(pieces: readonly Piece[], { code, memory, startsAsL
             refer(numbers.get(main!) ?? offset, main!);
           }
           if (neverReturns(instruction)) break;
+          if (called && !isToldToReturn(instruction)) afterImport = offset + size;
         } else if (flow.kind === "jump") {
           findMain(null, values);
           const known = knownTarget(instruction, code, values);
