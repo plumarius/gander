@@ -29,7 +29,7 @@ function readOne(open: OpenImage, path: string, text: string, names: FileNames):
 
 function readPlace(open: OpenImage, path: string, text: string, names: FileNames): StopPoint | { problem: string } {
   const { functions, image } = open;
-  const place = (addresses: readonly Address[], isInLibrary = false): StopPoint => ({ kind: "place", text, at: addresses.map((address) => ({ path, address })), isInLibrary });
+  const place = (addresses: readonly Address[], isInLibrary = false): StopPoint => ({ kind: "place", text, at: addresses.map((address) => ({ path, address, others: [] })), isInLibrary });
   const isExact = /^0x|^\d+$|[+-](0x[0-9a-f]+|\d+)$/i.test(text); // such as `main+0x12`
   if (isExact ? isOutside(open, text) : open.names.find(text).length === 0) return place([], true); // the process knows which libraries there are
   const found = names.find(text);

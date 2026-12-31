@@ -21,12 +21,16 @@ export class Processes<Stop> {
   async next(): Promise<{ process: DebugSession; stop: Stop } | null> {
     for (const [process, stop] of this.alive) if (stop === null) this.goOn(process);
     while (this.ready.length === 0) {
-      if (this.alive.size + this.coming === 0) return null;
+      if (!this.areAlive) return null;
       await new Promise<void>((resolve) => { this.wake = resolve; });
     }
     const next = this.ready.shift()!;
     this.alive.set(next.process, null);
     return next;
+  }
+
+  get areAlive(): boolean {
+    return this.alive.size + this.coming > 0;
   }
 
   /** false: one of them stopped, and nobody asked for it yet. */

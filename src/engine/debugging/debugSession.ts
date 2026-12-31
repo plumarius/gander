@@ -14,6 +14,7 @@ import { runValuePage } from "../run/runValues.ts";
 import { SharedRun, type ShareQuestions } from "../run/shareRun.ts";
 import type { ValuePage } from "../session/rows.ts";
 import type { ValueQuestion } from "../session/valuePage.ts";
+import { askResolver } from "./askResolver.ts";
 import { findHeapCode } from "./heapCode.ts";
 import { filesOf, findLibraryFunction, keepLibrary } from "./libraries.ts";
 import type { LibraryStore } from "./libraryStore.ts";
@@ -21,7 +22,7 @@ import { anyProgramIn, openFileIn } from "./loadedProgram.ts";
 import { Process } from "./process.ts";
 import { type MemoryAnswer, type MemoryQuestion, readMemory } from "./readMemory.ts";
 import { takeSnapshot } from "./snapshot.ts";
-import type { StopPoints } from "./stopPoints.ts";
+import type { Place, StopPoints } from "./stopPoints.ts";
 import { stopText } from "./stopText.ts";
 import { type InSystem, inSystem } from "./waits.ts";
 import type { WantedStops } from "./wantedStops.ts";
@@ -155,9 +156,10 @@ export class DebugSession implements Run {
     return keepLibrary(module, this.places.files, this.store, (path) => this.turns.add(() => this.process.target.readFile(path)));
   }
 
-  /** The function of a library that the process has now. `library`: such as `libc` or `libc.so.6`. null: the first one that has the name. */
-  findFunction(name: string, library: string | null): Promise<Location | { problem: string }> {
-    return findLibraryFunction(name, library, this.process.modules.list.slice(1), this.places.files, (name) => this.getLibrary(name), this.open.names);
+  /** The function of a library that the process has now. `library`: such as `libc` or `libc.so.6`. null: the first one that has the name. It can run code in the process, so only before the program runs. */
+  findFunction(name: string, library: string | null): Promise<Place | { problem: string }> {
+    const { modules, target, wasRunning } = this.process;
+    return findLibraryFunction(name, library, modules.list.slice(1), this.places.files, (name) => this.getLibrary(name), this.open, wasRunning ? null : (resolver) => askResolver(target, resolver));
   }
 
   get reason(): StopReason {

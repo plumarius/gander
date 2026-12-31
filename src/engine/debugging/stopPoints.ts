@@ -5,10 +5,13 @@ import type { ProcessPlaces } from "../run/processPlaces.ts";
 import type { Process } from "./process.ts";
 import type { Write } from "./watches.ts";
 
+/** `others`: the functions that run with the same code, as `memmove` for `memcpy`, so a stop here can be a call to one of them. */
+export interface Place extends Location { others: readonly string[] }
+
 /** One thing that the user wants the program to stop at. `text`: what the user called it. */
 export type StopPoint = { text: string } & (
   /** `at`: all its places, because a function of a static program can have two stubs. `isInLibrary`: a library can have it, and `at` is what is left when none does. */
-  | { kind: "place"; at: readonly Location[]; isInLibrary: boolean }
+  | { kind: "place"; at: readonly Place[]; isInLibrary: boolean }
   /** `at`: a place of a file, or an address of the process, which is the same in each run of QEMU. */
   | { kind: "write"; at: Location | Address; size: number }
   /** Next to a block of `malloc`, or in one that is free. */
@@ -16,7 +19,7 @@ export type StopPoint = { text: string } & (
   | { kind: "call"; number: number }
 );
 
-export const placeAt = (at: Location, text = hex(at.address)): StopPoint => ({ kind: "place", text, at: [at], isInLibrary: false });
+export const placeAt = (at: Location, text = hex(at.address)): StopPoint => ({ kind: "place", text, at: [{ ...at, others: [] }], isInLibrary: false });
 
 const hasPlace = ({ at }: { at: readonly Location[] }, place: Location) => at.some((each) => keyOf(each) === keyOf(place));
 
@@ -24,6 +27,8 @@ const hasPlace = ({ at }: { at: readonly Location[] }, place: Location) => at.so
 export class StopPoints {
   /** Those that the program got to, in any of its processes. */
   private readonly reached = new Set<StopPoint>();
+  /** The places that it got to whose code is also that of other functions, by what the user called them. */
+  readonly shared = new Map<string, Place>();
 
   constructor(public all: readonly StopPoint[] = []) {}
 
@@ -39,7 +44,7 @@ export class StopPoints {
   }
 
   /** Looks for the places that are in libraries, because only a process knows which ones there are. */
-  async findInLibraries(find: (name: string, library: string | null) => Promise<Location | { problem: string }>): Promise<{ problem: string } | null> {
+  async findInLibraries(find: (name: string, library: string | null) => Promise<Place | { problem: string }>): Promise<{ problem: string } | null> {
     for (const point of this.of("place")) if (point.isInLibrary) {
       const [, library = null, name = point.text] = /^([^:]+):([^:].*)$/.exec(point.text) ?? [];
       const found = await find(name, library);
@@ -79,7 +84,11 @@ export class StopPoints {
 
   /** What the user called a place. Two texts can be the same place, and the last one gives it its name. */
   nameOf(at: Location): string | null {
-    return this.of("place").findLast((point) => hasPlace(point, at))?.text ?? null;
+    return this.pointAt(at)?.text ?? null;
+  }
+
+  private pointAt(at: Location) {
+    return this.of("place").findLast((point) => hasPlace(point, at));
   }
 
   /** A process stopped. `at`: where it is. `written`: what it wrote to, when that stopped it. */
@@ -93,6 +102,9 @@ export class StopPoints {
       }
     };
     for (const point of this.all) if (isReached(point)) this.reached.add(point);
+    const point = at === null ? undefined : this.pointAt(at);
+    const place = point?.at.find((each) => keyOf(each) === keyOf(at!));
+    if (point && place && place.others.length > 0) this.shared.set(point.text, place);
   }
 
   /** What the program did not do, such as `get to parse`. */

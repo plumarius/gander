@@ -16,6 +16,7 @@ done
 # "loud" too: gcc:13 gcc -g -O1 -nostdlib -static -fno-stack-protector -fno-delete-null-pointer-checks -Wl,--build-id loud.c -o loud
 # "family" too: gcc:13 gcc -g -O1 -pthread family.c -o family
 # "chosen" too: gcc:13 gcc -g -O1 -nostdlib -static -fno-stack-protector -Wl,--build-id chosen.c -o chosen
+# "copies" too: gcc:13 gcc -g -O1 -fPIE -pie copies.c -o copies. With -DOLD it is copies-old
 # The session of "racing" needs the QEMU of gander, because the one of Debian hangs with two threads:
 #   GANDER_RECORD="docker run --rm -i -v $PWD:/w -w /w --entrypoint sh gander-qemu:<hash> -c" bun test --timeout 30000 src/engine/debugging/runProgram.test.ts -t "two threads"
 # "stores" too: gcc:13 gcc -O0 -g -nostdlib -static -fno-stack-protector -Wl,--build-id stores.c -o stores. Its session is of a real processor:

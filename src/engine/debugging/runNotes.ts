@@ -1,9 +1,11 @@
+import { basename } from "node:path";
 import type { HeapUse, Met, Peer } from "../../debugger/index.ts";
 import { address, hex } from "../../shared/index.ts";
 import type { RunView } from "../run/run.ts";
 import { integerOf } from "../run/integers.ts";
 import type { DebugSession } from "./debugSession.ts";
 import type { MemoryQuestion } from "./readMemory.ts";
+import type { Place } from "./stopPoints.ts";
 
 const MAX_STARTED = 16;
 const POINTER = 8;
@@ -24,6 +26,12 @@ export function peerNote({ kind, port }: Peer, how: Met): string[] {
   if (how === "alone") return [kind === "send" ? `nobody got the file of --send: nothing listened at the port ${port}, or the run ended right then` : `nobody got the file of --serve: nothing connected to 127.0.0.1:${port}`];
   if (how === "otherToo") return [`the port ${port} listens with UDP and TCP, and the file of --send went with UDP. --send tcp:${port}=... sends it with TCP`];
   return [`nobody got the file of --${kind} for the port ${port}: ${how.problem}`];
+}
+
+/** `text`: what the user called the place. */
+export function sharedNote(text: string, { path, others }: Place): string {
+  const names = others.join(" and ");
+  return `${basename(path)} runs ${names} with the same code, so a stop at ${text} can be a call to ${names}`;
 }
 
 /** Which programs the processes started with `exec`, each one with how many times. */

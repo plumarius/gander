@@ -95,7 +95,7 @@ because QEMU does not look at its connection then. Missing:
 - Code that the program unpacks in memory is not in a recording.
 - Mark the code that ran on the screen, from a recording.
 - Conditions (`--if`) and functions of libraries on the screen. Only the command has them.
-- Stop at `memcpy` and others with many versions in libc. gander has to ask the program which one it uses.
+- Stop at `memcpy` and others with many versions in a static program when a pointer calls them, and in a program that runs already.
 - `exec` with `gdbserver`, which says it only when the debugger asks for it. The QEMU of gander says it always.
 - In a diff of `changes`, a block that the compiler moved inside of its function is there as old and as new lines.
 - Variables, `--serve` and `--send` on the screen. Only the command has them.

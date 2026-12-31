@@ -13,7 +13,7 @@ let decoder: Promise<Decoder> | undefined;
 /** The file of a module, with what the calls in it need. */
 export class ModuleFile {
   private loaded: Memory | undefined;
-  private chosen: ReadonlyMap<Address, string> | undefined;
+  private chosen: ReadonlyMap<Address, readonly string[]> | undefined;
 
   private constructor(private readonly decoder: Decoder, readonly path: string, readonly unwindInfo: UnwindInfo, private readonly image: Image, readonly start: Address, private readonly bytes: Uint8Array) {}
 
@@ -47,10 +47,10 @@ export class ModuleFile {
     return sharedVariablesOf(this.image);
   }
 
-  /** The function that other files get for a name. */
-  functionNamed(name: string): ImageSymbol | null {
+  /** The function that other files get for a name. `wanted`: the version that the other file asks for, such as `GLIBC_2.2.5`. null: the one that new programs get. */
+  functionNamed(name: string, wanted: string | null = null): ImageSymbol | null {
     const found = this.image.symbols.filter((symbol) => (symbol.name === name || symbol.sourceName === name) && symbol.address !== 0n && (symbol.kind === "function" || symbol.kind === "resolver"));
-    return found.find(({ version }) => version?.isDefault) ?? found.find(({ table }) => table === "dynamic") ?? found[0] ?? null;
+    return found.find(({ version }) => wanted !== null && version?.name === wanted) ?? found.find(({ version }) => version?.isDefault) ?? found.find(({ table }) => table === "dynamic") ?? found[0] ?? null;
   }
 
   /** All the places where the code of a function can start: one of IFUNC has many. */
@@ -63,18 +63,23 @@ export class ModuleFile {
     const symbol = this.image.symbols.find(({ kind, address, size }) => kind !== "data" && at >= address && at < address + size);
     if (symbol) return symbol;
     const start = this.unwindInfo.entryAt(at)?.start;
-    const sourceName = start === undefined ? undefined : (this.chosen ??= this.nameChosen()).get(start);
+    const sourceName = start === undefined ? undefined : this.usersOf(start)?.join("/");
     return start === undefined || sourceName === undefined ? null : { sourceName, address: start };
   }
 
-  /** The names of the functions that only a resolver has, as the fast `memcpy` of a libc without symbols. One can be for many: `memcpy/memmove`. */
-  private nameChosen(): Map<Address, string> {
+  /** The functions that run with the code of a version that a resolver can choose, as `memcpy` and `memmove`. null: no resolver chooses it. */
+  usersOf(version: Address): readonly string[] | null {
+    return (this.chosen ??= this.nameChosen()).get(version) ?? null;
+  }
+
+  /** The names of the functions that only a resolver has, as the fast `memcpy` of a libc without symbols. */
+  private nameChosen(): Map<Address, readonly string[]> {
     const names = new Map<Address, Set<string>>();
     for (const symbol of this.image.symbols) {
       if (symbol.kind !== "resolver" || symbol.address === 0n || OTHER_NAME.test(symbol.name.replace(/@.*/, ""))) continue;
       for (const at of this.startsOf(symbol)) names.set(at, (names.get(at) ?? new Set()).add(symbol.sourceName.replace(/@.*/, "")));
     }
-    return new Map([...names].map(([at, found]) => [at, [...found].sort().join("/")]));
+    return new Map([...names].map(([at, found]) => [at, [...found].sort()]));
   }
 }
 

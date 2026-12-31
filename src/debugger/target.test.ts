@@ -39,6 +39,18 @@ test("the registers are those that the target describes", async () => {
   expect(asked.at(-1)).toBe("P12=01000000");
 });
 
+test("a target that does not change one register gets all of them, as gdbserver", async () => {
+  const { target } = connectTo({ ...DESCRIPTION, g: "0102030405060708aabbccdd11223344", G01020304050607080900000011223344: "OK" });
+  expect(await (await target).setRegister("eflags", Uint8Array.of(9, 0, 0, 0))).toBe(true);
+  expect(await (await target).setRegister("cs", Uint8Array.of(1, 0, 0, 0))).toBe(false);
+});
+
+test("a target that does not take the bytes of memory as they are gets them as text, as QEMU", async () => {
+  const { target } = connectTo({ ...DESCRIPTION, "M1000,2:0a0b": "OK" });
+  expect(await (await target).write(address(0x1000n), Uint8Array.of(10, 11))).toBe(true);
+  expect(await (await target).write(address(0x2000n), Uint8Array.of(10, 11))).toBe(false);
+});
+
 test("a register in a comment of the description does not exist", async () => {
   const { target } = connectTo({
     "qXfer:features:read:target.xml:0,10000": `l<reg name="gs" bitsize="32"/><!--reg name="cs_base" bitsize="64"/>\n<reg name="ss_base" bitsize="64"/--><reg name="fs_base" bitsize="32"/>`,

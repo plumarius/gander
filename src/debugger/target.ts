@@ -123,7 +123,12 @@ export class Target {
 
   /** `name` is one of `registers`. false: the target does not change it. */
   async setRegister(name: string, value: Uint8Array): Promise<boolean> {
-    return (await this.connection.ask(`P${this.numberOf(name).toString(16)}=${value.toHex()}`)) === "OK";
+    const answer = await this.connection.ask(`P${this.numberOf(name).toString(16)}=${value.toHex()}`);
+    if (answer !== "") return answer === "OK";
+    // gdbserver only takes all of them together.
+    const all = Uint8Array.fromHex(await this.connection.ask("g"));
+    all.set(value, this.places.find((place) => place.name === name)!.offset);
+    return (await this.connection.ask(`G${all.toHex()}`)) === "OK";
   }
 
   private numberOf(register: string): number {
@@ -143,7 +148,9 @@ export class Target {
     const answers: Promise<string>[] = [];
     for (let start = 0; start < bytes.length; start += MAX_WRITE) {
       const part = bytes.subarray(start, start + MAX_WRITE);
-      answers.push(this.connection.ask(`X${(at + BigInt(start)).toString(16)},${part.length.toString(16)}:`, part));
+      const place = `${(at + BigInt(start)).toString(16)},${part.length.toString(16)}`;
+      // QEMU only takes the bytes as text.
+      answers.push(this.connection.ask(`X${place}:`, part).then((answer) => (answer === "" ? this.connection.ask(`M${place}:${part.toHex()}`) : answer)));
     }
     return (await Promise.all(answers)).every((answer) => answer === "OK");
   }

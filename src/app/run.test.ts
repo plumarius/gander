@@ -31,7 +31,23 @@ test.skipIf(!(await hasImage()))("a place in a library is after its name, and a 
 test.skipIf(!(await hasImage()))("a function with two stubs is one place, and one of them is enough to get to it", async () => {
   const chosen = join(FIXTURES, "debugger/chosen");
   const run = async (...args: string[]) => (JSON.parse((await gander("run", chosen, "--at", "first", ...args, "--json")).out) as { answer: { stopped: string; notes: string[] }[] }).answer;
-  const [all, one] = await Promise.all([run("--stops", "9"), run("--stops", "1")]);
+  const [all, one, two] = await Promise.all([run("--stops", "9"), run("--stops", "1"), run("--stops", "2")]);
   expect(all.map(({ stopped, notes }) => ({ stopped, notes }))).toEqual([{ stopped: "it got to first", notes: [] }, { stopped: "it ended with 6", notes: [] }]);
   expect(one).toMatchObject([{ stopped: "it got to first", notes: ["gander ended it at stop 1. --stops gives it more"] }]);
+  expect(two).toEqual(all); // the program ended by itself
+}, 180_000);
+
+test.skipIf(!(await hasImage()))("a stop at a function with many versions is in the one that runs, by its name and by a pointer", async () => {
+  const run = async (file: string, ...args: string[]) => (JSON.parse((await gander("run", join(FIXTURES, "debugger", file), ...args, "--json")).out) as { answer: { stopped: string; registers: { name: string; value: string }[]; notes: string[] }[] }).answer;
+  const [copies, old, later] = await Promise.all([run("copies", "--at", "memcpy", "--if", "rdx>0x1000"), run("copies-old", "--at", "memcpy", "--if", "rdx>0x1000"), run("copies", "--at", "libc:memcpy+0x3", "--if", "rdx>0x1000", "--stops", "1")]);
+  const valuesOf = (stops: typeof copies, register: string) => stops.map(({ stopped, registers }) => [stopped, registers.find(({ name }) => name === register)?.value]);
+  expect(valuesOf(copies, "rdx")).toEqual([["it got to memcpy", "0x2000"], ["it got to memcpy", "0x3000"], ["it ended with 0", undefined]]);
+  expect(copies.map(({ notes }) => notes)).toEqual([[], [], [expect.stringMatching(/^--if left out \d+ stops/), "libc.so.6 runs memmove with the same code, so a stop at memcpy can be a call to memmove"]]);
+  expect(valuesOf(old, "rdx")).toEqual(valuesOf(copies, "rdx"));
+  expect(valuesOf(later, "rdx")).toEqual([["it got to libc:memcpy+0x3", "0x2000"]]);
+}, 180_000);
+
+test.skipIf(!(await hasImage()))("a function that the kernel gives has no place in libc", async () => {
+  const { error } = await gander("run", join(FIXTURES, "debugger/copies"), "--at", "libc:time");
+  expect(error).toContain("the kernel gives time to the process, and no file has its code. Stop where the program calls it");
 }, 180_000);

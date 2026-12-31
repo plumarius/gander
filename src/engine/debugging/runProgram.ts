@@ -10,7 +10,7 @@ import type { LibraryStore } from "./libraryStore.ts";
 import { Processes } from "./processes.ts";
 import type { MemoryAnswer, MemoryQuestion } from "./readMemory.ts";
 import { canaryNote, globalNote } from "./overflowNotes.ts";
-import { badReturnNote, crashNote, peerNote, startedNotes } from "./runNotes.ts";
+import { badReturnNote, crashNote, peerNote, sharedNote, startedNotes } from "./runNotes.ts";
 import { MEMORY_SIGNALS } from "./signals.ts";
 import type { StopPoints } from "./stopPoints.ts";
 import type { InSystem } from "./waits.ts";
@@ -138,6 +138,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
       }
       output = { ...run.output };
     }
+    if (end === null && !processes.areAlive) end = "ended";
   } finally {
     for (const timer of timers) clearTimeout(timer);
     await processes.stop();
@@ -156,7 +157,7 @@ export async function runProgram(open: OpenImage, path: string, server: string |
   if (isUncounted) last.notes.push("a process ended without a word, as SIGKILL does, so gander does not know how many stops --if left out there");
   else if (skipped === 0) for (const text of stopAt.missed) last.notes.push(`it did not ${text}`);
   if (skipped === 0 && isCrashed && stopAt.missedUses.size > 0) last.notes.push(crashNote(stopAt.missedUses));
-  last.notes.push(...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
+  last.notes.push(...[...stopAt.shared].map(([text, place]) => sharedNote(text, place)), ...cutNotes(output, server), ...peerNotes, ...startedNotes(all));
   return all.length > 1 ? stops : stops.map((stop) => ({ ...stop, process: null }));
 }
 

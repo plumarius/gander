@@ -346,7 +346,10 @@ It gives the calls, the variables, the registers and the memory of each stop, an
 name stops after the first instructions of the function, when it has its arguments in place. An address stops exactly there.
 `--read rip:20i` shows 20 instructions of the memory in the place of the bytes, as `x/20i $rip` of gdb. That is how to read code that the program unpacked.
 `--read rdi:0x10000=code.bin --stops 1` writes the bytes to a file for other tools. On the screen there are at most 4096, because each one takes four letters.
-A name that the program does not have, or only imports, is looked for in its libraries, so `--at malloc` and `--at libc:malloc` work. `--if rdi==16`
+A name that the program does not have, or only imports, is looked for in its libraries, so `--at malloc` and `--at libc:malloc` work.
+glibc has many versions of `memcpy`, `strlen` and others, and chooses one for the processor when the program starts. For `--at memcpy`, gander asks the program which one it uses: it runs the function that chooses once more, before the first instruction of the program.
+It only does so in a program that it starts, and never in one that somebody else runs. In a static program, `--at memcpy` sees the calls by name, and not those through a pointer. glibc runs `memcpy` and `memmove` with the same code, so a stop at one can be a call to the other, and `notes` says it.
+The kernel gives `time` and `gettimeofday`, and no file has their code, so `--at time` only stops where the program calls it. `--if rdi==16`
 leaves out the stops where it is not true. `u32[rsp+8]` is what is in memory there and `text[rdi]` the text: the type says the size and the sign, and
 the brackets say memory, as in assembly. `u32(rdi)` would look like a conversion, so it is an error that says what to write, as is `edi<0`, which is never true. `--at syscall:connect` stops when the program calls the system, from any function and also in a
 static program without names.

@@ -44,7 +44,8 @@ test.skipIf(!hasQemu)("run stops in all the processes that a program makes, and 
 
 test.skipIf(!hasQemu)("a process goes on after the one that made it, and the time ends all of them", async () => {
   const late = "gander ended it after 5 s. --seconds gives it more";
-  const [daemon, both] = await Promise.all([run("d", 9, 5), run("w", 9, 5)]);
+  const [daemon, both, first] = await Promise.all([run("d", 9, 5), run("w", 9, 5), run("d", 1, 5)]);
+  expect(first).toMatchObject([{ stopped: "it ended with 0", notes: ["gander ended it at stop 1. --stops gives it more", "it did not get to work"] }]);
   expect(daemon).toMatchObject([
     { process: 0, stopped: "it ended with 0" }, { process: 1, variables: ["number = 4"] }, { process: 1, stopped: "it was stopped, and it is in the call pause of the system", threads: 0, notes: [late] },
   ]);
