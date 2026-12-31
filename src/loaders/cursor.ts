@@ -1,5 +1,4 @@
-import { BadData } from "../badData.ts";
-import type { ElfFile } from "./elfFile.ts";
+import { BadData } from "./badData.ts";
 
 /** The encodings of pointers in unwind data. The high bits say what the value is relative to. */
 const OMITTED = 0xff;
@@ -9,7 +8,7 @@ const RELATIVE_TO_ITSELF = 0x10;
 export class Cursor {
   private readonly view: DataView;
 
-  constructor(private readonly file: ElfFile, public offset: number, private readonly toAddress: bigint) {
+  constructor(private readonly file: { bytes: Uint8Array }, public offset: number, private readonly toAddress: bigint) {
     this.view = new DataView(file.bytes.buffer, file.bytes.byteOffset, file.bytes.byteLength);
   }
 

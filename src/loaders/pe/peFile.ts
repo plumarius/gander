@@ -1,5 +1,6 @@
 import { type Address, address, type Diagnostic } from "../../shared/index.ts";
 import { BadData } from "../badData.ts";
+import { Cursor } from "../cursor.ts";
 import type { CoverageClaim } from "../coverage/coverage.ts";
 import type { PeHeader, PeSection } from "./header.ts";
 
@@ -30,6 +31,11 @@ export class PeFile {
 
   addressOf(rva: number): Address {
     return address(BigInt.asUintN(64, this.header.base + BigInt(rva)));
+  }
+
+  cursorAt(rva: number): Cursor {
+    const offset = this.offsetOf(rva, 1);
+    return new Cursor(this, offset, this.addressOf(rva) - BigInt(offset));
   }
 
   /** From an address, as some tables have it. null: it is not in the image. */

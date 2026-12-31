@@ -14,10 +14,12 @@ export interface UnwindRecord {
   frame: { register: number; offset: number };
   /** The code that this continues. The steps of that one happened before. */
   parent: CodeEntry | null;
+  /** What the function that handles exceptions reads. Each compiler has its own format. null: there is no such function. */
+  handlerData: number | null;
 }
 
 const ENTRY_SIZE = 12;
-const CHAINED = 4;
+const HAS_HANDLER = 3, CHAINED = 4;
 const Step = { push: 0, growMuch: 1, grow: 2, setFrame: 3, save: 4, saveFar: 5, epilogue: 6, saveVector: 8, saveVectorFar: 9, interrupt: 10 } as const;
 /** How many places of the list each one takes. */
 const PLACES: Record<number, number> = { [Step.push]: 1, [Step.growMuch]: 2, [Step.grow]: 1, [Step.setFrame]: 1, [Step.save]: 2, [Step.saveFar]: 3, [Step.epilogue]: 1, [Step.saveVector]: 2, [Step.saveVectorFar]: 3, [Step.interrupt]: 1 };
@@ -44,7 +46,7 @@ const readEntry = (file: PeFile, at: number): CodeEntry => ({ start: file.u32(at
 /** Throws `BadData` when gander cannot read it. */
 export function readUnwindRecord(file: PeFile, info: number): UnwindRecord {
   // Tools that move code after the link make entries that only name another entry.
-  if (info & 1) return { steps: [], frame: { register: 0, offset: 0 }, parent: readEntry(file, info - 1) };
+  if (info & 1) return { steps: [], frame: { register: 0, offset: 0 }, parent: readEntry(file, info - 1), handlerData: null };
   const version = file.u8(info) & 7;
   if (version === 0 || version > LAST_VERSION) throw new BadData();
   const flags = file.u8(info) >> 3;
@@ -67,5 +69,6 @@ export function readUnwindRecord(file: PeFile, info: number): UnwindRecord {
   }
   const end = info + 4 + (count + (count % 2)) * 2;
   file.claim(info, end - info, "unwind records");
-  return { steps: steps.reverse(), frame: { register: frame & 15, offset: (frame >> 4) * 16 }, parent: flags & CHAINED ? readEntry(file, end) : null };
+  if (flags & HAS_HANDLER) file.u8(end + 4); // it has to be in the file
+  return { steps: steps.reverse(), frame: { register: frame & 15, offset: (frame >> 4) * 16 }, parent: flags & CHAINED ? readEntry(file, end) : null, handlerData: flags & HAS_HANDLER ? end + 4 : null };
 }

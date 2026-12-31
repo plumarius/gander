@@ -1,5 +1,5 @@
 #!/bin/sh
-# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll, system.dll, files.dll, streams.dll, jumps.dll with the runtime/vcruntime140.dll that it can use, and the ones of start.cpp. It needs clang and lld-link of LLVM.
+# ./build.sh: makes library.dll, the libraries that it uses in links/, shapes.dll and classes.dll with their PDBs, exports.dll, stack.dll, emulate.dll, memory.dll, system.dll, files.dll, streams.dll, jumps.dll with the runtime/vcruntime140.dll that it can use, throws.dll, and the ones of start.cpp. It needs clang and lld-link of LLVM.
 set -e
 cd "$(dirname "$0")"
 made=$(mktemp -d)
@@ -91,4 +91,9 @@ printf 'LIBRARY msvcrt.dll\nEXPORTS\n _setjmp\n' > "$made/old.def"
 for each in jumps runtime old; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each-imports.lib"; done
 clang --target=x86_64-windows-msvc -O1 -ffreestanding -fno-builtin -c jumps.c -o "$made/jumps.obj"
 lld-link /dll /nodefaultlib /noentry /Brepro /out:jumps.dll /implib:"$made/jumps.lib" "$made/jumps.obj" "$made/jumps-imports.lib" "$made/runtime-imports.lib" "$made/old-imports.lib"
+printf 'LIBRARY other.dll\nEXPORTS\n risky\n finish\n' > "$made/other.def"
+printf 'LIBRARY libstdc++-6.dll\nEXPORTS\n __gxx_personality_seh0\n __cxa_begin_catch\n __cxa_end_catch\n _Unwind_Resume\n _ZSt9terminatev\n' > "$made/libstdc.def"
+for each in other libstdc; do llvm-dlltool -m i386:x86-64 -d "$made/$each.def" -l "$made/$each.lib"; done
+clang --target=x86_64-windows-gnu -O1 -ffreestanding -c throws.cpp -o "$made/throws.obj"
+lld-link /dll /nodefaultlib /noentry /Brepro /out:throws.dll /implib:"$made/throws.lib" "$made/throws.obj" "$made/other.lib" "$made/libstdc.lib"
 rm -r "$made"

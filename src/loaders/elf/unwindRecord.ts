@@ -1,7 +1,7 @@
 import { type Address, address } from "../../shared/index.ts";
 import { findInFile, type Mapping } from "../image/mapping.ts";
 import { BadData } from "../badData.ts";
-import { Cursor } from "./cursor.ts";
+import { Cursor } from "../cursor.ts";
 import type { ElfFile } from "./elfFile.ts";
 
 /** In the encoding of a pointer: the value is where the pointer is. */

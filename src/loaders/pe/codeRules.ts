@@ -1,5 +1,7 @@
 import type { Address } from "../../shared/index.ts";
 import { BadData } from "../badData.ts";
+import { readGuardedCode } from "../guardedCode.ts";
+import type { GuardedCode } from "../image/codeExtent.ts";
 import type { CallFrame, UnwindInfo } from "../image/unwindInfo.ts";
 import { leftInEpilogue } from "./epilogue.ts";
 import type { PeFile } from "./peFile.ts";
@@ -11,6 +13,8 @@ const RSP = 7;
 const RETURN_REGISTER = 16;
 /** A damaged file can have a circle. */
 const MAX_PARENTS = 32;
+/** A table of GCC starts with this: its distances are from the start of the function. */
+const FROM_FUNCTION = 0xff;
 
 /** One function, or a part of one that is not next to the rest. `partOf`: the start of its function. */
 export interface CodePiece { start: Address; size: bigint; partOf: Address | null }
@@ -18,15 +22,15 @@ export interface CodePiece { start: Address; size: bigint; partOf: Address | nul
 /** The rules of `.pdata`. Only where the stack is: gander does not go up the stack of a process of Windows, so the frames do not say where the registers are. */
 export class CodeRules implements UnwindInfo {
   /** In order of address, without the ones that gander cannot read. */
-  private readonly entries: readonly (CodeEntry & { root: number })[];
+  private readonly entries: readonly (CodeEntry & { root: number; handlerData: number | null })[];
 
   constructor(private readonly file: PeFile) {
     const all = readCodeEntries(file);
     let damaged = 0;
     this.entries = all.flatMap((entry) => {
       try {
-        const root = this.chainOf(entry).at(-1)!.entry.start;
-        return [{ ...entry, root }];
+        const chain = this.chainOf(entry);
+        return [{ ...entry, root: chain.at(-1)!.entry.start, handlerData: chain[0]!.record.handlerData }];
       } catch (error) {
         if (!(error instanceof BadData)) throw error;
         damaged++;
@@ -45,6 +49,29 @@ export class CodeRules implements UnwindInfo {
       else found.push({ start, end, root });
     }
     return found.map(({ start, end, root }) => ({ start: this.file.addressOf(start), size: BigInt(end - start), partOf: root === start ? null : this.file.addressOf(root) }));
+  }
+
+  /** The calls that can throw in code of GCC. gander does not read the tables of the other compilers. */
+  get guardedCode(): GuardedCode[] {
+    const found: GuardedCode[] = [];
+    // In a good file each table has its own bytes. In a prepared one, all the entries could read the same large one.
+    let left = this.file.bytes.length;
+    for (const { start, end, handlerData } of this.entries) {
+      if (left <= 0) break;
+      if (handlerData === null || this.file.u8(handlerData) !== FROM_FUNCTION) continue;
+      const [first, last] = [this.file.addressOf(start), this.file.addressOf(end)];
+      const cursor = this.file.cursorAt(handlerData);
+      const from = cursor.offset;
+      try {
+        const guarded = readGuardedCode(cursor, first);
+        // The data of another compiler can start with the same byte.
+        if (guarded.every((each) => [each.start, each.start + each.size, each.landingPad].every((at) => at >= first && at <= last))) found.push(...guarded);
+      } catch (error) {
+        if (!(error instanceof BadData)) throw error;
+      }
+      left -= cursor.offset - from;
+    }
+    return found;
   }
 
   frameAt(at: bigint): CallFrame | null {

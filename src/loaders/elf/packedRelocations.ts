@@ -1,7 +1,7 @@
 import { address } from "../../shared/index.ts";
 import { findInFile, type Mapping } from "../image/mapping.ts";
 import { BadData } from "../badData.ts";
-import { Cursor } from "./cursor.ts";
+import { Cursor } from "../cursor.ts";
 import { type ElfRelocation, RELATIVE } from "./details.ts";
 import type { ElfFile } from "./elfFile.ts";
 

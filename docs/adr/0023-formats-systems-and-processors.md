@@ -58,6 +58,7 @@ interface UnwindInfo {
 - Each loader gives one, in place of `CallFrames.read(bytes)`, which only reads ELF.
 - `.eh_frame` is for each instruction. `.pdata` has the prologue and the body, and not the epilogue. Compact unwind only has the body. With a rule of the body used
   as if it were for the whole function, gander knew the stack in 2,702 instructions of `zsh`. Without the rule, in 118,819.
+- GCC for Windows puts the same tables of exceptions behind `.pdata` as in Linux, so one reader is enough. The tables of Microsoft are others, and gander does not read them yet.
 - When there is no sure rule, the engine follows the instructions, as it does now.
 - `partOf` goes before the guess of `parts.ts`, which found 51 of the 264 parts that `uxtheme.dll` names.
 - The return address is one more rule, because ARM64 has it in a register.

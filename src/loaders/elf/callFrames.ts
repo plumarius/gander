@@ -2,7 +2,7 @@ import type { Address } from "../../shared/index.ts";
 import type { Mapping } from "../image/mapping.ts";
 import type { CallFrame, RegisterRule, UnwindInfo } from "../image/unwindInfo.ts";
 import { BadData } from "../badData.ts";
-import { Cursor } from "./cursor.ts";
+import { Cursor } from "../cursor.ts";
 import { ElfFile } from "./elfFile.ts";
 import { type Instructions, readUnwindRecord, type SharedRecord } from "./unwindRecord.ts";
 import { readHeader } from "./header.ts";

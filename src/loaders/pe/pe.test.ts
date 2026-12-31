@@ -53,6 +53,13 @@ test("pointers and functions come from each table that has them", () => {
   expect(from("unwindTable")).toEqual([0x1000, 0x1019, 0x103e, 0x104e, 0x1060, 0x10b0, 0x10e0, 0x11a8, 0x11d2, 0x1262]);
 });
 
+test("GCC says where a call goes on after an exception", async () => {
+  const { guardedCode } = load(await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe/throws.dll")).bytes());
+  const [caught, destroyed] = guardedCode;
+  expect(caught).toEqual({ start: at(0x1004), size: 7n, landingPad: at(0x1010) });
+  expect(destroyed).toMatchObject({ start: at(0x1038), landingPad: at(0x105b) });
+});
+
 test("a file says where the first values of its thread variables are", async () => {
   const other = load(await Bun.file(join(import.meta.dir, "../../../tests/fixtures/pe/emulate.dll")).bytes());
   expect(peOf(other)!.threadData).toEqual({ start: at(0x4000), size: 12, zeros: 0, index: at(0x3000) });
