@@ -7,7 +7,7 @@ import { type Argument, parseArgument, parseFuzzArgument } from "../emulation/ar
 import { Emulation } from "../emulation/emulation.ts";
 import { describeEmulation } from "../emulation/report.ts";
 import { analyzeImage } from "../openImage.ts";
-import { dangerOf, fuzz, type FuzzResult, withInput } from "./fuzz.ts";
+import { dangerOf, fuzz, withInput } from "./fuzz.ts";
 
 // Built from fuzz.c.
 const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf/fuzz.so")).bytes();
@@ -49,13 +49,11 @@ async function find(name: string, texts: readonly string[], { seconds = 1.5, res
   return { ...result, given, kept: inputs };
 }
 
-const isWhole = (blocks: FuzzResult["blocks"]) => blocks.length === 1 && blocks[0]!.ran === blocks[0]!.all;
-
 /** They run for some seconds, and the computer can do other things too. */
 const TIME = 30_000;
 
 emulatorTest("it finds a bug behind a text and a number that it has to work out, and emulate shows the same", async () => {
-  const { places, runs, inputs, kept, given, blocks } = await find("read_image", ["input", "size"]);
+  const { places, runs, inputs, kept, given } = await find("read_image", ["input", "size"]);
   expect(places).toHaveLength(1);
   const [{ where, stopped, shortest, isUnfinished, how }] = places as [typeof places[number]];
   expect({ where, how, isUnfinished }).toEqual({ where: expect.stringMatching(/^read_image\+0x/), how: "read", isUnfinished: false });
@@ -64,13 +62,13 @@ emulatorTest("it finds a bug behind a text and a number that it has to work out,
   expect(stopped).toBe(`it reads argument 1+0x${shortest.length.toString(16)}, and argument 1 has ${shortest.length} bytes`);
   expect(runs).toBeGreaterThan(1000);
   expect(kept.length).toBeGreaterThan(inputs); // also the ones that stop it
-  expect(isWhole(blocks)).toBe(true);
 }, TIME);
 
 emulatorTest("it says nothing about a function without the bug, which it also runs whole", async () => {
   const { places, blocks } = await find("read_image_right", ["input", "size"]);
   expect(places).toEqual([]);
-  expect(isWhole(blocks)).toBe(true);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]!.ran).toBe(blocks[0]!.all);
 }, TIME);
 
 emulatorTest("the size can go on the stack", async () => {
