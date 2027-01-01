@@ -71,6 +71,7 @@ pub fn replacements(input: &[u8], of_input: &Compared, colored: &[u8], of_colore
             }
         }
     }
+    found.extend(after_a_sum(input, of_input, colored, of_colored));
     for (i, texts) in of_input.texts.iter().enumerate() {
         let other = of_colored.texts.get(i).unwrap_or(texts);
         for side in 0..2 {
@@ -87,6 +88,70 @@ pub fn replacements(input: &[u8], of_input: &Compared, colored: &[u8], of_colore
     found.sort();
     found.dedup();
     found
+}
+
+/// What the program compares can be a number of the input after a sum or a xor, such as `(x ^ key) == 7`, so the input does not have it.
+/// It comes from a place when both change in the same way from one run to the other.
+fn after_a_sum(input: &[u8], of_input: &Compared, colored: &[u8], of_colored: &Compared) -> Vec<Replacement> {
+    let mut found = Vec::new();
+    for size in [8, 4, 2] {
+        let cut = |value: u128| value as u64 & (u64::MAX >> (64 - 8 * size));
+        let mut waiting: HashMap<(Operation, u64), Vec<Waiting>> = HashMap::new();
+        for (place, numbers) in of_input.numbers.iter().filter(|(_, numbers)| numbers.size >= size) {
+            let Some(other) = of_colored.numbers.get(place) else { continue };
+            for side in 0..2 {
+                let (from, to, now) = (cut(numbers.sides[side]), cut(numbers.sides[1 - side]), cut(other.sides[side]));
+                if from != to && from != now {
+                    for operation in [Operation::Sum, Operation::Xor] {
+                        waiting.entry((operation, cut(operation.undo(from, now).into()))).or_default().push(Waiting { from, to, places: MAX_PLACES });
+                    }
+                }
+            }
+        }
+        for (at, (here, there)) in input.windows(size).zip(colored.windows(size)).enumerate().filter(|(_, (here, there))| here != there) {
+            for is_big in [false, true] {
+                let [here, there] = [here, there].map(|bytes| number(bytes, is_big));
+                for operation in [Operation::Sum, Operation::Xor] {
+                    let Some(all) = waiting.get_mut(&(operation, cut(operation.undo(here, there).into()))) else { continue };
+                    for one in all.iter_mut().filter(|one| one.from != here) {
+                        one.places -= 1;
+                        let wanted = match operation {
+                            Operation::Sum => here.wrapping_add(one.to).wrapping_sub(one.from),
+                            Operation::Xor => here ^ one.to ^ one.from,
+                        };
+                        let mut bytes = wanted.to_le_bytes()[..size].to_vec();
+                        if is_big {
+                            bytes.reverse();
+                        }
+                        found.push(Replacement { at, size, bytes });
+                    }
+                    all.retain(|one| one.places > 0);
+                }
+            }
+        }
+    }
+    found
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Operation { Sum, Xor }
+
+impl Operation {
+    /// What takes one number to the other.
+    fn undo(self, a: u64, b: u64) -> u64 {
+        match self {
+            Self::Sum => a.wrapping_sub(b),
+            Self::Xor => a ^ b,
+        }
+    }
+}
+
+/// A comparison that looks for where its number comes from. `places`: how many more it can take.
+struct Waiting { from: u64, to: u64, places: usize }
+
+fn number(bytes: &[u8], is_big: bool) -> u64 {
+    let add = |value, byte: &u8| value << 8 | u64::from(*byte);
+    if is_big { bytes.iter().fold(0, add) } else { bytes.iter().rev().fold(0, add) }
 }
 
 /// The values and the texts that the program compares with, which can be good in other places too.

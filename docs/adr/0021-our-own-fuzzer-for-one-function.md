@@ -11,6 +11,12 @@ restore the start -> write the input -> run -> which code ran? -> keep it, or a 
 - **There are no options for the techniques.** The user knows the function, and not which mutation is good. gander does what the papers found to help:
   the counts of AFL to know what is new; from Redqueen, to write the other side of a comparison where the input had the first one, after it changed all the bytes that do
   not matter; one byte at a time only in the bytes that matter; and inputs that do not end are not kept.
+- **It makes long inputs.** A part of the input many times, such as `%20%20%20...`, is what goes over the end of a buffer. Each new entry gets it once in each place that matters, and it also
+  happens at random. Without this, 20 runs of 30 seconds never found CVE-2014-2525 of libyaml. radamsa and AFL++ do it too.
+- **Long inputs are slow, so they get less.** What each new entry gets once has a third of the work, and not of the runs. Of two entries, the faster one is changed, as AFL prefers fast ones too.
+  With long inputs and without this, the fuzzer got to 3% less code than before in texts. With it, to 4% more in 13 formats.
+- **A number in a text changes as a whole**, because `size=12` needs five right bytes to be `size=65535`. libFuzzer and radamsa do it too.
+- **A comparison can use the input after a sum or a xor**, such as `(x ^ key) == 7`. gander finds the place that changes in the same way from one run to the other. AFL++ does it too.
 - **Half of the runs look at what is known, and half try something new.** Without this rule, each emulator only looked at the inputs of the others, and 4 of 20 runs never found the bug of libheif.
 - **New code in the libraries of the program counts too**, because a function often only gives the input to a library. The libc and the other libraries of the system do not count: gander has its own.
 - **Many emulators with other random numbers**, half of the processors and 8 at most, and each one gets what the others find.
@@ -27,7 +33,7 @@ restore the start -> write the input -> run -> which code ran? -> keep it, or a 
 
 - **AFL++ with its QEMU mode, or Icicle's own fuzzer**: they run a whole program that reads a file, so somebody has to write a program that calls the function. They are the right tool for that, and
   need Linux or a build of the target.
-- **LibAFL**: a good library for the loop, but most of it is for many kinds of targets, and our loop has 700 lines.
+- **LibAFL**: a good library for the loop, but most of it is for many kinds of targets, and our loop has 800 lines.
 
 ## How well it works
 
@@ -50,5 +56,17 @@ When a small library calls the function, and the bug is in the other library, 20
 
 All the runs found the bug. The comparisons already look at all the code, so it was also found before, with luck and many more runs. In libpng, where a checksum ends each part of the file, both
 ways get to about as many blocks in 9 seconds, and the new one has half as many runs, because its inputs get further.
+
+Two bugs need a long input. 20 runs of at most 30 seconds each, with 2 emulators:
+
+| bug | found before the long inputs | found now | median now |
+| --- | --- | --- | --- |
+| CVE-2014-2525, libyaml 0.1.5 | 0 of 20 | 20 of 20 | 1.5 s |
+| CVE-2015-8863, jq 1.5 | 15 of 20 | 20 of 20 | 5.5 s |
+
+CVE-2023-50246 of jq 1.7 is still hard: 1 of 20 in 20 seconds, before and now. The bugs of the first table take about the same time as before.
+
+These ideas were measured too, and got to no more code in 8 formats: to prefer inputs that run rare code (Entropic), to make the inputs shorter, one change at a time, to count how near a comparison is,
+the trees and lines of radamsa, to repair sizes (FrameShift), and to keep the largest counts (IJON).
 
 A run without a result ends after its time. Measure again after a change of the loop, with 20 runs, because one run says little.

@@ -9,12 +9,17 @@ import { describeEmulation } from "../emulation/report.ts";
 import { analyzeImage } from "../openImage.ts";
 import { dangerOf, fuzz, withInput } from "./fuzz.ts";
 
-// Built from fuzz.c.
-const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf/fuzz.so")).bytes();
-const loaded = loadImage(bytes);
-if (loaded.kind !== "loaded") throw new Error(loaded.reason);
-const open = analyzeImage(await openDecoder(), loaded.image, await readDebugInfo(loaded.image, bytes), bytes);
-for (const _ of open.functions.discover());
+async function openFixture(name: string) {
+  const bytes = await Bun.file(join(import.meta.dir, "../../../tests/fixtures/elf", name)).bytes();
+  const loaded = loadImage(bytes);
+  if (loaded.kind !== "loaded") throw new Error(loaded.reason);
+  const open = analyzeImage(await openDecoder(), loaded.image, await readDebugInfo(loaded.image, bytes), bytes);
+  for (const _ of open.functions.discover());
+  return open;
+}
+// Built from fuzz.c and fuzz_long.c.
+const open = await openFixture("fuzz.so");
+const long = await openFixture("fuzz_long.so");
 
 const channel = startEmulator();
 const isBuilt = !("problem" in channel);
@@ -39,10 +44,10 @@ async function emulate(name: string, given: readonly Argument[]) {
   return report;
 }
 
-async function find(name: string, texts: readonly string[], { seconds = 1.5, results = {}, seeds = [] }: { seconds?: number; results?: Record<string, bigint>; seeds?: string[] } = {}) {
+async function find(name: string, texts: readonly string[], { program = open, seconds = 1.5, results = {}, seeds = [] }: { program?: typeof open; seconds?: number; results?: Record<string, bigint>; seeds?: string[] } = {}) {
   const given = read(texts, parseFuzzArgument);
   const inputs: Uint8Array[] = [];
-  const result = await fuzz(open, functionAt(name), given, {
+  const result = await fuzz(program, program.names.find(name)[0]!, given, {
     seconds, jobs: 2, random: 1, results: new Map(Object.entries(results)), seeds: seeds.map((seed) => new TextEncoder().encode(seed)), onInput: (input) => void inputs.push(input),
   });
   if ("problem" in result) throw new Error(result.problem);
@@ -92,6 +97,25 @@ emulatorTest("a lost return address is one place, and int3 is no system call", a
   await find("smash", ["input", "size"], { seconds: 0.5, seeds: [`${"A".repeat(24)}\x40\x1aUUUU\0\0`] });
   const { places: stops } = await find("stop_itself", ["input", "size"], { seconds: 1 });
   expect(stops).toEqual([expect.objectContaining({ stopped: "it stops itself", isUnfinished: false })]);
+}, TIME);
+
+/** What the function does with the inputs that stop it, from a small one that it takes. The compiler can repeat a write in many places. */
+async function findLong(name: string, seed: string) {
+  const { places } = await find(name, ["input", "size"], { program: long, seconds: 3, seeds: [seed] });
+  return [...new Set(places.map(({ stopped }) => stopped))];
+}
+
+emulatorTest("it finds the end of a buffer that only a long text goes over", async () => {
+  expect(await findLong("copy_name", "joe")).toEqual([expect.stringMatching(/^it writes \w+ \(malloc\), right after the 1024 bytes that malloc gave$/)]);
+  expect(await findLong("read_escapes", "<%20>")).toEqual([expect.stringMatching(/^it writes \w+ \(malloc\), right after the 64 bytes that malloc gave$/)]);
+}, TIME);
+
+emulatorTest("it changes a number of a text as a whole", async () => {
+  expect(await findLong("read_size", "size=12\n")).toEqual([expect.stringMatching(/^it writes \w+ \(malloc\), 65535 bytes after the 0 bytes that malloc gave$/)]);
+}, TIME);
+
+emulatorTest("it works out numbers that the program compares after a xor or a sum", async () => {
+  expect(await findLong("read_hidden", "abcdefgh")).toEqual([expect.stringMatching(/^it reads argument 1\+0x\w+, and argument 1 has \d+ bytes$/)]);
 }, TIME);
 
 emulatorTest("memory that the program only read stays good after a free", async () => {
