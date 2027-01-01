@@ -1,5 +1,5 @@
 /*
- * Bugs that need a long text, a large number in a text, or a number that the program changes before it compares it, for the fuzzer.
+ * Bugs that need a long text, a large number in a text, a number that the program changes before it compares it, or one of a small range, for the fuzzer.
  * zig cc -target x86_64-linux-gnu -O1 -g -fno-unroll-loops -fno-builtin -fno-sanitize=all -ffile-prefix-map=$PWD=/src -nostdlib -shared fuzz_long.c -o fuzz_long.so
  */
 typedef unsigned long size_t;
@@ -52,3 +52,17 @@ int read_hidden(const unsigned char *data, size_t size) {
   if (second + base != 0x7a7b0c0d) return -3;
   return data[size];
 }
+
+/* Each one reads after the data only when the number less 0x31323334 is from 0 to 5. In assembly, because the compiler can choose another jump. */
+#define RANGE(jump, is_right_to_jump) \
+  int range_##jump(const unsigned char *data, size_t size) { \
+    if (size < 8) return -1; \
+    unsigned number = *(const unsigned *)(data + 4) - 0x31323334; \
+    if ((int)number < 0) return -2; \
+    __asm__ goto("cmp $5, %0\n" #jump " %l1" : : "r"(number) : "cc" : jumped); \
+    return is_right_to_jump ? 0 : data[size]; \
+  jumped: \
+    return is_right_to_jump ? data[size] : 0; \
+  }
+RANGE(ja, 0)
+RANGE(jle, 1)

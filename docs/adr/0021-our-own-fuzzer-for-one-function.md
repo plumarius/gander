@@ -17,6 +17,8 @@ restore the start -> write the input -> run -> which code ran? -> keep it, or a 
   With long inputs and without this, the fuzzer got to 3% less code than before in texts. With it, to 4% more in 13 formats.
 - **A number in a text changes as a whole**, because `size=12` needs five right bytes to be `size=65535`. libFuzzer and radamsa do it too.
 - **A comparison can use the input after a sum or a xor**, such as `(x ^ key) == 7`. gander finds the place that changes in the same way from one run to the other. AFL++ does it too.
+- **gander looks for the comparison before `ja`, `jbe` and `jle` itself.** Icicle sees a branch that looks at one flag, and these look at two. Compilers use them for each small range, such as
+  `x - 'a' < 26`, and without this, the fuzzer never found a bug behind a range of a number of 32 bits. In 12 formats, it gets to as much code as before. A bit mask, `test` and then `je`, is still not seen.
 - **Half of the runs look at what is known, and half try something new.** Without this rule, each emulator only looked at the inputs of the others, and 4 of 20 runs never found the bug of libheif.
 - **New code in the libraries of the program counts too**, because a function often only gives the input to a library. The libc and the other libraries of the system do not count: gander has its own.
 - **Many emulators with other random numbers**, half of the processors and 8 at most, and each one gets what the others find.

@@ -5,6 +5,8 @@ use std::{alloc::Layout, cell::UnsafeCell, collections::HashMap};
 use icicle_fuzzing::cmplog::{CmpAttr, CmpLogBuilder, CmpMap};
 use icicle_vm::Vm;
 
+use super::ranges::{self, Ranges};
+
 /// How many places of the input can have the same value. More say nothing.
 const MAX_PLACES: usize = 8;
 
@@ -22,6 +24,7 @@ pub struct Compared {
 pub struct Comparisons {
     /// The code of the program writes it. It has 64 MB, so it cannot be on the stack.
     map: &'static UnsafeCell<CmpMap>,
+    ranges: Ranges,
 }
 
 impl Comparisons {
@@ -29,20 +32,25 @@ impl Comparisons {
         // Safety: zeros are a good `CmpMap`, and an `UnsafeCell` is like what it has.
         let map: &'static UnsafeCell<CmpMap> = unsafe { &*std::alloc::alloc_zeroed(Layout::new::<CmpMap>()).cast() };
         CmpLogBuilder::new().finish(vm, map);
-        Self { map }
+        Self { map, ranges: ranges::watch(vm) }
     }
 
     pub fn clear(&mut self) {
         // Safety: no code of the program runs now.
         unsafe { &mut *self.map.get() }.headers.fill(Default::default());
+        self.ranges.borrow_mut().iter_mut().for_each(|range| range.times.clear());
     }
 
     /// `texts`: what the simulated functions compared.
     pub fn take(&mut self, texts: Vec<[Vec<u8>; 2]>) -> Compared {
         // Safety: no code of the program runs now.
-        let entries = unsafe { &*self.map.get() }.entries();
-        let numbers = entries.map(|(place, found)| (place, Numbers { size: found.size.min(16), sides: [found.v0, found.v1], is_equality: found.kind == CmpAttr::IS_EQUAL || found.kind == CmpAttr::NOT_EQUAL }));
-        Compared { numbers: numbers.collect(), texts }
+        let map = unsafe { &*self.map.get() };
+        let numbers = map.entries().map(|(place, found)| (place, Numbers { size: found.size.min(16), sides: [found.v0, found.v1], is_equality: found.kind == CmpAttr::IS_EQUAL || found.kind == CmpAttr::NOT_EQUAL }));
+        let ranges = self.ranges.borrow();
+        let ranges = ranges.iter().enumerate().flat_map(|(i, range)| {
+            range.times.iter().enumerate().map(move |(time, sides)| ((map.headers.len() + i, time), Numbers { size: range.size, sides: *sides, is_equality: false }))
+        });
+        Compared { numbers: numbers.chain(ranges).collect(), texts }
     }
 }
 

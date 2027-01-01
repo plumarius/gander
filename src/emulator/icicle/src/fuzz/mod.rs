@@ -4,6 +4,7 @@ mod coverage;
 mod mutate;
 mod places;
 mod random;
+mod ranges;
 mod setup;
 
 use std::{collections::{HashSet, VecDeque}, ops::Range, time::{Duration, Instant}};

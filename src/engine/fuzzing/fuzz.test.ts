@@ -118,6 +118,12 @@ emulatorTest("it works out numbers that the program compares after a xor or a su
   expect(await findLong("read_hidden", "abcdefgh")).toEqual([expect.stringMatching(/^it reads argument 1\+0x\w+, and argument 1 has \d+ bytes$/)]);
 }, TIME);
 
+for (const jump of ["ja", "jle"]) {
+  emulatorTest(`it works out a small range before ${jump}`, async () => {
+    expect(await findLong(`range_${jump}`, "abcdefgh")).toEqual([expect.stringMatching(/^it reads argument 1\+0x\w+, and argument 1 has \d+ bytes$/)]);
+  }, TIME);
+}
+
 emulatorTest("memory that the program only read stays good after a free", async () => {
   expect(await emulate("only_read", read(["4096"], parseArgument))).toMatchObject({ stopped: "it returned", result: "0" });
 });
