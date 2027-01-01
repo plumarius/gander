@@ -84,6 +84,12 @@ test.skipIf(!isBuilt).each(["libc", "libc-static"])("%s gets from its libc the s
   expect(await emulate(program, "report")).toMatchObject({ stopped: "it returned", output: await Bun.file(join(FILES, "libc.txt")).text(), result: "0x8" });
 });
 
+test.skipIf(!isBuilt)("a large program gets what it asks for when it starts", async () => {
+  expect(await emulate("large", "main")).toMatchObject({ stopped: "it returned", output: await Bun.file(join(FILES, "large.txt")).text() });
+  const answers = [await emulate("large", "forget_file"), await emulate("large", "cover_block")];
+  expect(answers.map(({ stopped }) => stopped)).toEqual([expect.stringContaining("calls madvise("), expect.stringContaining("calls mmap(")]);
+});
+
 // tools/same-libc compares many more functions, but it needs Docker.
 test.skipIf(!isBuilt)("letters, errors and dates are the ones of glibc", async () => {
   const answers = [await emulate("same", "letters"), await emulate("same", "texts")];

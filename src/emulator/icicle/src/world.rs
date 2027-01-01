@@ -3,7 +3,7 @@ use std::{cell::Cell, collections::{BTreeSet, HashMap}, ops::Range, rc::Rc};
 
 use icicle_vm::cpu::{Cpu, mem::perm};
 
-use crate::{areas::{Areas, permissions_of}, files::Files, heap::{DATA, Heap}, libc::Function, memory::{self, Fault, PAGE}, refusal::{NO_MEMORY, Refusal}};
+use crate::{areas::{Area, Areas, permissions_of}, files::Files, heap::{DATA, Heap}, libc::Function, memory::{self, Fault, PAGE}, refusal::{NO_MEMORY, Refusal}};
 
 /// Windows gives memory at multiples of this, and some programs find the start of a block so. For Linux, any page is good.
 const ADDRESSES: u64 = 0x1_0000;
@@ -97,7 +97,7 @@ impl World {
             return Err(NO_MEMORY);
         }
         memory::write(cpu, at, bytes)?; // no code of the program was there before
-        self.areas.add(at, size, permissions_of(asked & ACCESSES));
+        self.areas.add(at, size, permissions_of(asked & ACCESSES), !bytes.is_empty());
         self.protect(cpu, at, at + size, permissions_of(asked));
         Ok(at)
     }
@@ -107,18 +107,20 @@ impl World {
         self.areas.within(at, at.saturating_add(1)).is_empty() && (cpu.mem.get_perm(at) & perm::MAP != 0 || !self.areas.within(at.saturating_sub(1), at).is_empty())
     }
 
-    /// Changes what the program can do with the bytes that it has in some pages. false: it has none in one of them.
-    pub fn protect(&mut self, cpu: &mut Cpu, start: u64, end: u64, permissions: u8) -> bool {
+    /// What the program has in some pages. None: it has nothing in one of them.
+    pub fn areas_of(&mut self, start: u64, end: u64) -> Option<Vec<Area>> {
         for block in self.heap.used_within(start, end) {
             if !self.areas.has(block.start) {
-                self.areas.add(block.start, block.end - block.start, DATA); // the program got it from `malloc`
+                self.areas.add(block.start, block.end - block.start, DATA, false); // the program got it from `malloc`
             }
         }
-        let parts: Vec<_> = self.areas.within(start, end).iter().map(|area| area.start..area.end).collect();
-        if !covers_pages(&parts, start, end) {
-            return false;
-        }
-        for part in parts {
+        Some(self.areas.within(start, end)).filter(|areas| covers_pages(areas, start, end))
+    }
+
+    /// Changes what the program can do with the bytes that it has in some pages. false: it has none in one of them.
+    pub fn protect(&mut self, cpu: &mut Cpu, start: u64, end: u64, permissions: u8) -> bool {
+        let Some(areas) = self.areas_of(start, end) else { return false };
+        for part in areas.iter().map(|area| area.start..area.end) {
             if (cpu.mem.get_perm(part.start) | permissions) & perm::EXEC != 0 {
                 self.change_code(&part);
             }
@@ -126,6 +128,19 @@ impl World {
         }
         self.areas.change(start, end, permissions);
         true
+    }
+
+    /// Puts zeros in memory of the program, also where it cannot write. What came from a file would get the bytes of the file again, and gander does not have them.
+    pub fn clear(&mut self, cpu: &mut Cpu, areas: &[Area]) -> Result<(), Refusal> {
+        if areas.iter().any(|area| area.is_of_file) {
+            return Err(Refusal::Unknown);
+        }
+        for area in areas {
+            self.protect(cpu, area.start, area.end, DATA);
+            memory::clear(cpu, area.start, area.end)?;
+            self.protect(cpu, area.start, area.end, area.permissions);
+        }
+        Ok(())
     }
 
     /// Memory that the program can write and run must not change without a new `code` after a snapshot, because the program can go back to it. So the first write to each page needs `open_code`.
@@ -196,7 +211,7 @@ impl World {
         let before = self.heap.break_start() + self.break_size;
         let now = self.heap.move_break(cpu, &mut self.break_size, to);
         if now > before {
-            self.areas.add(before, now - before, DATA);
+            self.areas.add(before, now - before, DATA, false);
         } else if now < before {
             self.areas.cut(now, before);
         }
@@ -212,7 +227,7 @@ impl World {
 }
 
 /// The parts are in order, and each page from `start` to `end` has bytes of one of them.
-fn covers_pages(parts: &[Range<u64>], start: u64, end: u64) -> bool {
+fn covers_pages(parts: &[Area], start: u64, end: u64) -> bool {
     let mut covered = start;
     for part in parts {
         if part.start & !(PAGE - 1) > covered {

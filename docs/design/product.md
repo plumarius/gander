@@ -284,7 +284,7 @@ At a file that nobody gave, it stops: `fopen calls open("notes.txt", 0x8000) of 
 
 An argument is a number, `text:bob`, `wide:bob` (UTF-16, for Windows), `bytes:00ff`, `zeros:64`, `file:in.bin` or a name in the file. A negative number goes after `--`.
 gander does what the functions of libc do, such as `malloc` and `strcpy`. An import that no file has stops the
-function, unless `--returns getpid=5` says what it gives back. An import that is optional does not exist. A function of Go
+function, unless `--returns getppid=5` says what it gives back. An import that is optional does not exist. A function of Go
 since 1.17 also runs, with a goroutine that is all zeros, and gives all its results: `half: 3, odd: true`. Still missing: structs that
 are not behind a pointer (also the strings and slices of Go), arguments of Go on the stack, closures of Go that use variables from outside, and most AVX-512 instructions.
 

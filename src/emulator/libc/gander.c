@@ -25,8 +25,8 @@ char *__progname = "program", *__progname_full = "program";
 weak_alias(__progname, program_invocation_short_name);
 weak_alias(__progname_full, program_invocation_name);
 
-/* gander copies it to where `fs` points, and writes the address there. */
-const struct pthread gander_thread = {.tid = 1, .detach_state = DT_JOINABLE, .locale = &__libc.global_locale};
+/* gander copies it to where `fs` points, and writes the address there. Its stack is the one of src/engine/emulation/layout.ts, from the end. */
+const struct pthread gander_thread = {.tid = 1, .detach_state = DT_JOINABLE, .locale = &__libc.global_locale, .stack = (void *)0x7fff00800000, .stack_size = 0x800000};
 
 /* The files in the memory, which gander writes. The code that looks for the `catch` of an exception asks for them. */
 struct file { size_t moved; const Elf64_Ehdr *start; const char *name; };

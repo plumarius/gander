@@ -18,8 +18,8 @@ interface Initializer { at: Address; kind: "constructor" | "dllStart" }
  */
 export interface FailedConstructor extends Initializer { why: string }
 
-/** How long one can take, and all of them. */
-const SECONDS = 5, ALL_SECONDS = 30;
+/** How long one can take, and all of them. The start of the JavaScript of Firefox takes 8 seconds. */
+const SECONDS = 20, ALL_SECONDS = 60;
 const PROCESS_STARTS = 1n;
 
 /** In order. The callbacks of the thread variables go before the entry of their DLL, which runs the constructors of C++ and `DllMain`. */

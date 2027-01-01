@@ -103,8 +103,8 @@ emulatorTest("the user can give the variables of the file a value", async () => 
 });
 
 emulatorTest("an import that gander does not know stops the function, unless the user gives its result", async () => {
-  expect(await emulate("process", [])).toEqual(["stopped: getpid calls getpid(0x0, 0x0, 0x0) of the system", expect.stringMatching(/^at: process\+/)]);
-  expect(await emulate("process", [], { results: { getpid: 41n } })).toEqual(["stopped: it returned", "result: 42", "last: 42"]);
+  expect(await emulate("process", [])).toEqual(["stopped: getppid calls getppid(0x0, 0x0, 0x0) of the system", expect.stringMatching(/^at: process\+/)]);
+  expect(await emulate("process", [], { results: { getppid: 41n } })).toEqual(["stopped: it returned", "result: 42", "last: 42"]);
 });
 
 emulatorTest("a function that never ends stops when the time ends", async () => {

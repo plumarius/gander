@@ -7,10 +7,10 @@ import { looksForFunctions } from "./listsOfLibc.ts";
 import { isPathCall } from "./pathCalls.ts";
 import { functionsGiven, functionsNamed } from "./hooks.ts";
 
-/** Reads `getpid=5`: what an import, a function of the file or a system call gives back, without running it. `files`: the program and its libraries, which import and give functions too. */
+/** Reads `getppid=5`: what an import, a function of the file or a system call gives back, without running it. `files`: the program and its libraries, which import and give functions too. */
 export function parseResult(open: OpenImage, text: string, files: readonly ProgramFile[] = []): { name: string; value: bigint } | { problem: string } {
   const [, name, value] = /^([^=]+)=(-?\d+|0x[0-9a-f]+)$/i.exec(text) ?? [];
-  if (name === undefined) return { problem: `${text} is not a result. It can be getpid=5` };
+  if (name === undefined) return { problem: `${text} is not a result. It can be getppid=5` };
   const images = [open, ...files.map((file) => file.open)].map(({ image }) => image);
   const all = images.flatMap(({ imports }) => imports).filter((entry) => entry.name === name || entry.sourceName === name);
   const imports = [...new Map(all.map((entry) => [entry.name, entry])).values()];

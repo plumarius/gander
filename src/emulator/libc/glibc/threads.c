@@ -11,6 +11,12 @@ struct mutex { int lock; unsigned count; int owner; unsigned users; int kind; };
 enum { NORMAL, RECURSIVE, CHECKED };
 static int wait_forever(void *at, int value) { return syscall(SYS_futex, at, 128, value, 0); }
 
+/* musl does not know the kind 3, PTHREAD_MUTEX_ADAPTIVE_NP. With one thread, it is a normal one. */
+int glibc_pthread_mutexattr_settype(pthread_mutexattr_t *with, int kind) {
+	if (kind & ~3) return EINVAL;
+	with->__attr = (with->__attr & ~3) | kind;
+	return 0;
+}
 int glibc_pthread_mutex_init(struct mutex *mutex, const pthread_mutexattr_t *with) {
 	int kind = NORMAL;
 	if (with) pthread_mutexattr_gettype(with, &kind);

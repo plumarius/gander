@@ -12,7 +12,7 @@ int read_it(int *from) { return *from; }
 int divide(int a, int b) { return a / b; }
 void spin(void) { for (volatile int i = 0;;) i++; }
 __attribute__((optnone)) int depth(int count) { return count ? depth(count - 1) + 1 : 0; }
-int process(void) { return last = getpid() + 1; }
+int process(void) { return last = getppid() + 1; }
 
 /* Asks malloc for 16 bytes and writes `count`. */
 int fill(int count) {

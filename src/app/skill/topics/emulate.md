@@ -3,7 +3,7 @@
 `emulate` runs one function in an emulator. It never touches the system, so it needs no permission.
 
 ```sh
-gander emulate ./a.out session --returns getpid=5     # what a function or a system call gives back, without running it
+gander emulate ./a.out session --returns getppid=5     # what a function or a system call gives back, without running it
 gander emulate ./a.out read_name --stdin input.txt     # what it reads from stdin
 gander emulate ./a.out load_image text:photo.png --file photo.png=./photo.png     # a file that it opens
 gander emulate ./a.out convert text:in.png text:out.png --file in.png=in.png --get out.png=./out.png     # and one that it writes
@@ -64,7 +64,7 @@ The answer says why the function stopped:
 - `it calls the import abort`, `exit` or `__chk_fail`: the program ends itself. `__chk_fail` is a write over the end that the compiler checks.
 - `fopen calls open("notes.txt", 0x8000) of the system`: `fopen` is what the function called, and nobody said if there is such a file. Give it with `--file notes.txt=./notes.txt`,
   or say with `--returns open=-2` that no file is there, except those of `--file`. `stat`, `access`, `unlink`, `rename` and `readlink` take a result in the same way.
-- `getpid calls getpid() of the system`: gander does not know the answer. Give the result with `--returns getpid=5`.
+- `getppid calls getppid() of the system`: gander does not know the answer. Give the result with `--returns getppid=5`.
 - `fread writes 0x7f8000000030 (malloc), right after the 16 bytes that malloc gave`: it reads more from the file than its memory can have.
 - `it calls the function 0x18 of the system`: a program for Windows that asks the system without a DLL.
 - `it stops itself`: an instruction such as `ud2`, `int3` or `int 0x29`, which compilers put where the code must never get.

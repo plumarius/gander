@@ -16,6 +16,8 @@ pub struct Area {
     pub origin: u64,
     pub first_permissions: u8,
     pub permissions: u8,
+    /// It started with the bytes of a file, and not with zeros.
+    pub is_of_file: bool,
 }
 
 /// They are in order, by their start. A copy costs nothing until it changes.
@@ -23,8 +25,8 @@ pub struct Area {
 pub struct Areas(Rc<BTreeMap<u64, Area>>);
 
 impl Areas {
-    pub fn add(&mut self, start: u64, size: u64, permissions: u8) {
-        Rc::make_mut(&mut self.0).insert(start, Area { start, end: start + size, origin: start, first_permissions: permissions, permissions });
+    pub fn add(&mut self, start: u64, size: u64, permissions: u8, is_of_file: bool) {
+        Rc::make_mut(&mut self.0).insert(start, Area { start, end: start + size, origin: start, first_permissions: permissions, permissions, is_of_file });
     }
 
     pub fn has(&self, origin: u64) -> bool {

@@ -61,6 +61,13 @@ pub fn fill(cpu: &mut Cpu, at: u64, byte: u8, size: u64) -> Result<()> {
     parts(at, size).try_for_each(|(start, count)| write_part(cpu, start, &bytes[..count as usize]))
 }
 
+/// Puts zeros in the pages that the program used, after `allow`, so none of them is shared. The others have zeros, and to write there would take memory for each one.
+pub fn clear(cpu: &mut Cpu, start: u64, end: u64) -> Result<()> {
+    let is_used = |mapping: &MemoryMapping| matches!(mapping, MemoryMapping::Physical(_));
+    let used: Vec<_> = cpu.mem.mapping.overlapping_iter((start, end - 1)).filter(|(.., mapping)| mapping.is_some_and(is_used)).map(|(at, size, _)| (at, size)).collect();
+    used.into_iter().try_for_each(|(at, size)| fill(cpu, at, 0, size))
+}
+
 /// The text without its zero. `limit`: how many bytes to look at.
 pub fn read_text(cpu: &mut Cpu, at: u64, limit: u64) -> Result<Vec<u8>> {
     let mut text = Vec::new();

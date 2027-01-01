@@ -8,7 +8,7 @@ other arguments are those of `emulate`:
 gander fuzz ./a.out parse_header input size --seed good.bin           # one minute. A good input to start from helps a lot
 gander fuzz ./a.out decode input size zeros:4096 4096 --seconds 300    # it also writes to 4096 bytes
 gander fuzz ./a.out load_image text:photo.png --file photo.png=input --seed good.png     # the function opens a file, and the file is the input
-gander fuzz ./a.out set_name text --returns getpid=5                   # text is input with a zero at the end
+gander fuzz ./a.out set_name text --returns getppid=5                   # text is input with a zero at the end
 ```
 
 ```

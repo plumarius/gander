@@ -63,7 +63,7 @@ export const fuzzCommands: Record<string, RunCommand> = {
 };
 
 function noteOf(places: number, unfinished: number, notSeen: number, missing: readonly string[]): string {
-  const stops = unfinished > 0 ? ". What is unfinished hides the code after it. --returns gives a result to a function or a system call that is not here, such as --returns getpid=5, and --file gives it a file that it opens" : "";
+  const stops = unfinished > 0 ? ". What is unfinished hides the code after it. --returns gives a result to a function or a system call that is not here, such as --returns getppid=5, and --file gives it a file that it opens" : "";
   const libraries = unfinished > 0 && missing.length > 0 ? `. ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not here: give the folder with --libraries` : "";
   return `${places > 0 ? "one bug can have many places" : "nothing found. That does not say that there is no bug: look at how many blocks ran"}${notSeen > 0 ? `. There are ${notSeen} more, with fewer inputs` : ""}${stops}${libraries}`;
 }

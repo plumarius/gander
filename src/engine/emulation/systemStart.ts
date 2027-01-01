@@ -5,7 +5,7 @@ import type { EmulatedFile } from "./emulatedFile.ts";
 import type { Emulation } from "./emulation.ts";
 import { START, START_SIZE } from "./layout.ts";
 
-const SECONDS = 5;
+const SECONDS = 20;
 const PAGE = 0x1000n;
 /** Where the header of a file says where the ones of its segments are, how large each one is, and how many there are. */
 const HEADERS = 32, ENTRY_SIZE = 54, COUNT = 56, HEADER_SIZE = 64;

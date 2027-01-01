@@ -44,9 +44,9 @@ emulatorTest("a step over runs what the function calls, and an import asks for i
   await screen.enter();
   await screen.until(" 0 instructions");
   await screen.type("c");
-  await screen.until("getpid calls getpid(");
+  await screen.until("getppid calls getppid(");
   await screen.type("s");
-  await screen.until("What getpid gives back");
+  await screen.until("What getppid gives back");
   await screen.typeAndEnter("\x7fmany");
   await screen.until("many is not a whole number");
   await screen.typeAndEnter("\x7f\x7f\x7f\x7f41");
