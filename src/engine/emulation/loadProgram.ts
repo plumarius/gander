@@ -6,8 +6,8 @@ import { integerBytes } from "../run/integers.ts";
 import type { EmulatedFile } from "./emulatedFile.ts";
 import { FILES, GOROUTINE, GOROUTINE_SIZE, LIBC, STACK, STACK_SIZE, THREAD, THREAD_SIZE } from "./layout.ts";
 import { Linker, type MissingImport } from "./linker.ts";
-import { listBytes, listFiles, listFunctions, listLibraries } from "./listsOfLibc.ts";
-import { FILES_NAME, FUNCTIONS_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
+import { listBytes, listFiles, listLibraries, listNames } from "./listsOfLibc.ts";
+import { FILES_NAME, FUNCTIONS_NAME, OPENED_NAME, type OwnLibc, THREAD_NAME } from "./ownLibc.ts";
 import { addWindowsThread } from "./windowsThread.ts";
 
 const POINTER_SIZE = 8;
@@ -19,7 +19,7 @@ const DATA = { read: true, write: true, execute: false };
  * Puts the files in the memory of the target, with a stack. `libc`: the one that they use. `results`: the functions that the user gives a result for. Gives what no file has, in the order of `importAddress`.
  * null: a file is damaged.
  */
-export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null, results: Iterable<string> = []): Promise<readonly MissingImport[] | null> {
+export async function loadProgram(files: readonly EmulatedFile[], target: Target, libc: OwnLibc | null, results: ReadonlyMap<string, bigint> = new Map()): Promise<readonly MissingImport[] | null> {
   const isWindows = files[0]!.open.image.platform.system === "windows";
   const linker = new Linker(files);
   const images = new Map(files.map((file) => [file, new Placed(file.open, file.base)]));
@@ -51,9 +51,9 @@ export async function loadProgram(files: readonly EmulatedFile[], target: Target
     if (threadData.initialized > 0n) steps.push(target.write(threadStart, placed.read(threadData.start, Number(threadData.initialized))));
   }
   if (library) {
-    const lists = isWindows
-      ? [[FILES_NAME, listLibraries(files)], [FUNCTIONS_NAME, listFunctions(files, new Set([...libc!.functions.keys(), ...results]), (wanted) => linker.addMissing(wanted))]] as const
-      : [[FILES_NAME, listFiles(files)]] as const;
+    const opened = results.get("dlopen");
+    if (opened !== undefined) library.writeBytes(libc!.data.get(OPENED_NAME)!.address, Buffer.concat([1n, opened].map(integerBytes)));
+    const lists = [[FILES_NAME, isWindows ? listLibraries(files) : listFiles(files)], [FUNCTIONS_NAME, listNames(files, libc!, results.keys(), (wanted) => linker.addMissing(wanted))]] as const;
     for (const [i, [name, listed]] of lists.entries()) {
       const at = address(FILES + BigInt(i) * LIST_SPACING);
       const bytes = listBytes(listed, at);

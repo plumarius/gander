@@ -26,6 +26,17 @@ weak_alias(__progname_full, program_invocation_name);
 
 /* gander copies it to where `fs` points, and writes the address there. Its stack is the one of src/engine/emulation/layout.ts, from the end. */
 const struct pthread gander_thread = {.tid = 1, .detach_state = DT_JOINABLE, .locale = &__libc.global_locale, .stack = (void *)0x7fff00800000, .stack_size = 0x800000};
+/* Where the first function finds its stack: STACK_TOP of the same file. */
+void *__libc_stack_end = (void *)0x7fff007ff000;
+
+/* Where a real system can give another result: `emulate` says these texts. Only the first ones are kept. */
+const char *gander_notes[4];
+void gander_note(const char *text) {
+	for (size_t i = 0; i < sizeof gander_notes / sizeof *gander_notes; i++) {
+		if (gander_notes[i] == text) return;
+		if (!gander_notes[i]) { gander_notes[i] = text; return; }
+	}
+}
 
 /* Without a buffer, so the text is out when the function stops. printf needs an address there. */
 static unsigned char no_buffer[UNGET];

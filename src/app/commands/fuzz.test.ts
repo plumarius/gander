@@ -67,3 +67,9 @@ test.skipIf(!isBuilt)("fuzz names the library that is not here", async () => {
   await Bun.write(join(folder, "shares"), Bun.file(join(import.meta.dir, "../../../tests/fixtures/emulation/shares")));
   expect(answerOf(await gander("fuzz", "shares", "parse", "input", "--seconds", "0.5", "--json")).note).toContain("librules.so, libutil.so are not here: give the folder with --libraries");
 }, 30_000);
+
+test.skipIf(!isBuilt)("a stop after a name that dlsym did not find says so", async () => {
+  const program = join(import.meta.dir, "../../../tests/fixtures/emulation/finds");
+  const { places } = answerOf(await gander("fuzz", program, "call_nobody", "text", "--seconds", "1", "--json"));
+  expect(places).toMatchObject([{ note: ["dlsym gives 0 for names that a real system could have: level_of_nobody"] }]);
+}, 30_000);

@@ -64,8 +64,8 @@ test.skipIf(!isBuilt)("a function that the program looked for in a library of th
   expect(await emulate(file, "use_new_function")).toMatchObject({ stopped: "it calls the import SetNewThing", note: [] });
 });
 
-// In "throws-static" the libc of the program is inside too, and nothing starts it.
-test.skipIf(!isBuilt).each(["throws", "throws-static"])("%s catches its exceptions as on a real system", async (program) => {
+// In "throws-static" the libc of the program is inside too, and nothing starts it. "throws-llvm" has the libc++ and the libunwind of LLVM.
+test.skipIf(!isBuilt).each(["throws", "throws-static", "throws-llvm"])("%s catches its exceptions as on a real system", async (program) => {
   expect(await emulate(program, "read_header", "text:x")).toMatchObject({ stopped: "it returned", output: "bad header x\n", result: "0xffffffff" });
   expect(await emulate(program, "caught_outside", "9")).toMatchObject({ stopped: "it returned", result: "0x12" });
 });
@@ -136,4 +136,21 @@ test.skipIf(!isBuilt)("what is not here has its name: a thread variable, and a f
 
 test.skipIf(!isBuilt)("a variable of a library is not a function", async () => {
   expect(await emulate("libshapes.so", "base_ready")).toMatchObject({ error: expect.stringContaining("base_ready") });
+});
+
+// The program and a library define the same function, one library has old versions, and the other only the older table of names.
+test.skipIf(!isBuilt)("a program finds names, files and addresses while it runs, as on a real system", async () => {
+  expect(await emulate("finds", "main")).toMatchObject({ stopped: "it returned", output: await Bun.file(join(FILES, "finds.txt")).text() });
+});
+
+test.skipIf(!isBuilt)("a note says which names a real system could have, and --returns gives them", async () => {
+  expect(await emulate("finds", "two_of_nobody")).toMatchObject({ result: "0x3", note: ["dlsym gives 0 for names that a real system could have: pthread_of_nobody, level_of_nobody"] });
+  expect(await emulate("finds", "two_of_nobody", "--returns", "pthread_of_nobody=7")).toMatchObject({ result: "0x1", note: [expect.stringMatching(/: level_of_nobody$/)] });
+});
+
+test.skipIf(!isBuilt)("a library that is not in the memory stops dlopen, and so does the call of a function that gander cannot do", async () => {
+  expect(await emulate("finds", "open_plugin")).toMatchObject({ stopped: "it calls the import dlopen", where: expect.stringMatching(/^open_plugin\+0x/), note: [expect.stringContaining("./plugins/libnobody.so is not in the memory")] });
+  expect(await emulate("finds", "open_plugin", "--returns", "dlopen=0")).toMatchObject({ stopped: "it returned", result: "0x2", note: [] });
+  expect(await emulate("finds", "open_other_folder")).toMatchObject({ result: "0x0", note: [expect.stringContaining("./plugins/libfirst.so is the library with that name")] });
+  expect(await emulate("finds", "start_thread")).toMatchObject({ stopped: "it calls the import pthread_create" });
 });

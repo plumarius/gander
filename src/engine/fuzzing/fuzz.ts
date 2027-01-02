@@ -31,6 +31,8 @@ export interface FoundPlace {
   shortest: Uint8Array;
   /** The function cannot go on, because something is not here: another library, the system, or enough memory. */
   isUnfinished: boolean;
+  /** What the libc of gander did in another way than a real one could, which can be the reason. */
+  notes: string[];
 }
 
 export interface FuzzResult {
@@ -136,9 +138,9 @@ async function describe(open: OpenImage, start: Address, given: readonly FuzzArg
     const { stop } = emulation;
     const name = stop.kind === "import" && stop.how === "call" ? stop.import.sourceName : null;
     if (stop.kind === "returned" || stop.kind === "threw" || (name !== null && ENDS_WELL.has(name))) return null;
-    const { stopped, where } = await describeEmulation(open, start, emulation);
+    const { stopped, where, notes } = await describeEmulation(open, start, emulation);
     const isUnfinished = stop.kind === "import" ? !ENDS_ITSELF.has(name ?? "") : UNFINISHED.has(stop.kind);
-    return { stopped: stop.kind === "interrupted" ? `it does not end in ${SECONDS} seconds` : stopped, where, how: stop.kind === "badAccess" ? stop.how : stop.kind, inputs: count, shortest, isUnfinished };
+    return { stopped: stop.kind === "interrupted" ? `it does not end in ${SECONDS} seconds` : stopped, where, how: stop.kind === "badAccess" ? stop.how : stop.kind, inputs: count, shortest, isUnfinished, notes };
   } finally {
     emulation.target.close();
   }

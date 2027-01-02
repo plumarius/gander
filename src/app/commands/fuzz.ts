@@ -39,9 +39,9 @@ export const fuzzCommands: Record<string, RunCommand> = {
       for (const place of result.places) if (!place.isUnfinished) paths.set(place, await folder.addCrash(place));
       const { runs, inputs, blocks, constructors } = result;
       const describe = (isUnfinished: boolean) => result.places.filter((place) => place.isUnfinished === isUnfinished).map((place) => {
-        const { stopped, where, inputs } = place;
+        const { stopped, where, inputs, notes } = place;
         const file = paths.get(place)?.path ?? null;
-        return new Item({ where, stopped, inputs, file }, `${where ? `${where}: ` : ""}${stopped} (${inputs} ${inputs === 1 ? "input" : "inputs"})${file ? `, ${file}` : ""}`);
+        return new Item({ where, stopped, inputs, file, note: notes }, `${where ? `${where}: ` : ""}${stopped} (${inputs} ${inputs === 1 ? "input" : "inputs"})${file ? `, ${file}` : ""}${notes.map((note) => `. ${note}`).join("")}`);
       });
       const [places, unfinished] = [describe(false), describe(true)];
       const first = paths.values().next().value;

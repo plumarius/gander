@@ -11,6 +11,8 @@ gcc -g -O1 -fno-pie -no-pie -Wl,--export-dynamic app.c ./libshapes.so ./libbase.
 # The code that finds the `catch` is inside. In "throws-static" the libc is too.
 g++ -O1 -static-libstdc++ -static-libgcc throws.cpp -o throws
 g++ -O1 -static throws.cpp -o throws-static
+# The libunwind of LLVM is inside of this one, and it looks for functions with dlsym. gcc:13 has no zig, so it was built apart, with zig 0.17.1:
+#   zig c++ -target x86_64-linux-gnu -O1 -s -rdynamic throws.cpp -o throws-llvm
 # With the libc of the system, and with its own.
 gcc -O1 libc.c -o libc
 gcc -O1 -static libc.c -o libc-static
@@ -24,6 +26,11 @@ gcc -O1 -w -fno-builtin same.c -lm -o same
 gcc -O1 -fPIC -shared -fno-builtin -Wl,-soname,libmemory.so memory.c -o libmemory.so
 gcc -O1 -w large.c -o large
 ./large >large.txt
+# One library has old versions of its functions, and the other only the older table of names. At a fixed address, the program has an address of its own for some functions.
+gcc -O1 -fPIC -shared -nostdlib -Wl,-soname,libsecond.so -Wl,--hash-style=sysv finds_second.c -o libsecond.so
+gcc -O1 -fPIC -shared -Wl,-soname,libfirst.so -Wl,--version-script=finds.map -Wl,--no-as-needed finds_first.c ./libsecond.so -Wl,-rpath,'$ORIGIN' -o libfirst.so
+gcc -O1 -w -fno-pie -no-pie -Wl,--export-dynamic -Wl,--no-as-needed finds.c ./libfirst.so -Wl,-rpath,'$ORIGIN' -Wl,-rpath-link,. -o finds
+./finds >finds.txt
 # What the program sees of its files, in a folder with one.
 gcc -g -O1 -w files.c -o files
 gcc -O1 -w -static files.c -o files-static

@@ -1,0 +1,65 @@
+default 0
+next of the program 1
+next of the first 2
+next of the second nothing
+handles 0 1 2
+only in the second found
+value 3
+not needed by the second nothing
+libc is not needed by the second found nothing
+closed 0
+still there 2
+chosen 21 21
+variable 1
+of the thread 12
+new 2
+old 1
+new by its version 2
+no such version nothing
+no versions 1
+hidden nothing
+hidden by its version 31
+length 5
+same 1 1 1
+same in the second 1
+variables 1 1
+not used here 1
+stack 1
+version first
+of libc 1
+in its handle found nothing
+of libdl found
+nothing nothing
+it says the name 1
+once nothing
+no name nothing
+good found
+no error nothing
+nothing nothing
+good found
+the error after a good one nothing
+here found
+not here nothing
+its error found
+a function is in libfirst.so, 1 at the start of first_same
+its name has a folder found
+the file starts with ELF
+its next byte is in libfirst.so, 0 at the start of first_same
+its name has a folder found
+the file starts with ELF
+a function with an address in the program is in finds, 1 at the start of first_next
+its name has a folder found
+the file starts with ELF
+a variable is in libsecond.so, 1 at the start of second_only
+its name has a folder found
+the file starts with ELF
+main is in finds, 1 at the start of main
+its name has a folder found
+the file starts with ELF
+a function without a name is in libfirst.so, 0 at the start of nothing
+its name has a folder found
+the file starts with ELF
+a function of libc is in libc.so.6, 1 at the start of getenv
+its name has a folder found
+the file starts with ELF
+the stack is in no file

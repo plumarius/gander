@@ -13,14 +13,6 @@
 #include <unistd.h>
 #undef basename
 
-const char *gander_notes[4];
-void gander_note(const char *text) {
-	for (size_t i = 0; i < COUNT(gander_notes); i++) {
-		if (gander_notes[i] == text) return;
-		if (!gander_notes[i]) { gander_notes[i] = text; return; }
-	}
-}
-
 char *glibc_basename(const char *path) { char *last = strrchr(path, '/'); return last ? last + 1 : (char *)path; }
 /* Two slashes at the start can be another place than one. */
 REAL(dirname)

@@ -1,0 +1,2 @@
+FIRST_1 { global: *; local: unnamed; counted_*; old_1; };
+FIRST_2 { } FIRST_1;

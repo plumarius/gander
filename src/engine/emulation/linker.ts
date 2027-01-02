@@ -78,8 +78,8 @@ export class Linker {
 
   /** The address that stands for something that no file has. */
   addMissing(wanted: Import): bigint {
-    // On Windows, two libraries can have different functions with one name.
-    const key = `${wanted.kind} ${wanted.name} ${wanted.from.kind === "library" ? wanted.from.library.toLowerCase() : ""}`;
+    // On Windows, two libraries can have different functions with one name. Some files do not say that a function is one.
+    const key = `${wanted.kind === "data" ? "data" : "code"} ${wanted.name} ${wanted.from.kind === "library" ? wanted.from.library.toLowerCase() : ""}`;
     const known = this.places.get(key);
     if (known !== undefined) return known;
     const at = importAddress(this.missing.length);

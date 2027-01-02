@@ -34,8 +34,8 @@ export async function placeHooks(open: OpenImage, target: Target, { start, files
     const own = libc.functions.get(realName ?? name);
     // The emulator takes the arguments from the registers of Linux, so a program for Windows gets to it through our libc.
     const known = isWindows && (isInside || from.kind === "library") ? undefined : name.replace(OF_EMULATOR, "");
-    // The code of a libc asks the system for each file, which only gives the result for those that it does not know.
-    const isOfLibc = isPathCall(name) && !isInside && own !== undefined;
+    // The code of a libc asks the system for each file, and `dlopen` looks at the libraries that are here, which only gives the result for those that it does not know.
+    const isOfLibc = (isPathCall(name) || name === "dlopen") && !isInside && own !== undefined;
     return target.emulator.addHook(at, { name: known, result: isOfLibc ? undefined : results.get(name), otherwise: own && address(own + LIBC), isInside });
   };
   const replaced = new Map(files.flatMap((file) => {

@@ -61,6 +61,8 @@ The answer says why the function stopped:
 - `it uses the import _rtld_global_ro`: data of another library, which is not here. `note` says which one can have it.
 - `it calls the import EVP_sha256`: a function of a library that is not here. Give its folder with `--libraries`, or a result with `--returns`.
   The function then only gets the number: an import that also writes memory did not write it.
+- `it calls the import dlopen`: `note` says the library that it opens, and gander only has the ones that the program needs from its start. `--returns dlopen=0` says that it is not there. `dlsym` works, also for the
+  functions of libc. When it finds nothing it gives 0, and `note` says the name: if the real system has that function, give its result with `--returns <name>=<result>`.
 - `it calls the import abort`, `exit` or `__chk_fail`: the program ends itself. `__chk_fail` is a write over the end that the compiler checks.
 - `fopen calls open("notes.txt", 0x8000) of the system`: `fopen` is what the function called, and nobody said if there is such a file. Give it with `--file notes.txt=./notes.txt`,
   or say with `--returns open=-2` that no file is there, except those of `--file`. `stat`, `access`, `unlink`, `rename` and `readlink` take a result in the same way.

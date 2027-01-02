@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <strings.h>
 
-/* Ours, and the ones that the user gives a result for. */
-struct { struct { void *at; const char *name; } *all; size_t count; } gander_functions;
+/* One of ours, or one that the user gives a result for. */
+extern void *gander_function_named(const char *name);
 /* What nobody has. The program stops when it calls one, and gander finds its name here. */
 enum { MOST_ASKED = 1024, ASKED_SPACING = 16 };
 #define ASKED ((char *)0x7f4000000000)
@@ -73,7 +73,8 @@ FUNCTION(int, FreeLibrary)(void *library) { return 1; }
 FUNCTION(void *, RtlPcToFileHeader)(void *at, void **to) { return *to = gander_image_with(at); }
 
 static void *function_named(const char *name, const char *library) {
-	for (size_t i = 0; i < gander_functions.count; i++) if (!strcmp(gander_functions.all[i].name, name)) return gander_functions.all[i].at;
+	void *ours = gander_function_named(name);
+	if (ours) return ours;
 	if (!strncmp(name, "wine_", 5)) return failed(NO_FUNCTION); // programs ask for them to know if the system is not Windows
 	for (int i = 0; i < MOST_ASKED; i++) {
 		if (!gander_asked[i].name) gander_asked[i].name = strdup(name), gander_asked[i].library = library;
