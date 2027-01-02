@@ -31,6 +31,10 @@ gcc -O1 -fPIC -shared -nostdlib -Wl,-soname,libsecond.so -Wl,--hash-style=sysv f
 gcc -O1 -fPIC -shared -Wl,-soname,libfirst.so -Wl,--version-script=finds.map -Wl,--no-as-needed finds_first.c ./libsecond.so -Wl,-rpath,'$ORIGIN' -o libfirst.so
 gcc -O1 -w -fno-pie -no-pie -Wl,--export-dynamic -Wl,--no-as-needed finds.c ./libfirst.so -Wl,-rpath,'$ORIGIN' -Wl,-rpath-link,. -o finds
 ./finds >finds.txt
+# A library without a name inside, so the program needs it by its path.
+gcc -O1 -fPIC -shared -nostdlib paths_library.c -o libpaths.so
+gcc -O1 paths.c ./libpaths.so -o paths
+./paths
 # What the program sees of its files, in a folder with one.
 gcc -g -O1 -w files.c -o files
 gcc -O1 -w -static files.c -o files-static

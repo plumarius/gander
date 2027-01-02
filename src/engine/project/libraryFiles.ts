@@ -30,8 +30,8 @@ export class LibraryReader {
 /** Every file in a folder, by its name in lowercase. */
 interface FolderIndex { root: string; byName: ReadonlyMap<string, readonly string[]> }
 
-/** The system compares two names of files in this way: Windows does not look at the case. */
-export const fileKey = (system: Platform["system"], name: string) => (system === "windows" ? name.toLowerCase() : name);
+/** Two names of a library with the same key are one file. A program can ask for `./libfoo.so`, when it was linked so and the library has no name inside. Windows does not look at the case. */
+export const fileKey = (system: Platform["system"], name: string) => (system === "windows" ? name.toLowerCase() : basename(name));
 
 /** Finds the files of libraries, only where the user says. It never looks in the folders of this computer by itself. */
 export class LibraryFiles {
@@ -63,7 +63,7 @@ export class LibraryFiles {
   async find(name: string): Promise<readonly LibraryFile[]> {
     const chosen = this.chosen.filter(({ path, image }) => image.platform.system === this.system && (this.isSame(basename(path), name) || (image.ownName !== null && this.isSame(image.ownName, name))));
     if (chosen.length > 0) return chosen;
-    const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(name.toLowerCase()) ?? []).filter((path) => this.isSame(basename(path), name)).map((path) => resolveInside(root, path))));
+    const paths = await Promise.all(this.folders.flatMap(({ root, byName }) => (byName.get(basename(name).toLowerCase()) ?? []).filter((path) => this.isSame(basename(path), name)).map((path) => resolveInside(root, path))));
     const found = new Map<string, LibraryFile>();
     for (const path of new Set(paths)) {
       if (path === null || !(await stat(path)).isFile()) continue;

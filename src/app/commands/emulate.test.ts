@@ -134,6 +134,10 @@ test.skipIf(!isBuilt)("what is not here has its name: a thread variable, and a f
   expect(await emulate(join(alone, "shares"), "add_forty")).toMatchObject({ stopped: "it calls the import add" });
 });
 
+test.skipIf(!isBuilt)("a program finds the library that it asks for by its path", async () => {
+  expect(await emulate("paths", "get_value")).toMatchObject({ stopped: "it returned", result: "0x8" });
+});
+
 test.skipIf(!isBuilt)("a variable of a library is not a function", async () => {
   expect(await emulate("libshapes.so", "base_ready")).toMatchObject({ error: expect.stringContaining("base_ready") });
 });
